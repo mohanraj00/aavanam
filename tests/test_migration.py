@@ -96,6 +96,76 @@ class ReleaseFile(unittest.TestCase):
         self.assertNotIn('context_removed', self.tables())
         self.assertFalse(list(Path(self.folder.name).glob('writer.sqlite-*')))
 
+    def test_a_refused_open_does_not_change_a_file_with_a_log(self):
+        """MIG-STG-3, MIG-MAJ-3 (issue #178): a different program wrote a store file with a version number in the
+        write-ahead log mode, and it ended with no close. Thus the log has committed data. The open fails, and
+        the bytes of the database file and of the log file do not change."""
+        source = str(Path(self.folder.name) / 'source.sqlite')
+        writer = sqlite3.connect(source)
+        try:
+            writer.execute('PRAGMA journal_mode = WAL')
+            writer.execute('PRAGMA user_version = 2')
+            writer.execute('CREATE TABLE later (value TEXT)')
+            writer.execute("INSERT INTO later VALUES ('committed')")
+            writer.commit()
+            for suffix in ('', '-wal'):  # a copy while the writer has the file open: the log stays
+                shutil.copyfile(source + suffix, self.path + suffix)
+        finally:
+            writer.close()
+        files = [Path(self.path), Path(self.path + '-wal')]
+        self.assertGreater(files[1].stat().st_size, 0)
+        digests = lambda: [hashlib.sha256(f.read_bytes()).hexdigest() if f.exists() else None for f in files]
+        before = digests()
+        with self.assertRaises(UnsupportedStore) as raised:
+            Store(self.path)
+        self.assertEqual(raised.exception.reason, 'unsupported_profile')
+        self.assertEqual(digests(), before)
+
+    def test_a_store_file_with_a_hot_journal_opens(self):
+        """A program of this implementation ended in a write transaction, so the store file has a rollback
+        journal. A read-only connection cannot read such a file. The open still recovers the file, as before
+        (issue #178), and each read gives the content of release 0.6.0."""
+        source = str(Path(self.folder.name) / 'source.sqlite')
+        shutil.copyfile(self.path, source)
+        writer = sqlite3.connect(source, isolation_level=None)
+        try:
+            writer.execute('PRAGMA cache_size = 1')
+            writer.execute('BEGIN IMMEDIATE')
+            writer.execute('CREATE TABLE partial (value TEXT)')
+            writer.executemany('INSERT INTO partial VALUES (?)', (('x' * 3000,) for _ in range(200)))
+            for suffix in ('', '-journal'):  # a copy in the transaction: the journal stays
+                shutil.copyfile(source + suffix, self.path + suffix)
+            writer.execute('ROLLBACK')
+        finally:
+            writer.close()
+        self.assertTrue(Path(self.path + '-journal').is_file())
+        store = self.open()
+        self.assertEqual(len(self.members(store, self.contexts['c1'], 'snapshot')), 1)
+        self.assertNotIn('partial', self.tables())
+        self.assertFalse(Path(self.path + '-journal').exists())
+
+    def test_a_file_with_a_version_number_and_a_hot_journal_does_not_open(self):
+        """MIG-STG-3: SQLite recovers a file with a rollback journal at the open of a read-write connection. If
+        the recovered file has a version number, the open fails, and the store adds no table."""
+        db = sqlite3.connect(self.path, isolation_level=None)
+        try:
+            db.execute('PRAGMA user_version = 2')
+            db.execute('PRAGMA cache_size = 1')
+            db.execute('BEGIN IMMEDIATE')
+            db.execute('CREATE TABLE partial (value TEXT)')
+            db.executemany('INSERT INTO partial VALUES (?)', (('x' * 3000,) for _ in range(200)))
+            copy = str(Path(self.folder.name) / 'copy.sqlite')
+            for suffix in ('', '-journal'):
+                shutil.copyfile(self.path + suffix, copy + suffix)
+            db.execute('ROLLBACK')
+        finally:
+            db.close()
+        for suffix in ('', '-journal'):
+            shutil.copyfile(copy + suffix, self.path + suffix)
+        with self.assertRaises(UnsupportedStore):
+            Store(self.path)
+        self.assertEqual(self.tables() & {'partial', 'context_removed'}, set())
+
     def test_the_release_store_has_each_stored_form(self):
         """The release store has the definition and each stored form: the definition names the commit of
         release 0.6.0."""
