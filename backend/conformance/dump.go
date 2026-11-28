@@ -98,8 +98,8 @@ func dumpStatements(text string) ([]dumpStatement, error) {
 	for i := 0; i < len(text); {
 		c := text[i]
 		switch {
-		case strings.HasPrefix(text[i:], "--"): // a comment to the end of the line
-			end := strings.IndexByte(text[i:], '\n')
+		case strings.HasPrefix(text[i:], "--"): // a comment to the end of the line: PostgreSQL ends it at \n or at \r
+			end := strings.IndexAny(text[i:], "\r\n")
 			if end < 0 {
 				i = len(text)
 			} else {
@@ -156,6 +156,8 @@ func dumpStatements(text string) ([]dumpStatement, error) {
 					return nil, fmt.Errorf("line %d: a dollar-quoted string does not end", line)
 				}
 				end, mark = i+len(tag)+next+len(tag), "$$"
+			case c == '$':
+				return nil, fmt.Errorf("line %d: a dollar sign outside a string is not permitted", line)
 			}
 			raw.WriteString(text[i:end])
 			skeleton.WriteString(mark)

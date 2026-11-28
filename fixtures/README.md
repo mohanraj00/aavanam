@@ -91,7 +91,7 @@ A program that loads `backend/postgresql.sql` runs each statement of the file. T
 | `CREATE TRIGGER` | A `BEFORE` trigger on a table of the schema `public` that runs one of the two functions, with no `WHEN` condition |
 | `INSERT INTO` | A table of the schema `public`, an optional column list, and `VALUES` with literals only: a string, a number, `NULL`, `true` or `false` |
 
-The check also refuses a block comment, a string with a prefix (for example `E'...'`), a backslash outside a string and a statement that does not end. The reader of the check does not know these forms with certainty.
+The check also refuses a block comment, a string with a prefix (for example `E'...'`), a backslash outside a string, a dollar sign outside a string and a statement that does not end. The reader of the check does not know these forms with certainty. A line comment ends at a line feed or at a carriage return, as in PostgreSQL.
 
 Each form is a full statement. No form permits a query, and a statement can call only the functions `now`, `octet_length`, `sha256`, `set_config` and `setval` in the places that the table shows. The check reads a backslash in a string as a usual character. Thus each program that loads the dump sets `standard_conforming_strings` to `on` for its connection first.
 

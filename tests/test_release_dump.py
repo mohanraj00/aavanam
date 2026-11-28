@@ -45,6 +45,9 @@ REFUSED = [
     ("INSERT INTO public.objects VALUES ('a') /* a comment */;", 'a block comment'),
     ("INSERT INTO public.objects VALUES ('a", 'does not end'),
     ('\\connect other', 'a backslash'),
+    ("-- a comment\rSELECT pg_catalog.pg_read_file('/etc/hostname');", 'not a permitted statement'),
+    ('CREATE TABLE public.a$b (id integer);', 'a dollar sign'),
+    ("INSERT INTO public.objects VALUES (1$$; DROP TABLE public.objects; $$);", 'a dollar sign'),
 ]
 
 
@@ -71,11 +74,13 @@ class DumpStatements(unittest.TestCase):
             shutil.copytree(RELEASE, root / '0.6.0')
             self.assertEqual(check_spec.check_releases(root), [])
             dump = root / '0.6.0' / 'backend' / 'postgresql.sql'
-            dump.write_text(dump.read_text(encoding='utf-8') + "\nCOPY public.objects FROM PROGRAM 'id';\n", encoding='utf-8')
-            problems = check_spec.check_releases(root)
-            self.assertEqual(len(problems), 1, problems)
-            self.assertIn('backend/postgresql.sql: line', problems[0])
-            self.assertIn('not a permitted statement', problems[0])
+            text = dump.read_bytes()
+            for more in (b"\nCOPY public.objects FROM PROGRAM 'id';\n", b"\n-- a comment\rDROP TABLE public.objects;\n"):
+                dump.write_bytes(text + more)
+                problems = check_spec.check_releases(root)
+                self.assertEqual(len(problems), 1, problems)
+                self.assertIn('backend/postgresql.sql: line', problems[0])
+                self.assertIn('not a permitted statement', problems[0])
 
 
 if __name__ == '__main__':

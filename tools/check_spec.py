@@ -1180,9 +1180,8 @@ def dump_statements(text: str) -> list[tuple[int, str, str]]:
     statements, raw, skeleton, line, start, i = [], [], [], 1, None, 0
     while i < len(text):
         c = text[i]
-        if text.startswith('--', i):  # a comment to the end of the line
-            end = text.find('\n', i)
-            i = len(text) if end < 0 else end
+        if text.startswith('--', i):  # a comment to the end of the line: PostgreSQL ends it at \n or at \r
+            i = next((n for n in range(i, len(text)) if text[n] in '\r\n'), len(text))
         elif c in DUMP_SPACE:
             line += c == '\n'
             raw.append(c)
@@ -1216,6 +1215,8 @@ def dump_statements(text: str) -> list[tuple[int, str, str]]:
                 if end < 0:
                     raise ValueError(f'line {line}: a dollar-quoted string does not end')
                 end, mark = end + len(tag.group(0)), '$$'
+            elif c == '$':
+                raise ValueError(f'line {line}: a dollar sign outside a string is not permitted')
             else:
                 mark = c
             raw.append(text[i:end])
@@ -1273,7 +1274,8 @@ def check_releases(root: Path = RELEASES) -> list[str]:
         dump = folder / 'backend' / 'postgresql.sql'
         if dump.is_file():
             try:
-                errors += [f'{where}: backend/postgresql.sql: {p}' for p in dump_problems(dump.read_text(encoding='utf-8'))]
+                # The bytes, with no change of a line end: a program that loads the dump sends these bytes.
+                errors += [f'{where}: backend/postgresql.sql: {p}' for p in dump_problems(dump.read_bytes().decode('utf-8'))]
             except UnicodeDecodeError:
                 errors.append(f'{where}: backend/postgresql.sql is not UTF-8 text')
         bundles = {f'bundles/{s["as_bundle"]}.json' for s in definition['steps'] if isinstance(s.get('as_bundle'), str)}

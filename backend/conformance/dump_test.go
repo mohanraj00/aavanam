@@ -48,6 +48,9 @@ func TestCheckDumpRefusesAStatementThatIsNotOnTheList(t *testing.T) {
 		{"INSERT INTO public.objects VALUES ('a') /* a comment */;", "a block comment"},
 		{"INSERT INTO public.objects VALUES ('a", "does not end"},
 		{`\connect other`, "a backslash"},
+		{"-- a comment\rSELECT pg_catalog.pg_read_file('/etc/hostname');", "not a permitted statement"},
+		{"CREATE TABLE public.a$b (id integer);", "a dollar sign"},
+		{"INSERT INTO public.objects VALUES (1$$; DROP TABLE public.objects; $$);", "a dollar sign"},
 	}
 	for _, c := range cases {
 		err := CheckDump("SET statement_timeout = 0;\n\n" + c.statement + "\n")
