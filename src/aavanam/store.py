@@ -13,6 +13,7 @@ import hashlib
 import io
 import json
 import os
+import pathlib
 import re
 import sqlite3
 import threading
@@ -92,6 +93,24 @@ class Stale(Exception):
 
 
 ATTEMPTS = 8  # the number of runs of one call before the result is storage_error
+
+
+def form_version(path: str) -> int | None:
+    """Return the form version number of a store file (SQLite `user_version`). The read uses a read-only
+    connection, because the close of a read-write connection moves a write-ahead log into the file (MIG-STG-3).
+    Return None if no read-only connection can give the number: a store in memory, a path with no file, and a
+    file with the rollback journal of a stopped transaction, which SQLite must recover before a read."""
+    if path in (':memory:', '') or not os.path.exists(path):
+        return None
+    db = sqlite3.connect(pathlib.Path(path).resolve().as_uri() + '?mode=ro', uri=True, timeout=60)
+    try:
+        return db.execute('PRAGMA user_version').fetchone()[0]
+    except sqlite3.OperationalError as error:
+        if error.sqlite_errorcode != sqlite3.SQLITE_READONLY_ROLLBACK:
+            raise
+        return None
+    finally:
+        db.close()
 
 
 class UnsupportedStore(ValueError):
@@ -448,12 +467,17 @@ class Store:
         self.role, self.device, self.output = role, device, None
         self.debug = debug  # raise in place of storage_error, for tests
         self.broken = False  # a rollback failed, so the connection can show a partial write
-        self.db = sqlite3.connect(path, timeout=60, isolation_level=None, check_same_thread=False)
         # MIG-STG-3, MIG-MAJ-3: this implementation writes no version number in a store file. Thus a file with a
         # version number has a later form, or the form of a different major version. The open does not change it.
-        found = self.db.execute('PRAGMA user_version').fetchone()[0]
+        # The first read uses a read-only connection, so a refused open does not move a write-ahead log into the
+        # file. The second read is for a file that SQLite recovered at the open of the read-write connection.
+        found = form_version(path)
+        if not found:
+            self.db = sqlite3.connect(path, timeout=60, isolation_level=None, check_same_thread=False)
+            found = self.db.execute('PRAGMA user_version').fetchone()[0]
+            if found:
+                self.db.close()
         if found:
-            self.db.close()
             raise UnsupportedStore(f'the store file has the form version {found}, which this implementation does not know (MIG-STG-3)')
         # MIG-STG-1, MIG-STG-2: the store finds the tables that a file of an earlier release does not have, and
         # it adds each one. A statement adds a table only one time, also if two programs open the file together.
