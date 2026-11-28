@@ -11,18 +11,27 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/mohanraj00/aavanam/backend/conformance"
 )
 
 // loadDump replaces the content of the test database with the statements of a dump. It removes the schema
-// `public` with each table first, and it runs the dump on a connection of its own.
+// `public` with each table first, and it runs the dump on a connection of its own. It refuses a dump that has
+// a statement that is not on the list of permitted statements, before it changes the database (issue #179).
+// An empty dump gives an empty schema.
 func loadDump(ctx context.Context, dsn, dump string) error {
+	if err := conformance.CheckDump(dump); err != nil {
+		return err
+	}
 	conn, err := pgx.Connect(ctx, dsn)
 	if err != nil {
 		return err
 	}
 	defer conn.Close(context.WithoutCancel(ctx))
-	if _, err := conn.Exec(ctx, `DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public`, pgx.QueryExecModeSimpleProtocol); err != nil {
+	if _, err := conn.Exec(ctx, `DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public; SET standard_conforming_strings = on`, pgx.QueryExecModeSimpleProtocol); err != nil {
 		return err
+	}
+	if dump == "" {
+		return nil
 	}
 	_, err = conn.Exec(ctx, dump, pgx.QueryExecModeSimpleProtocol)
 	return err
@@ -54,7 +63,7 @@ func TestOpenOfTheRelease060Database(t *testing.T) {
 	defer cancel()
 	// The other tests of this package open the database after this test, so it gets an empty schema again.
 	t.Cleanup(func() {
-		if err := loadDump(context.Background(), dsn, `SELECT 1`); err != nil {
+		if err := loadDump(context.Background(), dsn, ""); err != nil {
 			t.Error(err)
 		}
 	})
@@ -106,5 +115,13 @@ func TestOpenOfTheRelease060Database(t *testing.T) {
 	}
 	if strconv.Itoa(version) != later || kept != objects {
 		t.Errorf("the refused open changed the database: schema version %d, %d objects", version, kept)
+	}
+	// A dump with a statement that is not on the list does not load, and the database does not change (#179).
+	err = loadDump(ctx, dsn, dump+"\nCOPY public.objects FROM PROGRAM 'id';\n")
+	if err == nil || !strings.Contains(err.Error(), "not a permitted statement") {
+		t.Errorf("a dump with a statement that is not on the list: %v", err)
+	}
+	if err := conn.QueryRow(ctx, `SELECT count(*) FROM objects`).Scan(&kept); err != nil || kept != objects {
+		t.Errorf("the refused dump changed the database: %d objects, %v", kept, err)
 	}
 }

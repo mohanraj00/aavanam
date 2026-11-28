@@ -76,6 +76,27 @@ The tool changes the data of the release in two points only. It moves the conten
 
 A new run gives different read context identities and different file bytes, because a context identity is a random value. Thus a new run replaces each stored form together. Do not edit a stored form by hand. A change of the definition needs a new run at the release tag.
 
+### Permitted statements of the dump
+
+A program that loads `backend/postgresql.sql` runs each statement of the file. Thus the dump can have only the statements of this list. `tools/check_spec.py` checks each release store against the list. The conformance driver `aavanam-conform` and the test helper of `backend/pg` do the same check before they change the database, and they refuse a dump that has a different statement.
+
+| Statement | Permitted form |
+|---|---|
+| `SET` | Only the settings that the dump program writes: `statement_timeout`, `lock_timeout`, `idle_in_transaction_session_timeout`, `transaction_timeout`, `client_encoding`, `standard_conforming_strings`, `check_function_bodies`, `xmloption`, `client_min_messages`, `row_security`, `default_tablespace` and `default_table_access_method`, each with the value of the dump of `0.6.0` |
+| `SELECT` | `SELECT pg_catalog.set_config('search_path', '', false)`, and `SELECT pg_catalog.setval(...)` for a sequence of the schema `public` |
+| `CREATE TABLE` | A table of the schema `public`. A column has the type `bigint`, `bytea`, `integer`, `text` or `timestamp with time zone`, or an array of one of them. It can have `DEFAULT now()`, `NOT NULL` and a collation. A table constraint is only a `CHECK` of `octet_length` of one column |
+| `CREATE INDEX`, `CREATE UNIQUE INDEX` | A `btree` index on a table of the schema `public`. A key part is a column or `sha256` of a column. The index can have a `WHERE` that compares one column with a text literal |
+| `ALTER TABLE` | On a table of the schema `public`: a primary key or a unique constraint on columns, the storage mode of a column, or an identity column with its sequence |
+| `CREATE FUNCTION` | Only a function whose statement has a SHA-256 digest on the list: the two trigger functions `aavanam_inserts_only` and `aavanam_removal_only` of the backend schema. A function body can run each statement type, so the list permits a function by its full text |
+| `CREATE TRIGGER` | A `BEFORE` trigger on a table of the schema `public` that runs one of the two functions, with no `WHEN` condition |
+| `INSERT INTO` | A table of the schema `public`, an optional column list, and `VALUES` with literals only: a string, a number, `NULL`, `true` or `false` |
+
+The check also refuses a block comment, a string with a prefix (for example `E'...'`), a backslash outside a string, a dollar sign outside a string and a statement that does not end. The reader of the check does not know these forms with certainty. A line comment ends at a line feed or at a carriage return, as in PostgreSQL.
+
+Each form is a full statement. No form permits a query, and a statement can call only the functions `now`, `octet_length`, `sha256`, `set_config` and `setval` in the places that the table shows. The check reads a backslash in a string as a usual character. Thus each program that loads the dump sets `standard_conforming_strings` to `on` for its connection first.
+
+A dump that needs a new statement form needs a change of the list in `tools/check_spec.py` and in `backend/conformance/dump.go`. These two paths get a security review.
+
 ## Review
 
 Each fixture is synthetic and neutral. It names no real product, brand, customer or person. Review each new fixture for this before its first commit (constitution).

@@ -34,14 +34,56 @@ func load(ctx context.Context, dsn, dump string) error {
 		return fmt.Errorf("PostgreSQL does not answer: %w", err)
 	}
 	defer conn.Close(context.WithoutCancel(ctx))
-	// The simple protocol sends many statements in one message.
-	if _, err := conn.Exec(ctx, `DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public`, pgx.QueryExecModeSimpleProtocol); err != nil {
+	// The simple protocol sends many statements in one message. The check of a dump reads a backslash in a
+	// string as a usual character, so this connection sets that rule for strings (conformance.CheckDump).
+	if _, err := conn.Exec(ctx, `DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public; SET standard_conforming_strings = on`, pgx.QueryExecModeSimpleProtocol); err != nil {
 		return fmt.Errorf("cannot remove the schema of the database: %w", err)
 	}
 	if _, err := conn.Exec(ctx, dump, pgx.QueryExecModeSimpleProtocol); err != nil {
 		return fmt.Errorf("the dump did not load: %w", err)
 	}
 	return nil
+}
+
+// stored gives the function that makes the store of the driver from a dump. The stored form of this storage
+// is a dump of a database that an earlier release wrote. The open after the load applies the schema changes
+// that the dump does not have (MIG-VER-1, MIG-STG-1). database is the pool of the driver, which the function
+// replaces.
+func stored(dsn string, database **pg.Store) func(path string) (map[string]conformance.Backing, error) {
+	return func(path string) (map[string]conformance.Backing, error) {
+		dump, err := os.ReadFile(path)
+		if err != nil {
+			return nil, err
+		}
+		// The check comes before each use of the database. Thus a refused dump changes nothing (issue #179).
+		if err := conformance.CheckDump(string(dump)); err != nil {
+			return nil, fmt.Errorf("the dump has a statement that is not permitted: %w", err)
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+		defer cancel()
+		(*database).Close() // the load removes each table, so no connection of the pool stays open
+		err = load(ctx, dsn, string(dump))
+		opened := *database
+		if err == nil {
+			opened, err = pg.Open(ctx, dsn)
+		}
+		if err != nil {
+			// The database has no schema, or a part of one. It gets an empty schema again, so that the
+			// next reset finds its tables. Only the vector of this command fails.
+			failure := load(ctx, dsn, `SELECT 1`)
+			if failure == nil {
+				opened, failure = pg.Open(ctx, dsn)
+			}
+			if failure != nil {
+				fmt.Fprintln(os.Stderr, "aavanam-conform: the database does not open after a restore that failed:", failure)
+				os.Exit(2)
+			}
+			*database = opened
+			return nil, err
+		}
+		*database = opened
+		return map[string]conformance.Backing{"writer": *database}, nil
+	}
 }
 
 func main() {
@@ -77,38 +119,7 @@ func main() {
 			defer cancel()
 			return map[string]conformance.Backing{"writer": database}, database.Truncate(ctx)
 		}}
-		// The stored form of this storage is a dump of a database that an earlier release wrote. The open
-		// after the load applies the schema changes that the dump does not have (MIG-VER-1, MIG-STG-1).
-		core.Stored = func(path string) (map[string]conformance.Backing, error) {
-			dump, err := os.ReadFile(path)
-			if err != nil {
-				return nil, err
-			}
-			ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
-			defer cancel()
-			database.Close() // the load removes each table, so no connection of the pool stays open
-			err = load(ctx, dsn, string(dump))
-			opened := database
-			if err == nil {
-				opened, err = pg.Open(ctx, dsn)
-			}
-			if err != nil {
-				// The database has no schema, or a part of one. It gets an empty schema again, so that the
-				// next reset finds its tables. Only the vector of this command fails.
-				failure := load(ctx, dsn, `SELECT 1`)
-				if failure == nil {
-					opened, failure = pg.Open(ctx, dsn)
-				}
-				if failure != nil {
-					fmt.Fprintln(os.Stderr, "aavanam-conform: the database does not open after a restore that failed:", failure)
-					os.Exit(2)
-				}
-				database = opened
-				return nil, err
-			}
-			database = opened
-			return map[string]conformance.Backing{"writer": database}, nil
-		}
+		core.Stored = stored(dsn, &database)
 	default:
 		fmt.Fprintf(os.Stderr, "aavanam-conform: unknown storage %q\n", *storage)
 		os.Exit(2)
