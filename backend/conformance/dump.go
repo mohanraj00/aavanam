@@ -9,8 +9,8 @@ import (
 )
 
 // The permitted statements of the PostgreSQL dump of a release store (fixtures/README.md, "Release stores").
-// A program that loads the dump runs each statement, so the list permits only the forms that the dump program
-// writes for tables and rows. A skeleton is a statement with ” for each string, "" for each quoted name and
+// A program that loads the dump runs each statement, so the list permits only the full statement forms that the
+// dump program writes for the tables and rows of the backend schema. A skeleton is a statement with ” for each string, "" for each quoted name and
 // $$ for each dollar-quoted string. tools/check_spec.py has the same list.
 const (
 	dumpName  = `[a-z_][a-z0-9_]*`
@@ -30,12 +30,26 @@ var dumpTextForms = []*regexp.Regexp{
 	regexp.MustCompile(`^SELECT pg_catalog\.setval\('public\.` + dumpName + `', [0-9]+, (?:true|false)\)$`),
 }
 
+const (
+	dumpColumn = `(?:` + dumpName + `|"")`
+	dumpType   = `(?:bigint|bytea|integer|text|timestamp with time zone)(?:\[\])?`
+	// A part of a table definition: a column, or a check of the length of one column.
+	dumpItem = `(?:` + dumpColumn + ` ` + dumpType + `(?: DEFAULT now\(\))?(?: NOT NULL)?(?: COLLATE pg_catalog\."")?` +
+		`|CONSTRAINT ` + dumpName + ` CHECK \(\(octet_length\(` + dumpName + `\) = [0-9]+\)\))`
+	dumpKey   = `(?:` + dumpName + `|sha256\(` + dumpName + `\))` // a part of an index key
+	dumpEvent = `(?:INSERT|UPDATE|DELETE|TRUNCATE)`
+)
+
+// Each form is the full statement. No form permits a query, and a form permits a function call only by name.
 var dumpForms = []*regexp.Regexp{
 	regexp.MustCompile(`^INSERT INTO public\.` + dumpName + ` (?:\(` + dumpName + `(?:, ` + dumpName + `)*\) )?(?:OVERRIDING SYSTEM VALUE )?VALUES \(` + dumpValue + `(?:, ` + dumpValue + `)*\)$`),
-	regexp.MustCompile(`^CREATE TABLE public\.` + dumpName + ` \([^$]*\)$`),
-	regexp.MustCompile(`^CREATE (?:UNIQUE )?INDEX ` + dumpName + ` ON public\.` + dumpName + ` [^$]*$`),
-	regexp.MustCompile(`^ALTER TABLE (?:ONLY )?public\.` + dumpName + ` [^$]*$`),
-	regexp.MustCompile(`^CREATE TRIGGER ` + dumpName + ` BEFORE [A-Z ]+ ON public\.` + dumpName + ` FOR EACH (?:ROW|STATEMENT) ` +
+	regexp.MustCompile(`^CREATE TABLE public\.` + dumpName + ` \( ?` + dumpItem + `(?:, ` + dumpItem + `)* ?\)$`),
+	regexp.MustCompile(`^CREATE (?:UNIQUE )?INDEX ` + dumpName + ` ON public\.` + dumpName + ` USING btree \(` + dumpKey + `(?:, ` + dumpKey + `)*\)(?: WHERE \(` + dumpName + ` = ''::text\))?$`),
+	regexp.MustCompile(`^ALTER TABLE ONLY public\.` + dumpName + ` ADD CONSTRAINT ` + dumpName + ` (?:PRIMARY KEY|UNIQUE) \(` + dumpName + `(?:, ` + dumpName + `)*\)$`),
+	regexp.MustCompile(`^ALTER TABLE ONLY public\.` + dumpName + ` ALTER COLUMN ` + dumpName + ` SET STORAGE (?:PLAIN|MAIN|EXTERNAL|EXTENDED)$`),
+	regexp.MustCompile(`^ALTER TABLE public\.` + dumpName + ` ALTER COLUMN ` + dumpName + ` ADD GENERATED ALWAYS AS IDENTITY ` +
+		`\( ?SEQUENCE NAME public\.` + dumpName + ` START WITH [0-9]+ INCREMENT BY [0-9]+ NO MINVALUE NO MAXVALUE CACHE [0-9]+ ?\)$`),
+	regexp.MustCompile(`^CREATE TRIGGER ` + dumpName + ` BEFORE ` + dumpEvent + `(?: OR ` + dumpEvent + `)* ON public\.` + dumpName + ` FOR EACH (?:ROW|STATEMENT) ` +
 		`EXECUTE FUNCTION public\.(?:aavanam_inserts_only|aavanam_removal_only)\(\)$`),
 }
 
@@ -163,7 +177,8 @@ func short(text string) string {
 }
 
 // CheckDump gives an error for the first statement of the PostgreSQL dump of a release store that is not on the
-// list of permitted statements. A program calls it before it loads the dump.
+// list of permitted statements. A program calls it before it loads the dump. The check reads a backslash in a
+// string as a usual character, so the program also sets standard_conforming_strings to on for its connection.
 func CheckDump(text string) error {
 	statements, err := dumpStatements(text)
 	if err != nil {

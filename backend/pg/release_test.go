@@ -27,7 +27,7 @@ func loadDump(ctx context.Context, dsn, dump string) error {
 		return err
 	}
 	defer conn.Close(context.WithoutCancel(ctx))
-	if _, err := conn.Exec(ctx, `DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public`, pgx.QueryExecModeSimpleProtocol); err != nil {
+	if _, err := conn.Exec(ctx, `DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public; SET standard_conforming_strings = on`, pgx.QueryExecModeSimpleProtocol); err != nil {
 		return err
 	}
 	if dump == "" {

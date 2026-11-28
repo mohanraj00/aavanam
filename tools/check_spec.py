@@ -1126,8 +1126,8 @@ def check_fixtures(root: Path = FIXTURES) -> list[str]:
 
 
 # The permitted statements of the PostgreSQL dump of a release store (fixtures/README.md, "Release stores").
-# A program that loads the dump runs each statement, so the list permits only the forms that the dump program
-# writes for tables and rows. A skeleton is a statement with `''` for each string, `""` for each quoted name and
+# A program that loads the dump runs each statement, so the list permits only the full statement forms that the
+# dump program writes for the tables and rows of the backend schema. A skeleton is a statement with `''` for each string, `""` for each quoted name and
 # `$$` for each dollar-quoted string. backend/conformance/dump.go has the same list.
 DUMP_NAME = r'[a-z_][a-z0-9_]*'
 DUMP_VALUE = r"(?:''|NULL|true|false|-?[0-9]+(?:\.[0-9]+)?(?:e[+-]?[0-9]+)?)"
@@ -1138,12 +1138,23 @@ DUMP_SET = frozenset({
     'SET xmloption = content', 'SET client_min_messages = warning', 'SET row_security = off',
     "SET default_tablespace = ''", 'SET default_table_access_method = heap'})
 DUMP_TEXT_FORMS = [re.compile(rf"SELECT pg_catalog\.setval\('public\.{DUMP_NAME}', [0-9]+, (?:true|false)\)")]
+DUMP_COLUMN = rf'(?:{DUMP_NAME}|"")'
+DUMP_TYPE = r'(?:bigint|bytea|integer|text|timestamp with time zone)(?:\[\])?'
+# A part of a table definition: a column, or a check of the length of one column.
+DUMP_ITEM = (rf'(?:{DUMP_COLUMN} {DUMP_TYPE}(?: DEFAULT now\(\))?(?: NOT NULL)?(?: COLLATE pg_catalog\."")?'
+             rf'|CONSTRAINT {DUMP_NAME} CHECK \(\(octet_length\({DUMP_NAME}\) = [0-9]+\)\))')
+DUMP_KEY = rf'(?:{DUMP_NAME}|sha256\({DUMP_NAME}\))'  # a part of an index key
+DUMP_EVENT = r'(?:INSERT|UPDATE|DELETE|TRUNCATE)'
+# Each form is the full statement. No form permits a query, and a form permits a function call only by name.
 DUMP_FORMS = [re.compile(form) for form in (
     rf'INSERT INTO public\.{DUMP_NAME} (?:\({DUMP_NAME}(?:, {DUMP_NAME})*\) )?(?:OVERRIDING SYSTEM VALUE )?VALUES \({DUMP_VALUE}(?:, {DUMP_VALUE})*\)',
-    rf'CREATE TABLE public\.{DUMP_NAME} \([^$]*\)',
-    rf'CREATE (?:UNIQUE )?INDEX {DUMP_NAME} ON public\.{DUMP_NAME} [^$]*',
-    rf'ALTER TABLE (?:ONLY )?public\.{DUMP_NAME} [^$]*',
-    rf'CREATE TRIGGER {DUMP_NAME} BEFORE [A-Z ]+ ON public\.{DUMP_NAME} FOR EACH (?:ROW|STATEMENT) '
+    rf'CREATE TABLE public\.{DUMP_NAME} \( ?{DUMP_ITEM}(?:, {DUMP_ITEM})* ?\)',
+    rf"CREATE (?:UNIQUE )?INDEX {DUMP_NAME} ON public\.{DUMP_NAME} USING btree \({DUMP_KEY}(?:, {DUMP_KEY})*\)(?: WHERE \({DUMP_NAME} = ''::text\))?",
+    rf'ALTER TABLE ONLY public\.{DUMP_NAME} ADD CONSTRAINT {DUMP_NAME} (?:PRIMARY KEY|UNIQUE) \({DUMP_NAME}(?:, {DUMP_NAME})*\)',
+    rf'ALTER TABLE ONLY public\.{DUMP_NAME} ALTER COLUMN {DUMP_NAME} SET STORAGE (?:PLAIN|MAIN|EXTERNAL|EXTENDED)',
+    rf'ALTER TABLE public\.{DUMP_NAME} ALTER COLUMN {DUMP_NAME} ADD GENERATED ALWAYS AS IDENTITY '
+    rf'\( ?SEQUENCE NAME public\.{DUMP_NAME} START WITH [0-9]+ INCREMENT BY [0-9]+ NO MINVALUE NO MAXVALUE CACHE [0-9]+ ?\)',
+    rf'CREATE TRIGGER {DUMP_NAME} BEFORE {DUMP_EVENT}(?: OR {DUMP_EVENT})* ON public\.{DUMP_NAME} FOR EACH (?:ROW|STATEMENT) '
     r'EXECUTE FUNCTION public\.(?:aavanam_inserts_only|aavanam_removal_only)\(\)')]
 # A function body can run each statement type. Thus a function is permitted only if the SHA-256 digest of its
 # statement is on this list: the two trigger functions of the backend schema, which only raise an exception.

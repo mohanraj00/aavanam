@@ -34,8 +34,9 @@ func load(ctx context.Context, dsn, dump string) error {
 		return fmt.Errorf("PostgreSQL does not answer: %w", err)
 	}
 	defer conn.Close(context.WithoutCancel(ctx))
-	// The simple protocol sends many statements in one message.
-	if _, err := conn.Exec(ctx, `DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public`, pgx.QueryExecModeSimpleProtocol); err != nil {
+	// The simple protocol sends many statements in one message. The check of a dump reads a backslash in a
+	// string as a usual character, so this connection sets that rule for strings (conformance.CheckDump).
+	if _, err := conn.Exec(ctx, `DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public; SET standard_conforming_strings = on`, pgx.QueryExecModeSimpleProtocol); err != nil {
 		return fmt.Errorf("cannot remove the schema of the database: %w", err)
 	}
 	if _, err := conn.Exec(ctx, dump, pgx.QueryExecModeSimpleProtocol); err != nil {
