@@ -120,6 +120,7 @@ A changed byte is a new object, so a new table means a new snapshot. A context t
 - [examples/](examples/README.md): complete examples, from a clean install of the package.
 - [docs/STATUS.md](docs/STATUS.md): the status and the vector result of each implementation.
 - [CHANGELOG.md](CHANGELOG.md): the contents and the known limits of each release.
+- [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md): the compatibility statement for 1.0.0. It tells which contracts are stable and what a later 1.x release can change.
 
 ## Where it stands
 
@@ -127,7 +128,7 @@ Version 0.6.0 is the current version. In version 0.6.0, the 24 contract document
 
 | Fact | Value |
 |---|---|
-| Contract clauses | 533, in 25 documents under `docs/contracts/`. One clause is withdrawn |
+| Contract clauses | 537, in 25 documents under `docs/contracts/`. Four clauses are withdrawn |
 | Conformance vectors | 837. The reference implementation passes all of them |
 | Null implementation | Passes 1 vector and fails 836. The runner exits with 1 |
 | End-to-end acceptance | 9 vectors. Four consumers on two neutral collections, through an export, a device import and a read on the device, plus 1 composed context |
@@ -188,6 +189,8 @@ The topics in the `draft` state: none.
 Each topic of documents 01 to 25 is normative. If a later 0.6 release keeps a new topic in the `draft` state, this list names it, and a clause of that topic can change in place.
 
 The Python reference API, the conformance runner interface, the SQLite layout of the reference store and the producer adapter interface can change. A later release opens a store that an earlier release of the same major version wrote, and it imports a bundle of that release (document 25). Reserved operations return their specified unsupported status. The source version identifies the specification, the conformance vectors and the reference store together.
+
+From release 1.0.0, [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md) gives the status and the change rules of each public contract.
 
 ## Run the checks
 
