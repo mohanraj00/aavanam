@@ -5,7 +5,7 @@ This statement applies from release 1.0.0. It tells which public contracts of th
 ## Terms
 
 - A release has a version `X.Y.Z`. `X` is the major version, `Y` is the minor version and `Z` is the patch version.
-- A contract is stable if each 1.x release keeps it, and only a new major version can make an incompatible change of it. Each stable contract has conformance vectors in [conformance/vectors/](../conformance/vectors/) that cite its clauses or its profile.
+- A contract is stable if each 1.x release keeps it, and only a new major version can make an incompatible change of it. Each stable contract has conformance vectors in [conformance/vectors/](../conformance/vectors/) that CI runs on an implementation of the contract. If a part of a contract has no such vector, this statement names the test suite that checks the part.
 - A contract is experimental if a 1.x minor release can change it in an incompatible way. A contract with no such vectors is experimental.
 - A compatible addition is a change that a client, a stored form and a bundle of an earlier 1.x release can use with no change.
 - A deprecated element is an element that a later major version can remove. It keeps its meaning in each later 1.x release.
@@ -30,10 +30,12 @@ The three tags of a release have the same `X.Y.Z`. `reference/go.mod` requires t
 | The bundle forms of document 11: the full form, the delta form and the raw form | `aavanam-bundle/v1`, `aavanam-bundle-raw/v1` | Stable | The full form: `filters`, `redistribution`, `regressions`. The delta form: `devices`, `filters`, `migration`. The raw form: `devices`, `migration` |
 | The layer profile (document 23) | `aavanam/layer/v1` | Stable | `layers` |
 | The retrieval index profile (document 24) | `aavanam/semantic-index/v1` | Stable | `retrieval` |
-| The device layout (document 21) | `aavanam/device-sqlite/v1` | Experimental | None |
-| The network read binding (document 22) | `aavanam-read/v1` | Experimental | None |
-| The Go module APIs of `backend` and `reference`, the server flags and the environment variables | None | Experimental | None |
-| The Python API of the reference store (`src/aavanam`) | None | Experimental | None |
+| The device layout (document 21) | `aavanam/device-sqlite/v1` | Stable | `devices`, and `migration/device-*.json`. CI runs each vector on the device store (`make check-device`) |
+| The network read binding (document 22) | `aavanam-read/v1` | Stable | Each folder in `backend/conformance/passing.txt`. CI sends the read operations of these vectors over the binding (`make check-backend-mem`, `make check-backend-pg`) |
+| The Go packages of the section "The Go module APIs" that are marked stable | None | Stable | Each vector runs on these packages through the drivers |
+| The other Go packages, the server flags and the environment variables | None | Experimental | None |
+| The entry points of the Python reference store that the adapter uses | None | Stable | Each folder. The adapter `conformance/store_adapter.py` runs each vector through them |
+| The other parts of the Python API of the reference store (`src/aavanam`) | None | Experimental | None |
 
 The folder `migration` also has the vectors of document 25. They read the stored forms and the bundles of release 0.6.0 (MIG-VER-1, MIG-TRF-1).
 
@@ -87,53 +89,81 @@ Deprecation: as for the base profile, in the clauses of the profile document.
 
 ## The device layout
 
-Status: experimental. Identity: `aavanam/device-sqlite/v1` (document 21).
+Status: stable. Identity: `aavanam/device-sqlite/v1` (document 21).
 
-No vector cites a clause of document 21. The device store of `reference/` passes the vectors of `reference/conformance/passing.txt`, but these vectors check the operations of the base profile. They do not check the tables, the column types or the files of the layout. The Go tests of `reference/device` check the layout.
+The evidence:
 
-Rules that apply now:
+- CI runs each vector on the device store of `reference/`, with the vectors of `reference/conformance/passing.txt` (`make check-device`). The vectors of `devices` import bundles into the two files and read them. The vectors `migration/device-delta-import-ok.json` and `migration/device-read-ok.json` open the two files of release 0.6.0 and read them.
+- No vector cites a clause of document 21, and a vector does not examine the tables, the column types or the bytes of a file. The Go tests of `reference/device` and `reference/devicetest` check these parts: `layout_test.go` for the tables and the column types, and `release_test.go` for the files of release 0.6.0.
 
-- An incompatible change of the layout makes a new identity, for example `aavanam/device-sqlite/v2` (DEV-PRF-1).
-- A later version of the layout can add a table or a `meta` row. A store of the later version opens a file of an earlier version (DEV-MIG-1, DEV-MIG-2).
-- The open of the two files and a call that writes no row do not change the content of the files (DEV-MIG-4).
+Compatible additions: a later version of the layout can add a table or a `meta` row. A store of the later version opens a file of an earlier version (DEV-MIG-1, DEV-MIG-2). A reader of an earlier version reads a file of a later version, as DEV-LAY-6 states for the table `context_ends`.
 
-Because the contract is experimental, a 1.x minor release can withdraw a clause of document 21 and add a different clause. CHANGELOG.md names each such change. The contract becomes stable when vectors cite its clauses.
+An incompatible change of the layout makes a new identity, for example `aavanam/device-sqlite/v2` (DEV-PRF-1).
+
+Deprecation: as for the base profile, in the clauses of document 21.
 
 ## The network read binding
 
-Status: experimental. Identity: `aavanam-read/v1` (document 22).
+Status: stable. Identity: `aavanam-read/v1` (document 22).
 
-No vector cites a clause of document 22. By default, the backend adapter sends each call that does not write content over the binding (`AAVANAM_READ_HTTP`), so the vectors of the base profile use the transport. But no vector checks the limits, the description or the responses with no envelope (NET-LIM-1, NET-LIM-2, NET-VER-1, NET-TRN-4). The Go tests of `backend/api` check them.
+The evidence:
 
-Rules that apply now:
+- CI runs each vector on the backend, in memory and on PostgreSQL (`make check-backend-mem`, `make check-backend-pg`). The adapter `conformance/backend_adapter.py` sends each call of an operation of NET-SCP-1 on the writer store over the binding, unless `AAVANAM_READ_HTTP` is `0`. CI does not set this variable. The test `test_reads_of_the_writer_go_over_http` of `conformance/test_backend_adapter.py` checks this route. It also checks the route of an unknown operation (NET-SCP-2) and of an operation that is not in the binding (NET-SCP-3).
+- No vector cites a clause of document 22. The Go tests of `backend/api` and `backend/cmd/aavanam-server` check the limits, the description and the responses with no envelope (NET-LIM-1, NET-LIM-2, NET-VER-1, NET-TRN-4).
 
-- A compatible change increments `api_minor`: a new operation in NET-SCP-1, a new field of the description, of an envelope or of an item, and a new reason code with a status of the status table (NET-VER-2). The path prefix `/v1` does not change.
-- A client of `aavanam-read/v1` ignores a field that it does not know, and it treats an unknown reason code by its status (NET-CMP-1). Thus a client of 1.0.0 works with each later server of `/v1`.
-- The removal of a field, a change of a reason code or a change of the transport needs `aavanam-read/v2`, with the path prefix `/v2`.
+Compatible additions: a compatible change increments `api_minor`. It is a new operation in NET-SCP-1, a new field of the description, of an envelope or of an item, or a new reason code with a status of the status table (NET-VER-2). The path prefix `/v1` does not change. A client of `aavanam-read/v1` ignores a field that it does not know, and it treats an unknown reason code by its status (NET-CMP-1). Thus a client of 1.0.0 works with each later 1.x server.
 
-Because the contract is experimental, a 1.x minor release can change the limits and the defaults of the listener. CHANGELOG.md names each such change. The contract becomes stable when vectors cite its clauses.
+The removal of a field, a change of a reason code or a change of the transport needs `aavanam-read/v2`, with the path prefix `/v2`.
+
+Deprecation: as for the base profile, in the clauses of document 22. A deprecated operation stays in NET-SCP-1 and in the field `operations` of the description.
 
 ## The Go module APIs, the server flags and the environment variables
 
-Status: experimental.
+The Go tools read a tag `v1.X.Y` as a promise of compatibility for each exported package of the module: a 1.x release keeps each exported identifier, and an incompatible change needs the module path `/v2`. This project keeps this promise for the stable packages below. The vectors check these packages through the drivers `aavanam-conform` and `aavanam-device`.
 
-This contract has these parts:
+| Package | Status | Reason |
+|---|---|---|
+| `backend/pg` | Stable | The PostgreSQL storage: `Open`, `Migrate` and the methods of `Store` |
+| `backend/api` | Stable | The handlers of the read binding and of the write listener, and their `Config` |
+| `backend/core/ops` | Stable | `Store`, `New`, `NewRegistry`, `Registry`, `Role`, `Store.Call`, `Session`, `Reader`, `Tx`, `Storage` and `Validator`. The stable entry points use these types |
+| `backend/core/envelope` | Stable | The result envelope of `Store.Call` (document 03) |
+| `backend/core/jsontext` | Stable | The JSON value of `Store.Call` |
+| `backend/core/kinds` | Stable | The kind registry and `Profiles`, which `ops.New` and `ops.Store` use |
+| `backend/core/canon` | Stable | The canonical form and the reference digest (IDN-CAN-1, IDN-CAN-2) |
+| `reference/device` | Stable | The device store: `Create`, `Open` and the methods of `Store` |
+| `backend/core/check`, `backend/core/read`, `backend/core/write`, `backend/core/text`, `backend/core/transfer` | Experimental | The operations of the core. `ops.Store.Call` is their stable entry point |
+| `backend/core/memstore`, `backend/core/storagetest` | Experimental | A storage and a test suite for tests |
+| `backend/conformance` | Experimental | The line protocol between the runner and a driver |
+| `backend/bench/measure`, `backend/bench/suite`, `backend/bench/synth` | Experimental | The budget bench |
+| `reference/devicetest` | Experimental | Tests only |
 
-- The exported identifiers of the Go modules `github.com/mohanraj00/aavanam/backend` and `github.com/mohanraj00/aavanam/reference`.
+`backend/core/ops` also exports helpers that the operations of the core use, for example `Fail` and `IsRef`. The Go promise applies to them too, so a 1.x release keeps them.
+
+An experimental package in a module with a `v1` tag is in conflict with the Go promise. Until a later release moves such a package to an `internal` folder, a 1.x minor release can change it, and CHANGELOG.md names each change. Do not import an experimental package from a different module.
+
+The packages `backend/core/internal/doctable` and each command (`cmd/` and `bench`) are not importable, so the Go promise does not apply to them.
+
+The other parts of this contract are experimental:
+
 - The flags of the command `aavanam-server`. The command `aavanam-server -h` lists them.
 - The environment variable `AAVANAM_PG_DSN` of `aavanam-server`.
+- The commands, flags and environment variables of the conformance drivers `aavanam-conform` and `aavanam-device`.
 
-The commands `aavanam-conform` and `aavanam-device` are conformance drivers. Their commands, flags and environment variables are not a public contract.
-
-No vector checks a Go identifier, a flag or a variable. Thus a 1.x minor release can change or remove one. CHANGELOG.md names each such change. A patch release does not change them.
-
-The Go tools read a tag `v1.X.Y` as a promise of compatibility in the module path. This statement does not make that promise for the Go API. Use an exact version of each module, and read CHANGELOG.md before an upgrade.
+No vector checks a flag or a variable. Thus a 1.x minor release can change or remove one. CHANGELOG.md names each such change. A patch release does not change them.
 
 ## The Python API of the reference store
 
-Status: experimental.
+The reference store in `src/aavanam` shows that the spec can be built and that the vectors pass (constitution, principle 9). The package is not on a package index.
 
-The reference store in `src/aavanam` shows that the spec can be built and that the vectors pass (constitution, principle 9). Its Python API, the request and result forms of `Store.call` and the SQLite layout of its store file can change in a 1.x minor release. CHANGELOG.md names each such change. A later 1.x release opens a store file of an earlier 1.x release (MIG-VER-1). The package is not on a package index.
+The adapter `conformance/store_adapter.py` runs each vector through these entry points. They are stable:
+
+- `aavanam.Store(path, role=..., output_path=..., profiles=...)`, and the attribute `output` of a device store.
+- `Store.call(operation, request)`. The request and the result have the forms of the base profile and of the declared profiles, so their rules are the rules of these contracts.
+- `Store.gate(collection)` (PUB-GAT-1) and `Store.close()`.
+- `aavanam.store.raw_form(bundle)` (BUN-RAW-3).
+- The exception `aavanam.store.UnsupportedStore`, with its attribute `reason` (MIG-STG-7).
+
+Each other part of the Python API is experimental, for example the arguments `debug` and `device` of `Store`, the attribute `clock` and each other module. The SQLite layout of the store file is experimental too. A 1.x minor release can change these parts, and CHANGELOG.md names each such change. A later 1.x release opens a store file of an earlier 1.x release (MIG-VER-1).
 
 ## Support period
 
