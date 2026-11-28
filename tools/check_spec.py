@@ -1125,6 +1125,114 @@ def check_fixtures(root: Path = FIXTURES) -> list[str]:
     return errors
 
 
+# The permitted statements of the PostgreSQL dump of a release store (fixtures/README.md, "Release stores").
+# A program that loads the dump runs each statement, so the list permits only the forms that the dump program
+# writes for tables and rows. A skeleton is a statement with `''` for each string, `""` for each quoted name and
+# `$$` for each dollar-quoted string. backend/conformance/dump.go has the same list.
+DUMP_NAME = r'[a-z_][a-z0-9_]*'
+DUMP_VALUE = r"(?:''|NULL|true|false|-?[0-9]+(?:\.[0-9]+)?(?:e[+-]?[0-9]+)?)"
+DUMP_SET = frozenset({
+    'SET statement_timeout = 0', 'SET lock_timeout = 0', 'SET idle_in_transaction_session_timeout = 0',
+    'SET transaction_timeout = 0', "SET client_encoding = 'UTF8'", 'SET standard_conforming_strings = on',
+    "SELECT pg_catalog.set_config('search_path', '', false)", 'SET check_function_bodies = false',
+    'SET xmloption = content', 'SET client_min_messages = warning', 'SET row_security = off',
+    "SET default_tablespace = ''", 'SET default_table_access_method = heap'})
+DUMP_TEXT_FORMS = [re.compile(rf"SELECT pg_catalog\.setval\('public\.{DUMP_NAME}', [0-9]+, (?:true|false)\)")]
+DUMP_FORMS = [re.compile(form) for form in (
+    rf'INSERT INTO public\.{DUMP_NAME} (?:\({DUMP_NAME}(?:, {DUMP_NAME})*\) )?(?:OVERRIDING SYSTEM VALUE )?VALUES \({DUMP_VALUE}(?:, {DUMP_VALUE})*\)',
+    rf'CREATE TABLE public\.{DUMP_NAME} \([^$]*\)',
+    rf'CREATE (?:UNIQUE )?INDEX {DUMP_NAME} ON public\.{DUMP_NAME} [^$]*',
+    rf'ALTER TABLE (?:ONLY )?public\.{DUMP_NAME} [^$]*',
+    rf'CREATE TRIGGER {DUMP_NAME} BEFORE [A-Z ]+ ON public\.{DUMP_NAME} FOR EACH (?:ROW|STATEMENT) '
+    r'EXECUTE FUNCTION public\.(?:aavanam_inserts_only|aavanam_removal_only)\(\)')]
+# A function body can run each statement type. Thus a function is permitted only if the SHA-256 digest of its
+# statement is on this list: the two trigger functions of the backend schema, which only raise an exception.
+DUMP_FUNCTIONS = frozenset({
+    'b0340c96468d0bc5a9eb17bfef88671927356bbffc00cd4ff9d3dcc512cc7a58',
+    'f2985dd4459697efef17d4e29d4f828aae8f0775ffe28a014890f88cecdf3b78'})
+DUMP_SPACE = ' \t\r\n\f\v'
+DUMP_TAG = re.compile(r'\$(?:[A-Za-z_][A-Za-z0-9_]*)?\$')  # the start of a dollar-quoted string
+
+
+def dump_flat(text: str) -> str:
+    """Replace each run of white space with one space."""
+    return ' '.join(part for part in re.split(r'[ \t\r\n\f\v]+', text) if part)
+
+
+def dump_word(c: str) -> bool:
+    return c.isascii() and (c.isalnum() or c == '_') or not c.isascii()
+
+
+def dump_statements(text: str) -> list[tuple[int, str, str]]:
+    """Split a dump into its statements. Return the line, the text and the skeleton of each one. Raise
+    ValueError for text that this reader cannot split with certainty."""
+    statements, raw, skeleton, line, start, i = [], [], [], 1, None, 0
+    while i < len(text):
+        c = text[i]
+        if text.startswith('--', i):  # a comment to the end of the line
+            end = text.find('\n', i)
+            i = len(text) if end < 0 else end
+        elif c in DUMP_SPACE:
+            line += c == '\n'
+            raw.append(c)
+            skeleton.append(' ')
+            i += 1
+        elif text.startswith('/*', i):
+            raise ValueError(f'line {line}: a block comment is not permitted')
+        elif c == '\\':
+            raise ValueError(f'line {line}: a backslash outside a string is not permitted')
+        elif c == ';':
+            if start is not None:
+                statements.append((start, ''.join(raw).strip(DUMP_SPACE), dump_flat(''.join(skeleton))))
+            raw, skeleton, start = [], [], None
+            i += 1
+        else:
+            start = line if start is None else start
+            end = i + 1
+            if c in '\'"':
+                if c == "'" and i and (dump_word(text[i - 1]) or text[i - 1] in '&$'):
+                    raise ValueError(f'line {line}: a string with a prefix is not permitted')
+                while True:
+                    end = text.find(c, end)
+                    if end < 0:
+                        raise ValueError(f'line {line}: a string does not end')
+                    if not text.startswith(c * 2, end):
+                        break
+                    end += 2
+                end, mark = end + 1, c * 2
+            elif c == '$' and not (i and dump_word(text[i - 1])) and (tag := DUMP_TAG.match(text, i)):
+                end = text.find(tag.group(0), tag.end())
+                if end < 0:
+                    raise ValueError(f'line {line}: a dollar-quoted string does not end')
+                end, mark = end + len(tag.group(0)), '$$'
+            else:
+                mark = c
+            raw.append(text[i:end])
+            skeleton.append(mark)
+            line += text.count('\n', i, end)
+            i = end
+    if start is not None:
+        raise ValueError(f'line {start}: the last statement does not end')
+    return statements
+
+
+def dump_problems(text: str) -> list[str]:
+    """Return the problems of the PostgreSQL dump of a release store: each statement that is not on the list."""
+    try:
+        statements = dump_statements(text)
+    except ValueError as e:
+        return [str(e)]
+    problems = []
+    for line, raw, skeleton in statements:
+        flat = dump_flat(raw)
+        if skeleton.startswith('CREATE FUNCTION '):
+            if hashlib.sha256(raw.encode()).hexdigest() not in DUMP_FUNCTIONS:
+                problems.append(f'line {line}: not a function of the list: {skeleton[:60]}')
+        elif not (flat in DUMP_SET or any(f.fullmatch(flat) for f in DUMP_TEXT_FORMS) or any(f.fullmatch(skeleton) for f in DUMP_FORMS)):
+            problems.append(f'line {line}: not a permitted statement: {skeleton[:60]}')
+    return problems
+
+
 def check_releases(root: Path = RELEASES) -> list[str]:
     """Check the definition of each release store: its fields, its steps and its bundle files (fixtures/README.md).
     The vector check gives the problems of the steps, for each vector that names the release."""
@@ -1151,6 +1259,12 @@ def check_releases(root: Path = RELEASES) -> list[str]:
         for name in RELEASE_FILES:
             if not (folder / name).is_file():
                 errors.append(f'{where}: no file {name}')
+        dump = folder / 'backend' / 'postgresql.sql'
+        if dump.is_file():
+            try:
+                errors += [f'{where}: backend/postgresql.sql: {p}' for p in dump_problems(dump.read_text(encoding='utf-8'))]
+            except UnicodeDecodeError:
+                errors.append(f'{where}: backend/postgresql.sql is not UTF-8 text')
         bundles = {f'bundles/{s["as_bundle"]}.json' for s in definition['steps'] if isinstance(s.get('as_bundle'), str)}
         for path in sorted(p for p in folder.rglob('*') if p.is_file()):
             name = path.relative_to(folder).as_posix()

@@ -76,6 +76,23 @@ The tool changes the data of the release in two points only. It moves the conten
 
 A new run gives different read context identities and different file bytes, because a context identity is a random value. Thus a new run replaces each stored form together. Do not edit a stored form by hand. A change of the definition needs a new run at the release tag.
 
+### Permitted statements of the dump
+
+A program that loads `backend/postgresql.sql` runs each statement of the file. Thus the dump can have only the statements of this list. `tools/check_spec.py` checks each release store against the list. The conformance driver `aavanam-conform` and the test helper of `backend/pg` do the same check before they change the database, and they refuse a dump that has a different statement.
+
+| Statement | Permitted form |
+|---|---|
+| `SET` | Only the settings that the dump program writes: `statement_timeout`, `lock_timeout`, `idle_in_transaction_session_timeout`, `transaction_timeout`, `client_encoding`, `standard_conforming_strings`, `check_function_bodies`, `xmloption`, `client_min_messages`, `row_security`, `default_tablespace` and `default_table_access_method`, each with the value of the dump of `0.6.0` |
+| `SELECT` | `SELECT pg_catalog.set_config('search_path', '', false)`, and `SELECT pg_catalog.setval(...)` for a sequence of the schema `public` |
+| `CREATE TABLE`, `CREATE INDEX`, `CREATE UNIQUE INDEX`, `ALTER TABLE` | A table or an index of the schema `public`. The statement has no dollar-quoted string |
+| `CREATE FUNCTION` | Only a function whose statement has a SHA-256 digest on the list: the two trigger functions `aavanam_inserts_only` and `aavanam_removal_only` of the backend schema. A function body can run each statement type, so the list permits a function by its full text |
+| `CREATE TRIGGER` | A `BEFORE` trigger on a table of the schema `public` that runs one of the two functions |
+| `INSERT INTO` | A table of the schema `public`, an optional column list, and `VALUES` with literals only: a string, a number, `NULL`, `true` or `false` |
+
+The check also refuses a block comment, a string with a prefix (for example `E'...'`), a backslash outside a string and a statement that does not end. The reader of the check does not know these forms with certainty.
+
+The list limits the statement types and their forms. It does not analyze an expression in a table definition, for example a default value. A dump that needs a new statement form needs a change of the list in `tools/check_spec.py` and in `backend/conformance/dump.go`. These two paths get a security review.
+
 ## Review
 
 Each fixture is synthetic and neutral. It names no real product, brand, customer or person. Review each new fixture for this before its first commit (constitution).
