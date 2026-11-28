@@ -83,7 +83,7 @@ class ReleaseFile(unittest.TestCase):
         self.assertEqual(codes(store.call('get', {'context': old, 'refs': [again]})), ('not_found', ['not_in_context']))
 
     def test_a_file_with_a_form_version_does_not_open_and_does_not_change(self):
-        """MIG-STG-3, MIG-MAJ-3: a store file with a version number has a form that this implementation does not
+        """MIG-STG-7, MIG-MAJ-4: a store file with a version number has a form that this implementation does not
         know. The open fails with the reason code `unsupported_profile`, and the file does not change."""
         db = sqlite3.connect(self.path)
         db.execute('PRAGMA user_version = 2')
@@ -97,7 +97,7 @@ class ReleaseFile(unittest.TestCase):
         self.assertFalse(list(Path(self.folder.name).glob('writer.sqlite-*')))
 
     def test_a_refused_open_does_not_change_a_file_with_a_log(self):
-        """MIG-STG-3, MIG-MAJ-3 (issue #178): a different program wrote a store file with a version number in the
+        """MIG-STG-7, MIG-MAJ-4 (issue #178): a different program wrote a store file with a version number in the
         write-ahead log mode, and it ended with no close. Thus the log has committed data. The open fails, and
         the bytes of the database file and of the log file do not change."""
         source = str(Path(self.folder.name) / 'source.sqlite')
@@ -145,7 +145,7 @@ class ReleaseFile(unittest.TestCase):
         self.assertFalse(Path(self.path + '-journal').exists())
 
     def test_a_file_with_a_version_number_and_a_hot_journal_does_not_open(self):
-        """MIG-STG-3: SQLite recovers a file with a rollback journal at the open of a read-write connection. If
+        """MIG-STG-7: SQLite recovers a file with a rollback journal at the open of a read-write connection. If
         the recovered file has a version number, the open fails, and the store adds no table."""
         db = sqlite3.connect(self.path, isolation_level=None)
         try:

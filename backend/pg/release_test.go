@@ -37,7 +37,7 @@ func loadDump(ctx context.Context, dsn, dump string) error {
 	return err
 }
 
-// MIG-VER-1, MIG-VER-2, MIG-STG-1 and MIG-STG-3: the dump of fixtures/releases/0.6.0/backend is a database
+// MIG-VER-1, MIG-VER-2, MIG-STG-1 and MIG-STG-7: the dump of fixtures/releases/0.6.0/backend is a database
 // that release 0.6.0 wrote (fixtures/README.md, "Release stores"). This version opens it and keeps its
 // content and its read contexts. A second open applies no schema change again. A database with a schema
 // version that this program does not know does not open, and it does not change.
@@ -102,7 +102,7 @@ func TestOpenOfTheRelease060Database(t *testing.T) {
 	}
 	if s, err := Open(ctx, dsn); err == nil {
 		s.Close()
-		t.Error("a database with a schema version that this program does not know opened (MIG-STG-3)")
+		t.Error("a database with a schema version that this program does not know opened (MIG-STG-7)")
 	}
 	conn, err := pgx.Connect(ctx, dsn)
 	if err != nil {

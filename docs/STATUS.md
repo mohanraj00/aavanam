@@ -21,7 +21,7 @@ Release 0.6.0 has the base profile at minor version 14, the producer section (do
 
 After release 0.6.0:
 
-- Migration between versions: a later release opens a store file, a database and the files of a device store that an earlier release of the same major version wrote, and it imports a bundle of that release (document 25, #159). The release store `0.6.0` in `fixtures/releases/` has the data that release 0.6.0 wrote, and 13 vectors read it on the reference store, the backend and the device store. A device store does not change a file of an earlier layout at the open (DEV-MIG-3).
+- Migration between versions: a later release opens a store file, a database and the files of a device store that an earlier release of the same major version wrote, and it imports a bundle of that release (document 25, #159). The release store `0.6.0` in `fixtures/releases/` has the data that release 0.6.0 wrote, and 13 vectors read it on the reference store, the backend and the device store. A device store does not change a file of an earlier layout at the open (DEV-MIG-4).
 
 ## Next
 

@@ -213,7 +213,7 @@ func fileDigests(t *testing.T, dir string) [2][sha256.Size]byte {
 	return out
 }
 
-// DEV-MIG-1 to DEV-MIG-3 and DEV-LAY-6: a file of an earlier version of the layout has no table
+// DEV-MIG-1, DEV-MIG-2, DEV-MIG-4 and DEV-LAY-6: a file of an earlier version of the layout has no table
 // `context_ends`. The open and the reads do not change a byte of the two files, and each context of the
 // file has no declared life. An update with no declared life does not add the table. The update that adds
 // the first row of the table adds the table, and the table `contexts` keeps its three columns.
@@ -258,7 +258,7 @@ func TestEarlierFileGetsContextEndsWithItsFirstRow(t *testing.T) {
 		}
 		_ = r.OpenRoots(5)
 		if tables(s) != 0 { // a write goes to the write-ahead log first, so the digest does not show it yet
-			t.Errorf("%s: the open or a read added the table context_ends (DEV-MIG-3)", s.role)
+			t.Errorf("%s: the open or a read added the table context_ends (DEV-MIG-4)", s.role)
 		}
 	}
 	// A write goes to the write-ahead log first. The close moves it into the file, so the digest after the
@@ -270,7 +270,7 @@ func TestEarlierFileGetsContextEndsWithItsFirstRow(t *testing.T) {
 		t.Fatal(err)
 	}
 	if fileDigests(t, dir) != before {
-		t.Error("the open, the reads and the close changed a file of the earlier layout (DEV-MIG-3)")
+		t.Error("the open, the reads and the close changed a file of the earlier layout (DEV-MIG-4)")
 	}
 	if dev, out, err = Open(dir); err != nil {
 		t.Fatal(err)

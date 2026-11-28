@@ -38,7 +38,7 @@ const (
 
 // contextEnds is the table of the end of the declared life of a read context (DEV-LAY-6). A file of an
 // earlier version of the layout does not have it. The store adds it in the transaction that adds its first
-// row (DEV-MIG-2), so an open and a read do not change such a file (DEV-MIG-3).
+// row (DEV-MIG-2), so an open and a read do not change such a file (DEV-MIG-4).
 const contextEnds = `CREATE TABLE IF NOT EXISTS main.context_ends (id TEXT PRIMARY KEY, expires INTEGER NOT NULL)`
 
 // tables has the tables of both files (DEV-LAY-3, DEV-OUT-1). The indexes are not tables.
@@ -203,7 +203,7 @@ func (s *Store) checkLayout() error {
 		return fmt.Errorf("the %s file is not a store of %s: objects.kind has type %q, want BLOB (DEV-LAY-2 rule 2)",
 			s.role, Layout, kindType)
 	}
-	return nil // DEV-MIG-3: the open adds no table to a file of an earlier version
+	return nil // DEV-MIG-4: the open adds no table to a file of an earlier version
 }
 
 // noEnds stands for the table `context_ends` in a query on a file that does not have it: a table with no
