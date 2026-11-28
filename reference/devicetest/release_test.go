@@ -42,7 +42,7 @@ func fileDigests(t *testing.T, dir string) [2][sha256.Size]byte {
 	return out
 }
 
-// MIG-VER-1, MIG-VER-2, MIG-VER-4 and DEV-MIG-3: the reader of this version opens the two files that
+// MIG-VER-1, MIG-VER-2, MIG-VER-4 and DEV-MIG-4: the reader of this version opens the two files that
 // release 0.6.0 wrote. The reads through the read context of that release give the content of the release.
 // The open, the reads and the close do not change a byte of the two files.
 func TestRelease060ReadsDoNotChangeTheFiles(t *testing.T) {
@@ -90,7 +90,7 @@ func TestRelease060ReadsDoNotChangeTheFiles(t *testing.T) {
 		t.Errorf("search_text gave %s", found.JSON())
 	}
 	if fileDigests(t, dir) != before {
-		t.Error("the open and the reads changed a file of release 0.6.0 (DEV-MIG-3)")
+		t.Error("the open and the reads changed a file of release 0.6.0 (DEV-MIG-4)")
 	}
 	if err := out.Close(); err != nil {
 		t.Error(err)
@@ -99,6 +99,6 @@ func TestRelease060ReadsDoNotChangeTheFiles(t *testing.T) {
 		t.Error(err)
 	}
 	if fileDigests(t, dir) != before {
-		t.Error("the close changed a file of release 0.6.0 (DEV-MIG-3)")
+		t.Error("the close changed a file of release 0.6.0 (DEV-MIG-4)")
 	}
 }
