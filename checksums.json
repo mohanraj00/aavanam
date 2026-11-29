@@ -13,7 +13,7 @@
   ".github/workflows/claude-review.yml": "b2dee583504d09bf08a6066f18267c83337ece4a46b423289020cfc965dfab97",
   ".github/workflows/gates-rerun.yml": "31e3569b0c69153be7483375f2dce21849473cc3b1a7f8aaa9e83bd7e3077d05",
   ".github/workflows/gates.yml": "46d8af5687e1ae8ed26015e6fe3f29720ce44a32c4f449b05710ebd62674a29d",
-  ".github/workflows/image.yml": "8bdfd9138722cd5cb3cb3b5633ee38abc39ef015b425e0b8690f306ecc3b7514",
+  ".github/workflows/image.yml": "e8106273784f82474ab78f31a0bbc4a14d334ff8b20684c4e59eeefe01a9f551",
   ".gitignore": "ea53f9a5840bb84dd2f48ef737207664a7f0d3e927693031317034d9fa65c340",
   "AGENTS.md": "735f1c9657f3eff77a6f09b9a6e8c4628add1a71083493e19079cadbe446bd16",
   "CHANGELOG.md": "e291e33870edd2c825b00e43c4f6f55a7c5efebb9c97f849464dec1356cdb007",
