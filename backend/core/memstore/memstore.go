@@ -1,5 +1,8 @@
 // Package memstore is a storage in memory, for tests and for the conformance driver. It keeps nothing
 // after the process ends.
+//
+// This package is exported only for the use of the module reference of this project. It is experimental,
+// and the Go promise of a v1 tag does not apply to it (docs/COMPATIBILITY.md).
 package memstore
 
 import (

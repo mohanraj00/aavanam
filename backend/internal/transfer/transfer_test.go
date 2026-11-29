@@ -14,10 +14,10 @@ import (
 	"github.com/mohanraj00/aavanam/backend/core/jsontext"
 	"github.com/mohanraj00/aavanam/backend/core/memstore"
 	"github.com/mohanraj00/aavanam/backend/core/ops"
-	"github.com/mohanraj00/aavanam/backend/core/read"
 	"github.com/mohanraj00/aavanam/backend/core/storagetest"
-	"github.com/mohanraj00/aavanam/backend/core/transfer"
-	"github.com/mohanraj00/aavanam/backend/core/write"
+	"github.com/mohanraj00/aavanam/backend/internal/read"
+	"github.com/mohanraj00/aavanam/backend/internal/transfer"
+	"github.com/mohanraj00/aavanam/backend/internal/write"
 )
 
 // imports is the record of each `ok` import of a device store (DEV-UPD-2).

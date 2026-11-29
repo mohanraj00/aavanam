@@ -1,5 +1,8 @@
 // Package measure times the calls of the budget bench and writes the result file (docs/design/backend.md,
 // section 7). A result is for the machine of its run only.
+//
+// This package is exported only for the use of the module reference of this project. It is experimental,
+// and the Go promise of a v1 tag does not apply to it (docs/COMPATIBILITY.md).
 package measure
 
 import (

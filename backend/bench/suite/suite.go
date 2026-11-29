@@ -1,6 +1,9 @@
 // Package suite has the read measures of the budget bench. A caller sends one request and returns the
 // result envelope. The backend bench calls over the network read binding. The device bench calls the
 // device store in the process, as an application on a device does.
+//
+// This package is exported only for the use of the module reference of this project. It is experimental,
+// and the Go promise of a v1 tag does not apply to it (docs/COMPATIBILITY.md).
 package suite
 
 import (

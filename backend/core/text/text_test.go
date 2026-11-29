@@ -16,9 +16,9 @@ import (
 	"github.com/mohanraj00/aavanam/backend/core/jsontext"
 	"github.com/mohanraj00/aavanam/backend/core/memstore"
 	"github.com/mohanraj00/aavanam/backend/core/ops"
-	"github.com/mohanraj00/aavanam/backend/core/read"
 	"github.com/mohanraj00/aavanam/backend/core/text"
-	"github.com/mohanraj00/aavanam/backend/core/write"
+	"github.com/mohanraj00/aavanam/backend/internal/read"
+	"github.com/mohanraj00/aavanam/backend/internal/write"
 )
 
 // The word rule and the case rule apply to bytes (CRD-TXT-3).

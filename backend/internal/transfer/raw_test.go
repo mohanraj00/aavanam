@@ -14,7 +14,7 @@ import (
 	"github.com/mohanraj00/aavanam/backend/core/memstore"
 	"github.com/mohanraj00/aavanam/backend/core/ops"
 	"github.com/mohanraj00/aavanam/backend/core/storagetest"
-	"github.com/mohanraj00/aavanam/backend/core/transfer"
+	"github.com/mohanraj00/aavanam/backend/internal/transfer"
 )
 
 func bundleOf(t *testing.T, e envelope.Envelope) jsontext.Value {

@@ -6,6 +6,9 @@
 // The protocol keeps each value of a request as raw JSON. The standard decoder changes a lone surrogate
 // escape into U+FFFD, and that change can hide a failed check (STS-MAL-3). Thus the store decodes each value
 // with its own strict reader.
+//
+// This package is exported only for the use of the module reference of this project. It is experimental,
+// and the Go promise of a v1 tag does not apply to it (docs/COMPATIBILITY.md).
 package conformance
 
 import (

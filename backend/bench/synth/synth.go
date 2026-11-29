@@ -6,6 +6,9 @@
 // The store has one main collection, `c000`. Its head is the root of the measured read context: it has
 // the text artifacts of the search, the 64 KiB artifacts and the largest table. The other collections
 // hold the rest of the declared descriptors and bytes.
+//
+// This package is exported only for the use of the module reference of this project. It is experimental,
+// and the Go promise of a v1 tag does not apply to it (docs/COMPATIBILITY.md).
 package synth
 
 import (

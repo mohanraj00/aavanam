@@ -1,6 +1,9 @@
 // Package storagetest has the tests that each storage of the core must pass: the contract of ops.Reader,
 // ops.Tx and ops.Session, and the operations of the core on the storage. A storage package calls Storage
 // and Core from its own tests.
+//
+// This package is exported only for the use of the module reference of this project. It is experimental,
+// and the Go promise of a v1 tag does not apply to it (docs/COMPATIBILITY.md).
 package storagetest
 
 import (
