@@ -1061,6 +1061,7 @@
   "docs/operations/search_text.md": "603be23d51fa14675aae94731f1c5b86fbefbb4db483d385633446b0a2bd4e07",
   "docs/operations/semantic_search.md": "4755ecaf0a392fbe2d9495a7505b506ff85371112db3d6378fcf34f2a5d871ab",
   "docs/operations/snapshot_changes.md": "b6b583bc1f759cf85e88e4418f5ed86fbf8ebfb8b00321eedd52307b79716fcf",
+  "docs/security/1.0.0-review.md": "0fcf5c4ee4c820cde60e84bbf692094195de8edda03259c25e69ecf2edca809b",
   "examples/README.md": "86636598d26b8fa5f5fd52a2b6b8cf76567ded713ec9a7e19eddd3fe12522562",
   "examples/browse_page/README.md": "f1c364e82d4be77cc1a3e2e85c9faf61a739bdcf37f63a727303f7064fe81116",
   "examples/browse_page/browse.py": "70a48ecac36f90c4db12a2530b1b5336793fbfc1f4a3de429ce3b369b736229a",
