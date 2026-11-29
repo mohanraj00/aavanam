@@ -12,10 +12,10 @@ import (
 	"github.com/mohanraj00/aavanam/backend/core/envelope"
 	"github.com/mohanraj00/aavanam/backend/core/jsontext"
 	"github.com/mohanraj00/aavanam/backend/core/ops"
-	"github.com/mohanraj00/aavanam/backend/core/read"
 	"github.com/mohanraj00/aavanam/backend/core/storagetest"
 	"github.com/mohanraj00/aavanam/backend/core/text"
-	"github.com/mohanraj00/aavanam/backend/core/write"
+	"github.com/mohanraj00/aavanam/backend/internal/read"
+	"github.com/mohanraj00/aavanam/backend/internal/write"
 )
 
 // toV040 changes the database into the state that version 0.4.0 leaves: schema version 2, the content, each

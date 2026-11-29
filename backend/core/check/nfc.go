@@ -1,4 +1,7 @@
 // Package check has the checks of a descriptor (STS-MAL-3) and of the bytes that a selector reads.
+//
+// This package is exported only for the use of the module reference of this project. It is experimental,
+// and the Go promise of a v1 tag does not apply to it (docs/COMPATIBILITY.md).
 package check
 
 import (

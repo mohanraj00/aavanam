@@ -94,7 +94,7 @@ Status: stable. Identity: `aavanam/device-sqlite/v1` (document 21).
 The evidence:
 
 - CI runs each vector on the device store of `reference/`, with the vectors of `reference/conformance/passing.txt` (`make check-device`). The vectors of `devices` import bundles into the two files and read them. The vectors `migration/device-delta-import-ok.json` and `migration/device-read-ok.json` open the two files of release 0.6.0 and read them.
-- No vector cites a clause of document 21, and a vector does not examine the tables, the column types or the bytes of a file. The Go tests of `reference/device` and `reference/devicetest` check these parts: `layout_test.go` for the tables and the column types, and `release_test.go` for the files of release 0.6.0.
+- No vector cites a clause of document 21, and a vector does not examine the tables, the column types or the bytes of a file. The Go tests of `reference/device` and `reference/internal/devicetest` check these parts: `layout_test.go` for the tables and the column types, and `release_test.go` for the files of release 0.6.0.
 
 Compatible additions: a later version of the layout can add a table or a `meta` row. A store of the later version opens a file of an earlier version (DEV-MIG-1, DEV-MIG-2). A reader of an earlier version reads a file of a later version, as DEV-LAY-6 states for the table `context_ends`.
 
@@ -131,17 +131,21 @@ The Go tools read a tag `v1.X.Y` as a promise of compatibility for each exported
 | `backend/core/kinds` | Stable | The kind registry and `Profiles`, which `ops.New` and `ops.Store` use |
 | `backend/core/canon` | Stable | The canonical form and the reference digest (IDN-CAN-1, IDN-CAN-2) |
 | `reference/device` | Stable | The device store: `Create`, `Open` and the methods of `Store` |
-| `backend/core/check`, `backend/core/read`, `backend/core/write`, `backend/core/text`, `backend/core/transfer` | Experimental | The operations of the core. `ops.Store.Call` is their stable entry point |
+| `backend/core/check`, `backend/core/text` | Experimental | Operations of the core that `reference/device` also uses. `ops.Store.Call` is their stable entry point |
 | `backend/core/memstore`, `backend/core/storagetest` | Experimental | A storage and a test suite for tests |
 | `backend/conformance` | Experimental | The line protocol between the runner and a driver |
 | `backend/bench/measure`, `backend/bench/suite`, `backend/bench/synth` | Experimental | The budget bench |
-| `reference/devicetest` | Experimental | Tests only |
 
 `backend/core/ops` also exports helpers that the operations of the core use, for example `Fail` and `IsRef`. The Go promise applies to them too, so a 1.x release keeps them.
 
-An experimental package in a module with a `v1` tag is in conflict with the Go promise. Until a later release moves such a package to an `internal` folder, a 1.x minor release can change it, and CHANGELOG.md names each change. Do not import an experimental package from a different module.
+The experimental packages above are exported only because the module `reference` imports them. A package in an `internal` folder of the module `backend` cannot have an importer in a different module. Thus these 8 packages cannot move to an `internal` folder while `reference` imports them. Each one has a package comment that states this.
 
-The packages `backend/core/internal/doctable` and each command (`cmd/` and `bench`) are not importable, so the Go promise does not apply to them.
+An experimental package in a module with a `v1` tag is in conflict with the Go promise. A 1.x minor release can change such a package, and CHANGELOG.md names each change. Do not import an experimental package from a different module. Only the module `reference` of this project imports them.
+
+These packages are not importable from a different module, so the Go promise does not apply to them:
+
+- The packages in `internal` folders: `backend/internal/read`, `backend/internal/write` and `backend/internal/transfer` (the other operations of the core), `backend/core/internal/doctable` and `reference/internal/devicetest` (tests only).
+- Each command (`cmd/` and `bench`).
 
 The other parts of this contract are experimental:
 

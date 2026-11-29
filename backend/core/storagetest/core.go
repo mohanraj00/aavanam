@@ -12,8 +12,8 @@ import (
 	"github.com/mohanraj00/aavanam/backend/core/jsontext"
 	"github.com/mohanraj00/aavanam/backend/core/kinds"
 	"github.com/mohanraj00/aavanam/backend/core/ops"
-	"github.com/mohanraj00/aavanam/backend/core/read"
-	"github.com/mohanraj00/aavanam/backend/core/write"
+	"github.com/mohanraj00/aavanam/backend/internal/read"
+	"github.com/mohanraj00/aavanam/backend/internal/write"
 )
 
 // Core runs the operations of the core on a storage: `put`, `create_snapshot`, the deferred checks of a

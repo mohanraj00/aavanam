@@ -14,7 +14,7 @@ import (
 )
 
 // release060 is the release store that release 0.6.0 wrote (fixtures/README.md, "Release stores").
-var release060 = filepath.Join("..", "..", "fixtures", "releases", "0.6.0")
+var release060 = filepath.Join("..", "..", "..", "fixtures", "releases", "0.6.0")
 
 // releaseFile reads one JSON file of the release store.
 func releaseFile(t *testing.T, value any, path ...string) {

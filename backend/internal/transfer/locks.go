@@ -9,7 +9,7 @@ import (
 	"github.com/mohanraj00/aavanam/backend/core/jsontext"
 	"github.com/mohanraj00/aavanam/backend/core/kinds"
 	"github.com/mohanraj00/aavanam/backend/core/ops"
-	"github.com/mohanraj00/aavanam/backend/core/read"
+	"github.com/mohanraj00/aavanam/backend/internal/read"
 )
 
 // base is the descriptor profile of a lock.
