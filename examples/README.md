@@ -10,7 +10,7 @@ The folder [browse_page](browse_page/README.md) has a read-only page that browse
 
 ## Run an example from a clean checkout
 
-You need Python 3.14 or later. The [README](../README.md#try-it) gives the reason. This page describes release 0.6.0.
+You need Python 3.14 or later. The [README](../README.md#try-it) gives the reason. This page describes release 1.0.0.
 
 1. Clone the repository and go to its folder:
 
@@ -35,7 +35,7 @@ You need Python 3.14 or later. The [README](../README.md#try-it) gives the reaso
 
    ```bash
    python3 -m venv ../aavanam-user
-   ../aavanam-user/bin/python -m pip install --no-index --no-deps ../aavanam-dist/aavanam-0.6.0-py3-none-any.whl
+   ../aavanam-user/bin/python -m pip install --no-index --no-deps ../aavanam-dist/aavanam-1.0.0-py3-none-any.whl
    ```
 
 5. Run the example:

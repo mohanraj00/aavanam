@@ -18,7 +18,7 @@ Aavanam puts the document, the table and the evidence that links them into one i
 
 ## Try it
 
-You need Python 3.14 or later, because the CI tests only Python 3.14. There are no other dependencies: the store uses the SQLite module that ships with Python. This README describes release 0.6.0.
+You need Python 3.14 or later, because the CI tests only Python 3.14. There are no other dependencies: the store uses the SQLite module that ships with Python. This README describes release 1.0.0.
 
 ```bash
 git clone https://github.com/mohanraj00/aavanam && cd aavanam
@@ -124,7 +124,7 @@ A changed byte is a new object, so a new table means a new snapshot. A context t
 
 ## Where it stands
 
-Version 0.6.0 is the current version. In version 0.6.0, the 24 contract documents of that version are normative. Document 25, the migration rules between versions, is new after version 0.6.0, and all 25 contract documents are normative.
+Version 1.0.0 is the current version, and it is the first stable release. In version 1.0.0, all 25 contract documents are normative. Version 1.0.0 adds document 25, the migration rules between versions, and a release store of 0.6.0 that the vectors read. [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md) tells which contracts are stable.
 
 | Fact | Value |
 |---|---|
@@ -163,7 +163,7 @@ The package is not on a package index. A publication to an index needs a separat
 
 ## What the 0.x series can change
 
-Aavanam has no stable release. Until version 1.0, a minor version (for example 0.1 to 0.2) can change these:
+Release 1.0.0 ends the 0.x series. [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md) gives the rules for the 1.x series. In the 0.x series, a minor version (for example 0.1 to 0.2) can change these:
 
 - The Python API of the reference implementation, and the request and result forms of `Store.call`.
 - The SQLite layout of a store file. A new version can refuse a store file of an older version.
