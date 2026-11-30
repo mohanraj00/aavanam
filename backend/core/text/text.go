@@ -3,6 +3,7 @@ package text
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"slices"
 	"sort"
 	"sync"
 	"unicode/utf8"
@@ -313,21 +314,7 @@ func SearchText(c *ops.Call) envelope.Envelope {
 		if len(fill) > 0 {
 			// A store that got its text payloads before it had the index has no tokens for them. The scan
 			// of such a digest gives its tokens to the index, so the next search does not read its bytes.
-			// Each group writes its tokens, so the search keeps the tokens of one group at most.
-			digests := make([]string, 0, len(fill))
-			for digest := range fill {
-				digests = append(digests, digest)
-			}
-			sort.Strings(digests)
-			c.S.Update(func(tx ops.Tx) {
-				if w, ok := tx.(ops.TextIndex); ok {
-					// Take the same digest locks as a write before the first token write.
-					tx.LockDigests(digests)
-					for _, digest := range digests {
-						w.PutTextTokens(digest, fill[digest])
-					}
-				}
-			})
+			fillTextTokens(c.S, fill)
 		}
 		read = read[n:]
 	}
@@ -346,6 +333,34 @@ func SearchText(c *ops.Call) envelope.Envelope {
 		return c.Bounded(rest[:limit]).WithContext(rc.ID)
 	}
 	return c.Result(rest).WithContext(rc.ID)
+}
+
+// textFillDigests is the largest number of digests in one token fill transaction.
+const textFillDigests = 512
+
+func fillTextTokens(session ops.Session, fill map[string][]string) {
+	limit := textFillDigests
+	// A test session can use a smaller limit.
+	if test, ok := session.(interface{ TextFillDigestLimit() int }); ok {
+		limit = min(limit, max(1, test.TextFillDigestLimit()))
+	}
+	digests := make([]string, 0, len(fill))
+	for digest := range fill {
+		digests = append(digests, digest)
+	}
+	sort.Strings(digests)
+	// Commit each chunk so a later search can continue a fill that stops (CRD-TXT-3).
+	for chunk := range slices.Chunk(digests, limit) {
+		session.Update(func(tx ops.Tx) {
+			if w, ok := tx.(ops.TextIndex); ok {
+				// Take the same digest locks as a write before the first token write.
+				tx.LockDigests(chunk)
+				for _, digest := range chunk {
+					w.PutTextTokens(digest, fill[digest])
+				}
+			}
+		})
+	}
 }
 
 // candidate is one member of a read context that is an artifact with a text media type (CRD-TXT-2).

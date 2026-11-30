@@ -697,16 +697,17 @@ func (t tx) LockCollections(collections []string) {
 }
 
 func (t tx) LockDigests(digests []string) {
+	if len(digests) == 0 {
+		return
+	}
 	names := append([]string(nil), digests...)
 	sort.Strings(names)
-	for _, d := range names {
-		key := must(d)
-		var id int64
-		for _, b := range key[:8] {
-			id = id<<8 | int64(b)
-		}
-		t.exec(`SELECT pg_advisory_xact_lock($1)`, id)
+	keys := make([]int64, len(names))
+	for i, digest := range names {
+		keys[i] = int64(binary.BigEndian.Uint64(must(digest)[:8]))
 	}
+	// The lock function runs after ORDER BY, so the locks follow the digest order.
+	t.exec(`SELECT pg_advisory_xact_lock(id) FROM unnest($1::bigint[]) WITH ORDINALITY AS keys(id, ord) ORDER BY ord`, keys)
 }
 
 // LockProducer takes the lock of one producer name: an advisory lock on the first 8 bytes of the SHA-256
