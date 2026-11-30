@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Limit each token fill transaction of `search_text` to 512 digests (#174). Take the digest locks in one SQL statement. A later search continues a fill from the rows that the earlier search committed.
 - Pin the browse page example to the mugham UI kit v1.0.0. The page uses only the two style files of the kit, and the upgrade steps of the kit need no change to the page.
 
 ## 1.0.0

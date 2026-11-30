@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -248,18 +249,6 @@ func TestSearchTokenFillWaitsForWrite(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 
-	const first, second = "alpha one", "alpha two"
-	a, z := jsontext.Digest([]byte(first)), jsontext.Digest([]byte(second))
-	low, high := first, second
-	if a > z {
-		a, z = z, a
-		low, high = high, low
-	}
-	artifact := func(digest, data string) string {
-		return fmt.Sprintf(`{"descriptor_profile":"aavanam/base/v1","kind":"artifact","artifact_type":"note","payload":{"digest":%q,"media_type":"text/plain","size":%d}}`, digest, len(data))
-	}
-
-	// Set up the payloads with no text index, as in a version 0.4.0 store.
 	r := storagetest.Registry()
 	var searchFault error
 	r.Handle("search_text", func(c *ops.Call) (out envelope.Envelope) {
@@ -273,20 +262,13 @@ func TestSearchTokenFillWaitsForWrite(t *testing.T) {
 	call := func(operation, request string) envelope.Envelope {
 		return store.Call(ctx, jsontext.S(operation), []byte(request))
 	}
-	put := call("put", storagetest.Put([]string{artifact(a, low), artifact(z, high),
-		`{"descriptor_profile":"aavanam/base/v1","kind":"binding-set"}`}, low, high))
-	if got := storagetest.Summary(put); got != "ok | ok | ok | ok" {
-		t.Fatalf("put payloads and bindings: %s", got)
-	}
-	unit := fmt.Sprintf(`{"descriptor_profile":"aavanam/base/v1","kind":"knowledge-unit","binding_set":%q,"narratives":[%q,%q]}`,
-		put.Items[2].Fields[0].Val.Str, put.Items[0].Fields[0].Val.Str, put.Items[1].Fields[0].Val.Str)
-	put = call("put", storagetest.Put([]string{unit}))
-	if got := storagetest.Summary(put); got != "ok | ok" {
-		t.Fatalf("put knowledge unit: %s", got)
-	}
-	opened := call("open_context", fmt.Sprintf(`{"roots":[%q]}`, put.Items[0].Fields[0].Val.Str))
-	if got := storagetest.Summary(opened); got != "ok | ok" {
-		t.Fatalf("open_context: %s", got)
+	const first, second = "alpha one", "alpha two"
+	contextID, digests := openUnindexedTextContext(t, call, first, second)
+	a, z := digests[0], digests[1]
+	low, high := first, second
+	if a > z {
+		a, z = z, a
+		low, high = high, low
 	}
 	index := s.Session(ctx).(ops.TextIndex)
 	if index.TextIndexed(a) || index.TextIndexed(z) {
@@ -298,7 +280,7 @@ func TestSearchTokenFillWaitsForWrite(t *testing.T) {
 	go func() {
 		select {
 		case <-inside:
-			searched <- call("search_text", fmt.Sprintf(`{"context":%q,"query":"alpha"}`, opened.Context.Str))
+			searched <- call("search_text", fmt.Sprintf(`{"context":%q,"query":"alpha"}`, contextID))
 		case <-ctx.Done():
 			searched <- envelope.Envelope{}
 		}
@@ -332,6 +314,116 @@ func TestSearchTokenFillWaitsForWrite(t *testing.T) {
 	}
 	if !index.TextIndexed(a) || !index.TextIndexed(z) {
 		t.Fatal("the payloads have missing tokens")
+	}
+}
+
+// openUnindexedTextContext puts the payloads without the text indexer, as in a version 0.4.0 store.
+func openUnindexedTextContext(t *testing.T, call func(string, string) envelope.Envelope, payloads ...string) (string, []string) {
+	t.Helper()
+	digests := make([]string, len(payloads))
+	descriptors := make([]string, 0, len(payloads)+1)
+	for i, data := range payloads {
+		digests[i] = jsontext.Digest([]byte(data))
+		descriptors = append(descriptors, fmt.Sprintf(`{"descriptor_profile":"aavanam/base/v1","kind":"artifact","artifact_type":"note","payload":{"digest":%q,"media_type":"text/plain","size":%d}}`, digests[i], len(data)))
+	}
+	descriptors = append(descriptors, `{"descriptor_profile":"aavanam/base/v1","kind":"binding-set"}`)
+	put := call("put", storagetest.Put(descriptors, payloads...))
+	if put.Status != "ok" || len(put.Items) != len(descriptors) {
+		t.Fatalf("put payloads and bindings: %s", storagetest.Summary(put))
+	}
+	narratives := make([]string, len(payloads))
+	for i, item := range put.Items[:len(payloads)] {
+		narratives[i] = fmt.Sprintf("%q", item.Fields[0].Val.Str)
+	}
+	unit := fmt.Sprintf(`{"descriptor_profile":"aavanam/base/v1","kind":"knowledge-unit","binding_set":%q,"narratives":[%s]}`,
+		put.Items[len(payloads)].Fields[0].Val.Str, strings.Join(narratives, ","))
+	put = call("put", storagetest.Put([]string{unit}))
+	if got := storagetest.Summary(put); got != "ok | ok" {
+		t.Fatalf("put knowledge unit: %s", got)
+	}
+	opened := call("open_context", fmt.Sprintf(`{"roots":[%q]}`, put.Items[0].Fields[0].Val.Str))
+	if got := storagetest.Summary(opened); got != "ok | ok" {
+		t.Fatalf("open_context: %s", got)
+	}
+	return opened.Context.Str, digests
+}
+
+type observedFillSession struct {
+	session
+	afterFill func(tx)
+}
+
+func (observedFillSession) TextFillDigestLimit() int { return 2 }
+
+func (s observedFillSession) Update(fn func(ops.Tx)) {
+	s.session.Update(func(work ops.Tx) {
+		fn(work)
+		s.afterFill(work.(tx))
+	})
+}
+
+// The fill limits the digest locks of each transaction and keeps the rows of each commit (CRD-TXT-3).
+func TestSearchTokenFillChunks(t *testing.T) {
+	for _, test := range []struct {
+		name       string
+		stopSecond bool
+	}{
+		{name: "Limit"},
+		{name: "Resume", stopSecond: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			s := open(t)
+			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+			defer cancel()
+			var counts []int
+			stopSecond := test.stopSecond
+			r := storagetest.Registry()
+			r.Handle("search_text", func(c *ops.Call) envelope.Envelope {
+				c.S = observedFillSession{c.S.(session), func(work tx) {
+					var count int
+					work.row([]any{&count}, `SELECT count(*) FROM pg_locks
+						WHERE pid = pg_backend_pid() AND locktype = 'advisory' AND granted AND mode = 'ExclusiveLock'`)
+					counts = append(counts, count)
+					if stopSecond && len(counts) == 2 {
+						work.flushTokens()
+						ops.Raise(errors.New("stop the second fill transaction"))
+					}
+				}}
+				return text.SearchText(c)
+			})
+			store := ops.New(ops.Writer, s, r)
+			call := func(operation, request string) envelope.Envelope {
+				return store.Call(ctx, jsontext.S(operation), []byte(request))
+			}
+			contextID, digests := openUnindexedTextContext(t, call, "alpha one", "alpha two", "alpha three", "alpha four", "alpha five")
+			slices.Sort(digests)
+			index := s.Session(ctx).(ops.TextIndex)
+			checkIndexed := func(want int) {
+				t.Helper()
+				for i, digest := range digests {
+					if got := index.TextIndexed(digest); got != (i < want) {
+						t.Errorf("text index for digest %s: %v, want %v", digest, got, i < want)
+					}
+				}
+			}
+			checkIndexed(0)
+			request := fmt.Sprintf(`{"context":%q,"query":"alpha"}`, contextID)
+			wantCounts := []int{2, 2, 1}
+			if stopSecond {
+				got := storagetest.Summary(call("search_text", request))
+				if got != "failed:storage_error" || !slices.Equal(counts, []int{2, 2}) {
+					t.Fatalf("stopped search_text: %s, lock counts %v", got, counts)
+				}
+				checkIndexed(2)
+				stopSecond, counts = false, nil
+				wantCounts = []int{2, 1}
+			}
+			got := storagetest.Summary(call("search_text", request))
+			if got != "ok | ok | ok | ok | ok | ok" || !slices.Equal(counts, wantCounts) {
+				t.Fatalf("search_text: %s, lock counts %v, want %v", got, counts, wantCounts)
+			}
+			checkIndexed(len(digests))
+		})
 	}
 }
 
