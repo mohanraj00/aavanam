@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Pin the browse page example to the mugham UI kit v1.0.0. The page uses only the two style files of the kit, and the upgrade steps of the kit need no change to the page.
+
 ## 1.0.0
 
 - Add the migration rules between versions (document 25, MIG-VER-1 to MIG-VER-5, MIG-STG-1 to MIG-STG-5, MIG-TRF-1 to MIG-TRF-3 and MIG-MAJ-1 to MIG-MAJ-3, #159, PR 176). A later release opens a store file, a database and the two files of a device store that an earlier release of the same major version wrote, and each operation gives the result of the earlier release. It also imports a bundle and a raw bundle of that release. An implementation can add derived data later, and no operation reads absent derived data as absent content. A stored form or a bundle of a different major version does not open without a declared transformation. The clauses add no operation, no field and no reason, so the base profile stays at minor version 14.

@@ -37,8 +37,8 @@ SHOWN_CHARS = 65536  # the characters of text that one item page shows
 HTTP_TIMEOUT = 30  # seconds, for one call of the read API
 
 # The pinned mugham UI kit. The page uses only its two style files.
-KIT_URL = 'https://github.com/mohanraj00/mugham/releases/download/v0.8.0/mugham.tar'
-KIT_SHA256 = '0e58a1f3ba7c5895864d6541dc6a3ec271db764ee4ba5e83b67bde9f8a0b0e26'
+KIT_URL = 'https://github.com/mohanraj00/mugham/releases/download/v1.0.0/mugham.tar'
+KIT_SHA256 = '1103ac1466ae59a21d6e2bc3ff712740331ee2388aff4af4371f56e22261098f'
 KIT_FILES = {'tokens.css': 'mugham/src/tokens/tokens.css', 'page.css': 'mugham/src/styles/page.css'}
 KIT_MAX_BYTES = 16 << 20
 
