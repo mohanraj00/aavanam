@@ -1,0 +1,465 @@
+{
+  "format": "aavanam-vector/v1",
+  "title": "A range with a no-bound side is not empty, an empty range stays empty, and an empty interval overlaps no range",
+  "clauses": [
+    "QRY-DAT-1",
+    "QRY-DAT-2",
+    "QRY-DAT-3",
+    "QRY-DAT-6",
+    "DAT-RNG-1",
+    "DAT-RNG-2",
+    "DAT-RNG-3",
+    "DAT-RNG-4",
+    "DAT-LIM-4"
+  ],
+  "provenance": {
+    "type": "spec",
+    "note": "Derived from the cited clauses and the planted data."
+  },
+  "profile": "aavanam/base/v1",
+  "payloads": {
+    "schema": {
+      "media_type": "application/json",
+      "text": "{\"fields\": [\"band\", \"lower\", \"upper\", \"rate\"]}"
+    },
+    "table": {
+      "media_type": "application/json",
+      "text": "{\"columns\": [\"band\", \"lower\", \"upper\", \"rate\"], \"key\": [\"band\"], \"rows\": [[\"e\", \"300\", \"250\", \"0.10\"], [\"f\", \"300\", {\"no_bound\": true}, \"0.20\"], [\"g\", {\"no_bound\": true}, \"250\", \"0.30\"], [\"h\", {\"no_bound\": true}, {\"no_bound\": true}, \"0.40\"]]}"
+    }
+  },
+  "steps": [
+    {
+      "operation": "put",
+      "request": {
+        "descriptors": [
+          {
+            "as": "s",
+            "value": {
+              "kind": "schema",
+              "schema_profile": "sample/schema/v1",
+              "payload": {
+                "$payload": "schema"
+              },
+              "descriptor_profile": "aavanam/base/v1"
+            }
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      }
+    },
+    {
+      "operation": "put",
+      "request": {
+        "descriptors": [
+          {
+            "as": "t",
+            "value": {
+              "kind": "data-resource",
+              "data_profile": "aavanam/table/v1",
+              "schema": {
+                "$ref": "s"
+              },
+              "payload": {
+                "$payload": "table"
+              },
+              "descriptor_profile": "aavanam/base/v1"
+            }
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      }
+    },
+    {
+      "operation": "put",
+      "request": {
+        "descriptors": [
+          {
+            "as": "b",
+            "value": {
+              "kind": "binding-set",
+              "bindings": {
+                "data": {
+                  "$ref": "t"
+                }
+              },
+              "descriptor_profile": "aavanam/base/v1"
+            }
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      }
+    },
+    {
+      "operation": "put",
+      "request": {
+        "descriptors": [
+          {
+            "as": "u",
+            "value": {
+              "kind": "knowledge-unit",
+              "binding_set": {
+                "$ref": "b"
+              },
+              "descriptor_profile": "aavanam/base/v1"
+            }
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      }
+    },
+    {
+      "operation": "open_context",
+      "request": {
+        "roots": [
+          {
+            "$ref": "u"
+          }
+        ]
+      },
+      "as_context": "c",
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      }
+    },
+    {
+      "operation": "query_data",
+      "request": {
+        "context": {
+          "$context": "c"
+        },
+        "resources": [
+          {
+            "$ref": "t"
+          }
+        ],
+        "ranges": [
+          {
+            "lower": "lower",
+            "upper": "upper",
+            "type": "decimal",
+            "match": "contains",
+            "value": "275"
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "t"
+              },
+              "rows": [
+                {
+                  "band": "h",
+                  "lower": {
+                    "no_bound": true
+                  },
+                  "upper": {
+                    "no_bound": true
+                  },
+                  "rate": "0.40"
+                }
+              ],
+              "next": null
+            }
+          }
+        ]
+      }
+    },
+    {
+      "operation": "query_data",
+      "request": {
+        "context": {
+          "$context": "c"
+        },
+        "resources": [
+          {
+            "$ref": "t"
+          }
+        ],
+        "ranges": [
+          {
+            "lower": "lower",
+            "upper": "upper",
+            "type": "decimal",
+            "match": "contains",
+            "value": "300"
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "t"
+              },
+              "rows": [
+                {
+                  "band": "f",
+                  "lower": "300",
+                  "upper": {
+                    "no_bound": true
+                  },
+                  "rate": "0.20"
+                },
+                {
+                  "band": "h",
+                  "lower": {
+                    "no_bound": true
+                  },
+                  "upper": {
+                    "no_bound": true
+                  },
+                  "rate": "0.40"
+                }
+              ],
+              "next": null
+            }
+          }
+        ]
+      }
+    },
+    {
+      "operation": "query_data",
+      "request": {
+        "context": {
+          "$context": "c"
+        },
+        "resources": [
+          {
+            "$ref": "t"
+          }
+        ],
+        "ranges": [
+          {
+            "lower": "lower",
+            "upper": "upper",
+            "type": "decimal",
+            "match": "contains",
+            "value": "200"
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "t"
+              },
+              "rows": [
+                {
+                  "band": "g",
+                  "lower": {
+                    "no_bound": true
+                  },
+                  "upper": "250",
+                  "rate": "0.30"
+                },
+                {
+                  "band": "h",
+                  "lower": {
+                    "no_bound": true
+                  },
+                  "upper": {
+                    "no_bound": true
+                  },
+                  "rate": "0.40"
+                }
+              ],
+              "next": null
+            }
+          }
+        ]
+      }
+    },
+    {
+      "operation": "query_data",
+      "request": {
+        "context": {
+          "$context": "c"
+        },
+        "resources": [
+          {
+            "$ref": "t"
+          }
+        ],
+        "ranges": [
+          {
+            "lower": "lower",
+            "upper": "upper",
+            "type": "decimal",
+            "match": "overlaps",
+            "start": "250",
+            "end": "300"
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "t"
+              },
+              "rows": [
+                {
+                  "band": "h",
+                  "lower": {
+                    "no_bound": true
+                  },
+                  "upper": {
+                    "no_bound": true
+                  },
+                  "rate": "0.40"
+                }
+              ],
+              "next": null
+            }
+          }
+        ]
+      }
+    },
+    {
+      "operation": "query_data",
+      "request": {
+        "context": {
+          "$context": "c"
+        },
+        "resources": [
+          {
+            "$ref": "t"
+          }
+        ],
+        "ranges": [
+          {
+            "lower": "lower",
+            "upper": "upper",
+            "type": "decimal",
+            "match": "overlaps",
+            "start": "300",
+            "end": "300"
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "t"
+              },
+              "rows": [],
+              "next": null
+            }
+          }
+        ]
+      }
+    },
+    {
+      "operation": "query_data",
+      "request": {
+        "context": {
+          "$context": "c"
+        },
+        "resources": [
+          {
+            "$ref": "t"
+          }
+        ],
+        "ranges": [
+          {
+            "lower": "lower",
+            "upper": "upper",
+            "type": "decimal",
+            "match": "overlaps",
+            "start": "400",
+            "end": "200"
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "t"
+              },
+              "rows": [],
+              "next": null
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

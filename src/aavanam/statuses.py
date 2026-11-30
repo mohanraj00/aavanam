@@ -16,7 +16,7 @@ REASON_STATUS = {
     'no_head': 'unresolved',
     'unknown_column': 'unresolved',
     'no_metadata': 'unresolved',
-    'missing_value': 'unresolved',  # DAT-MIS-2
+    'missing_value': 'unresolved',  # DAT-MIS-3
     'no_match': 'unresolved',  # BUN-FLT-2
     'multiple_heads': 'ambiguous',
     'overlay_conflict': 'ambiguous',
@@ -25,7 +25,7 @@ REASON_STATUS = {
     'runtime_profile_mismatch': 'incompatible',
     'role_schema_mismatch': 'incompatible',
     'schema_mismatch': 'incompatible',
-    'value_type': 'incompatible',  # DAT-RNG-5
+    'value_type': 'incompatible',  # DAT-RNG-7
     'unmatched_dependency': 'incompatible',  # BUN-FLT-2
     'binding_skew': 'incompatible',
     'layer_scope_mismatch': 'incompatible',  # LYR-PRF-3, LYR-OPN-2

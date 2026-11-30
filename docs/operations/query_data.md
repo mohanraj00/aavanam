@@ -39,6 +39,8 @@ One item for each resource, with the fields `rows` and `next`.
 
 - `unknown_column`: A column in the request is not a column of the table.
 - `missing_value`: A value that a range clause compares is missing.
-- `value_type`: A compared value is not of the declared type.
+- `value_type`: A compared value is not the no-bound value and is not of the declared type.
+
+A range bound can be the no-bound value `{"no_bound": true}` (DAT-LIM-1). A no-bound `lower` is less than each value, and a no-bound `upper` is more than each value. A `null` bound stays a missing value.
 
 Each operation can also give the reasons of a malformed request (STS-MAL-1). See [the index](README.md#typed-reasons).

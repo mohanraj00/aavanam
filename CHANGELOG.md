@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add the no-bound value of a range (document 04, DAT-LIM-1 to DAT-LIM-4, #198). The JSON object `{"no_bound": true}` is a lower or an upper bound with no limit, for the types `decimal` and `date`. It has this one form in a table column, in an overlay value and in a bundle. As a lower bound it is less than each value, and as an upper bound it is more than each value, so a range with it is not empty. A `null` bound stays a missing value with `missing_value`, and the store does not read `null` as the no-bound value (DAT-MIS-3). The `value`, the `start` and the `end` of a range clause cannot be the no-bound value (DAT-LIM-3). The base profile is now at minor version 15. `docs/COMPATIBILITY.md` states that this is a compatible 1.x addition.
+- DAT-MIS-2, DAT-RNG-5, QRY-DAT-5 and DSC-FLT-3 are withdrawn. DAT-MIS-3, DAT-RNG-7, QRY-DAT-6 and DSC-FLT-7 replace them with the same rules, except that the no-bound value does not give `value_type`. The 39 vectors that cited a withdrawn clause now cite its new clause. No expected outcome changes. 12 new vectors in `lookup/` and `filters/` test each no-bound side, an empty range, a missing value next to the no-bound value, a value that is near the no-bound form, a request with the no-bound value, a filtered export and the read on a device store. The Python reference store and the Go read code of the backend and the device store implement the value.
 - Pin the browse page example to the mugham UI kit v1.0.0. The page uses only the two style files of the kit, and the upgrade steps of the kit need no change to the page.
 
 ## 1.0.0

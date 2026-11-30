@@ -16,7 +16,7 @@ func isKeys(v jsontext.Value) bool {
 	return ops.ListOf(ops.IsStr, false)(v) && !ops.HasDuplicate(v.Arr)
 }
 
-// QueryData is the operation `query_data` (QRY-DAT-1 to QRY-DAT-5).
+// QueryData is the operation `query_data` (QRY-DAT-1 to QRY-DAT-6).
 func QueryData(c *ops.Call) envelope.Envelope {
 	c.Form("field_type", ops.Req("context", ops.IsStr), ops.Req("resources", ops.IsRefs), ops.Opt("where", isWhere),
 		ops.Opt("ranges", ops.ListOf(IsRangeClause, false)), ops.Opt("metadata", isKeys), ops.Opt("precedence", isStrings),
@@ -99,7 +99,7 @@ func queryItem(c *ops.Call, rc *ops.ReadContext, ref string, about map[string][]
 			rows = append(rows, n)
 		}
 	}
-	// QRY-DAT-5: the ranges of the rows that match `where`. A missing value stops before a value type.
+	// QRY-DAT-6: the ranges of the rows that match `where`. A missing value stops before a value type.
 	missing, wrong := 0, 0
 	for _, n := range rows {
 		for _, clause := range ranges.Arr {
@@ -107,25 +107,25 @@ func queryItem(c *ops.Call, rc *ops.ReadContext, ref string, about map[string][]
 				cell := table.Cell(n, str(clause, name))
 				if cell.Kind == jsontext.Null {
 					missing++
-				} else if _, ok := typed(str(clause, "type"), cell); !ok {
+				} else if _, ok := bound(str(clause, "type"), name, cell); !ok {
 					wrong++
 				}
 			}
 		}
 	}
 	if missing > 0 {
-		return refuse("missing_value", missing) // DAT-MIS-2
+		return refuse("missing_value", missing) // DAT-MIS-3
 	}
 	if wrong > 0 {
-		return refuse("value_type", wrong) // DAT-RNG-5
+		return refuse("value_type", wrong) // DAT-RNG-7
 	}
 	var kept []jsontext.Value
 	for _, n := range rows {
 		match := true
 		for _, clause := range ranges.Arr {
 			kind := str(clause, "type")
-			lower, _ := typed(kind, table.Cell(n, str(clause, "lower")))
-			upper, _ := typed(kind, table.Cell(n, str(clause, "upper")))
+			lower, _ := bound(kind, "lower", table.Cell(n, str(clause, "lower")))
+			upper, _ := bound(kind, "upper", table.Cell(n, str(clause, "upper")))
 			match = match && rangeMatches(clause, lower, upper)
 		}
 		if match {

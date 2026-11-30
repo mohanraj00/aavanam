@@ -16,13 +16,25 @@ var (
 )
 
 // typedValue is a value in the order of its declared type: a decimal by its exact numeric value
-// (DAT-DEC-2), or a date in calendar order (DAT-DAY-2).
+// (DAT-DEC-2), or a date in calendar order (DAT-DAY-2). A range bound can also be the no-bound value
+// (DAT-LIM-1). Then side is -1 for a lower bound, which is less than each value, and 1 for an upper
+// bound, which is more than each value (DAT-LIM-4).
 type typedValue struct {
-	dec *big.Rat
-	day int
+	dec  *big.Rat
+	day  int
+	side int
 }
 
 func (a typedValue) cmp(b typedValue) int {
+	if a.side != 0 || b.side != 0 {
+		switch {
+		case a.side < b.side:
+			return -1
+		case a.side > b.side:
+			return 1
+		}
+		return 0
+	}
 	if a.dec != nil {
 		return a.dec.Cmp(b.dec)
 	}
@@ -74,6 +86,25 @@ func typed(kind string, v jsontext.Value) (typedValue, bool) {
 	return typedValue{day: year*10000 + month*100 + day}, true
 }
 
+// isNoBound reports if v is the no-bound value of DAT-LIM-1: an object with the one member
+// `no_bound` and the JSON value true.
+func isNoBound(v jsontext.Value) bool {
+	return v.Kind == jsontext.Object && len(v.Obj) == 1 && v.Obj[0].Key == "no_bound" &&
+		v.Obj[0].Val.Kind == jsontext.Bool && v.Obj[0].Val.Bool
+}
+
+// bound returns the lower or the upper bound of a range, or false if it is not the no-bound value and
+// not a value of the declared type (DAT-RNG-7).
+func bound(kind, name string, v jsontext.Value) (typedValue, bool) {
+	if isNoBound(v) {
+		if name == "lower" {
+			return typedValue{side: -1}, true
+		}
+		return typedValue{side: 1}, true
+	}
+	return typed(kind, v)
+}
+
 // valueFields returns the value fields of a range clause with a match (DAT-RNG-1).
 func valueFields(match jsontext.Value) []string {
 	if match.Kind != jsontext.String {
@@ -115,7 +146,7 @@ func IsRangeClause(clause jsontext.Value) bool {
 }
 
 // rangeMatches applies the half-open match of DAT-RNG-2 and DAT-RNG-3. An empty range or interval gives
-// false (DAT-RNG-4).
+// false (DAT-RNG-4). A no-bound side compares by DAT-LIM-4, so a range with one is not empty.
 func rangeMatches(clause jsontext.Value, lower, upper typedValue) bool {
 	kind := str(clause, "type")
 	if str(clause, "match") == "contains" {
@@ -303,7 +334,7 @@ func Filtered(c *ops.Call, filter jsontext.Value, refs, members []string) []Outc
 				missing++
 			}
 		}
-		if missing > 0 { // DAT-MIS-2
+		if missing > 0 { // DAT-MIS-3
 			f := repeated("missing_value", missing, ref)
 			out = append(out, Outcome{Ref: ref, Failed: &f})
 			continue
@@ -311,12 +342,12 @@ func Filtered(c *ops.Call, filter jsontext.Value, refs, members []string) []Outc
 		wrong := 0
 		for _, clause := range ranges.Arr {
 			for _, name := range []string{"lower", "upper"} {
-				if _, ok := typed(str(clause, "type"), valueOf(values, str(clause, name))); !ok {
+				if _, ok := bound(str(clause, "type"), name, valueOf(values, str(clause, name))); !ok {
 					wrong++
 				}
 			}
 		}
-		if wrong > 0 { // DAT-RNG-5
+		if wrong > 0 { // DAT-RNG-7
 			f := repeated("value_type", wrong, ref)
 			out = append(out, Outcome{Ref: ref, Failed: &f})
 			continue
@@ -327,8 +358,8 @@ func Filtered(c *ops.Call, filter jsontext.Value, refs, members []string) []Outc
 		}
 		for _, clause := range ranges.Arr {
 			kind := str(clause, "type")
-			lower, _ := typed(kind, valueOf(values, str(clause, "lower")))
-			upper, _ := typed(kind, valueOf(values, str(clause, "upper")))
+			lower, _ := bound(kind, "lower", valueOf(values, str(clause, "lower")))
+			upper, _ := bound(kind, "upper", valueOf(values, str(clause, "upper")))
 			match = match && rangeMatches(clause, lower, upper)
 		}
 		out = append(out, Outcome{Ref: ref, Match: match})
