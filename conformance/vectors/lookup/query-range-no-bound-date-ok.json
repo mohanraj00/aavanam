@@ -1,0 +1,377 @@
+{
+  "format": "aavanam-vector/v1",
+  "title": "A date range with a no-bound side in a table column contains and overlaps by DAT-LIM-4",
+  "clauses": [
+    "QRY-DAT-1",
+    "QRY-DAT-2",
+    "QRY-DAT-3",
+    "QRY-DAT-6",
+    "DAT-RNG-1",
+    "DAT-RNG-2",
+    "DAT-RNG-3",
+    "DAT-DAY-2",
+    "DAT-LIM-1",
+    "DAT-LIM-2",
+    "DAT-LIM-4"
+  ],
+  "provenance": {
+    "type": "spec",
+    "note": "Derived from the cited clauses and the planted data."
+  },
+  "profile": "aavanam/base/v1",
+  "payloads": {
+    "schema": {
+      "media_type": "application/json",
+      "text": "{\"fields\": [\"branch\", \"valid_from\", \"valid_until\", \"hours\"]}"
+    },
+    "table": {
+      "media_type": "application/json",
+      "text": "{\"columns\": [\"branch\", \"valid_from\", \"valid_until\", \"hours\"], \"key\": [\"branch\"], \"rows\": [[\"north\", \"2026-01-01\", {\"no_bound\": true}, \"09:00-17:00\"], [\"south\", {\"no_bound\": true}, \"2026-01-01\", \"10:00-16:00\"], [\"east\", \"2025-01-01\", \"2025-07-01\", \"08:00-12:00\"]]}"
+    }
+  },
+  "steps": [
+    {
+      "operation": "put",
+      "request": {
+        "descriptors": [
+          {
+            "as": "s",
+            "value": {
+              "kind": "schema",
+              "schema_profile": "sample/schema/v1",
+              "payload": {
+                "$payload": "schema"
+              },
+              "descriptor_profile": "aavanam/base/v1"
+            }
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      }
+    },
+    {
+      "operation": "put",
+      "request": {
+        "descriptors": [
+          {
+            "as": "t",
+            "value": {
+              "kind": "data-resource",
+              "data_profile": "aavanam/table/v1",
+              "schema": {
+                "$ref": "s"
+              },
+              "payload": {
+                "$payload": "table"
+              },
+              "descriptor_profile": "aavanam/base/v1"
+            }
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      }
+    },
+    {
+      "operation": "put",
+      "request": {
+        "descriptors": [
+          {
+            "as": "b",
+            "value": {
+              "kind": "binding-set",
+              "bindings": {
+                "data": {
+                  "$ref": "t"
+                }
+              },
+              "descriptor_profile": "aavanam/base/v1"
+            }
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      }
+    },
+    {
+      "operation": "put",
+      "request": {
+        "descriptors": [
+          {
+            "as": "u",
+            "value": {
+              "kind": "knowledge-unit",
+              "binding_set": {
+                "$ref": "b"
+              },
+              "descriptor_profile": "aavanam/base/v1"
+            }
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      }
+    },
+    {
+      "operation": "open_context",
+      "request": {
+        "roots": [
+          {
+            "$ref": "u"
+          }
+        ]
+      },
+      "as_context": "c",
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      }
+    },
+    {
+      "operation": "query_data",
+      "request": {
+        "context": {
+          "$context": "c"
+        },
+        "resources": [
+          {
+            "$ref": "t"
+          }
+        ],
+        "ranges": [
+          {
+            "lower": "valid_from",
+            "upper": "valid_until",
+            "type": "date",
+            "match": "contains",
+            "value": "2027-03-15"
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "t"
+              },
+              "rows": [
+                {
+                  "branch": "north",
+                  "valid_from": "2026-01-01",
+                  "valid_until": {
+                    "no_bound": true
+                  },
+                  "hours": "09:00-17:00"
+                }
+              ],
+              "next": null
+            }
+          }
+        ]
+      }
+    },
+    {
+      "operation": "query_data",
+      "request": {
+        "context": {
+          "$context": "c"
+        },
+        "resources": [
+          {
+            "$ref": "t"
+          }
+        ],
+        "ranges": [
+          {
+            "lower": "valid_from",
+            "upper": "valid_until",
+            "type": "date",
+            "match": "contains",
+            "value": "2025-03-01"
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "t"
+              },
+              "rows": [
+                {
+                  "branch": "south",
+                  "valid_from": {
+                    "no_bound": true
+                  },
+                  "valid_until": "2026-01-01",
+                  "hours": "10:00-16:00"
+                },
+                {
+                  "branch": "east",
+                  "valid_from": "2025-01-01",
+                  "valid_until": "2025-07-01",
+                  "hours": "08:00-12:00"
+                }
+              ],
+              "next": null
+            }
+          }
+        ]
+      }
+    },
+    {
+      "operation": "query_data",
+      "request": {
+        "context": {
+          "$context": "c"
+        },
+        "resources": [
+          {
+            "$ref": "t"
+          }
+        ],
+        "ranges": [
+          {
+            "lower": "valid_from",
+            "upper": "valid_until",
+            "type": "date",
+            "match": "contains",
+            "value": "2026-01-01"
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "t"
+              },
+              "rows": [
+                {
+                  "branch": "north",
+                  "valid_from": "2026-01-01",
+                  "valid_until": {
+                    "no_bound": true
+                  },
+                  "hours": "09:00-17:00"
+                }
+              ],
+              "next": null
+            }
+          }
+        ]
+      }
+    },
+    {
+      "operation": "query_data",
+      "request": {
+        "context": {
+          "$context": "c"
+        },
+        "resources": [
+          {
+            "$ref": "t"
+          }
+        ],
+        "ranges": [
+          {
+            "lower": "valid_from",
+            "upper": "valid_until",
+            "type": "date",
+            "match": "overlaps",
+            "start": "2025-12-01",
+            "end": "2026-02-01"
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "t"
+              },
+              "rows": [
+                {
+                  "branch": "north",
+                  "valid_from": "2026-01-01",
+                  "valid_until": {
+                    "no_bound": true
+                  },
+                  "hours": "09:00-17:00"
+                },
+                {
+                  "branch": "south",
+                  "valid_from": {
+                    "no_bound": true
+                  },
+                  "valid_until": "2026-01-01",
+                  "hours": "10:00-16:00"
+                }
+              ],
+              "next": null
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

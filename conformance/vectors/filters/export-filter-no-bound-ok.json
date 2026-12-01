@@ -1,0 +1,751 @@
+{
+  "format": "aavanam-vector/v1",
+  "title": "A filtered export with a contains clause includes each unit whose interval has no upper limit",
+  "clauses": [
+    "BUN-EXP-1",
+    "BUN-FLT-1",
+    "BUN-FLT-2",
+    "BUN-FLT-3",
+    "DSC-FLT-1",
+    "DSC-FLT-4",
+    "DSC-FLT-7",
+    "BUN-MAN-1",
+    "DAT-LIM-1",
+    "DAT-LIM-2",
+    "DAT-LIM-4"
+  ],
+  "provenance": {
+    "type": "spec",
+    "note": "Derived from the cited clauses and the planted data."
+  },
+  "profile": "aavanam/base/v1",
+  "payloads": {
+    "schema": {
+      "media_type": "application/json",
+      "text": "{\"fields\": [\"period\", \"valid_from\", \"valid_until\"]}"
+    },
+    "table-east": {
+      "media_type": "application/json",
+      "text": "{\"columns\": [\"period\", \"valid_from\", \"valid_until\"], \"key\": [\"period\"], \"rows\": [[\"east-h1\", \"2026-01-01\", \"2026-02-01\"]]}"
+    },
+    "table-north": {
+      "media_type": "application/json",
+      "text": "{\"columns\": [\"period\", \"valid_from\", \"valid_until\"], \"key\": [\"period\"], \"rows\": [[\"north-h1\", \"2026-01-01\", \"2026-02-01\"]]}"
+    },
+    "table-south": {
+      "media_type": "application/json",
+      "text": "{\"columns\": [\"period\", \"valid_from\", \"valid_until\"], \"key\": [\"period\"], \"rows\": [[\"south-h1\", \"2026-01-01\", \"2026-02-01\"]]}"
+    },
+    "table-west": {
+      "media_type": "application/json",
+      "text": "{\"columns\": [\"period\", \"valid_from\", \"valid_until\"], \"key\": [\"period\"], \"rows\": [[\"west-h1\", \"2026-01-01\", \"2026-02-01\"]]}"
+    }
+  },
+  "steps": [
+    {
+      "operation": "put",
+      "request": {
+        "descriptors": [
+          {
+            "as": "s",
+            "value": {
+              "kind": "schema",
+              "schema_profile": "sample/schema/v1",
+              "payload": {
+                "$payload": "schema"
+              },
+              "descriptor_profile": "aavanam/base/v1"
+            }
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      }
+    },
+    {
+      "operation": "put",
+      "request": {
+        "descriptors": [
+          {
+            "as": "t-east",
+            "value": {
+              "kind": "data-resource",
+              "data_profile": "aavanam/table/v1",
+              "schema": {
+                "$ref": "s"
+              },
+              "payload": {
+                "$payload": "table-east"
+              },
+              "descriptor_profile": "aavanam/base/v1"
+            }
+          },
+          {
+            "as": "t-north",
+            "value": {
+              "kind": "data-resource",
+              "data_profile": "aavanam/table/v1",
+              "schema": {
+                "$ref": "s"
+              },
+              "payload": {
+                "$payload": "table-north"
+              },
+              "descriptor_profile": "aavanam/base/v1"
+            }
+          },
+          {
+            "as": "t-south",
+            "value": {
+              "kind": "data-resource",
+              "data_profile": "aavanam/table/v1",
+              "schema": {
+                "$ref": "s"
+              },
+              "payload": {
+                "$payload": "table-south"
+              },
+              "descriptor_profile": "aavanam/base/v1"
+            }
+          },
+          {
+            "as": "t-west",
+            "value": {
+              "kind": "data-resource",
+              "data_profile": "aavanam/table/v1",
+              "schema": {
+                "$ref": "s"
+              },
+              "payload": {
+                "$payload": "table-west"
+              },
+              "descriptor_profile": "aavanam/base/v1"
+            }
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          },
+          {
+            "status": "ok",
+            "reasons": []
+          },
+          {
+            "status": "ok",
+            "reasons": []
+          },
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      }
+    },
+    {
+      "operation": "put",
+      "request": {
+        "descriptors": [
+          {
+            "as": "b-east",
+            "value": {
+              "kind": "binding-set",
+              "bindings": {
+                "data": {
+                  "$ref": "t-east"
+                }
+              },
+              "descriptor_profile": "aavanam/base/v1"
+            }
+          },
+          {
+            "as": "b-north",
+            "value": {
+              "kind": "binding-set",
+              "bindings": {
+                "data": {
+                  "$ref": "t-north"
+                }
+              },
+              "descriptor_profile": "aavanam/base/v1"
+            }
+          },
+          {
+            "as": "b-south",
+            "value": {
+              "kind": "binding-set",
+              "bindings": {
+                "data": {
+                  "$ref": "t-south"
+                }
+              },
+              "descriptor_profile": "aavanam/base/v1"
+            }
+          },
+          {
+            "as": "b-west",
+            "value": {
+              "kind": "binding-set",
+              "bindings": {
+                "data": {
+                  "$ref": "t-west"
+                }
+              },
+              "descriptor_profile": "aavanam/base/v1"
+            }
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          },
+          {
+            "status": "ok",
+            "reasons": []
+          },
+          {
+            "status": "ok",
+            "reasons": []
+          },
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      }
+    },
+    {
+      "operation": "put",
+      "request": {
+        "descriptors": [
+          {
+            "as": "u-east",
+            "value": {
+              "kind": "knowledge-unit",
+              "logical_id": "branch-east",
+              "binding_set": {
+                "$ref": "b-east"
+              },
+              "descriptor_profile": "aavanam/base/v1"
+            }
+          },
+          {
+            "as": "u-north",
+            "value": {
+              "kind": "knowledge-unit",
+              "logical_id": "branch-north",
+              "binding_set": {
+                "$ref": "b-north"
+              },
+              "descriptor_profile": "aavanam/base/v1"
+            }
+          },
+          {
+            "as": "u-south",
+            "value": {
+              "kind": "knowledge-unit",
+              "logical_id": "branch-south",
+              "binding_set": {
+                "$ref": "b-south"
+              },
+              "descriptor_profile": "aavanam/base/v1"
+            }
+          },
+          {
+            "as": "u-west",
+            "value": {
+              "kind": "knowledge-unit",
+              "logical_id": "branch-west",
+              "binding_set": {
+                "$ref": "b-west"
+              },
+              "descriptor_profile": "aavanam/base/v1"
+            }
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          },
+          {
+            "status": "ok",
+            "reasons": []
+          },
+          {
+            "status": "ok",
+            "reasons": []
+          },
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      }
+    },
+    {
+      "operation": "put",
+      "request": {
+        "descriptors": [
+          {
+            "as": "o-east",
+            "value": {
+              "kind": "overlay",
+              "subject": {
+                "$ref": "u-east"
+              },
+              "origin": "sample-producer",
+              "values": {
+                "valid_from": {
+                  "no_bound": true
+                },
+                "valid_until": {
+                  "no_bound": true
+                }
+              },
+              "descriptor_profile": "aavanam/base/v1"
+            }
+          },
+          {
+            "as": "o-north",
+            "value": {
+              "kind": "overlay",
+              "subject": {
+                "$ref": "u-north"
+              },
+              "origin": "sample-producer",
+              "values": {
+                "valid_from": "2026-01-01",
+                "valid_until": {
+                  "no_bound": true
+                }
+              },
+              "descriptor_profile": "aavanam/base/v1"
+            }
+          },
+          {
+            "as": "o-south",
+            "value": {
+              "kind": "overlay",
+              "subject": {
+                "$ref": "u-south"
+              },
+              "origin": "sample-producer",
+              "values": {
+                "valid_from": {
+                  "no_bound": true
+                },
+                "valid_until": "2026-01-01"
+              },
+              "descriptor_profile": "aavanam/base/v1"
+            }
+          },
+          {
+            "as": "o-west",
+            "value": {
+              "kind": "overlay",
+              "subject": {
+                "$ref": "u-west"
+              },
+              "origin": "sample-producer",
+              "values": {
+                "valid_from": "2025-01-01",
+                "valid_until": "2025-07-01"
+              },
+              "descriptor_profile": "aavanam/base/v1"
+            }
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          },
+          {
+            "status": "ok",
+            "reasons": []
+          },
+          {
+            "status": "ok",
+            "reasons": []
+          },
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      }
+    },
+    {
+      "operation": "put",
+      "request": {
+        "descriptors": [
+          {
+            "as": "os",
+            "value": {
+              "kind": "overlay-set",
+              "members": [
+                {
+                  "$ref": "o-east"
+                },
+                {
+                  "$ref": "o-north"
+                },
+                {
+                  "$ref": "o-south"
+                },
+                {
+                  "$ref": "o-west"
+                }
+              ],
+              "descriptor_profile": "aavanam/base/v1"
+            }
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      }
+    },
+    {
+      "operation": "create_snapshot",
+      "request": {
+        "collection": "branches",
+        "units": [
+          {
+            "$ref": "u-east"
+          },
+          {
+            "$ref": "u-north"
+          },
+          {
+            "$ref": "u-south"
+          },
+          {
+            "$ref": "u-west"
+          }
+        ],
+        "overlay_sets": [
+          {
+            "$ref": "os"
+          }
+        ]
+      },
+      "as_ref": "n",
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      }
+    },
+    {
+      "operation": "open_context",
+      "request": {
+        "roots": [
+          {
+            "$ref": "n"
+          }
+        ]
+      },
+      "as_context": "c",
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      }
+    },
+    {
+      "operation": "export",
+      "request": {
+        "context": {
+          "$context": "c"
+        },
+        "roots": [
+          {
+            "$ref": "n"
+          }
+        ],
+        "filter": {
+          "ranges": [
+            {
+              "lower": "valid_from",
+              "upper": "valid_until",
+              "type": "date",
+              "match": "contains",
+              "value": "2027-03-15"
+            }
+          ]
+        }
+      },
+      "as_bundle": "x",
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "unordered": true,
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "u-east"
+              },
+              "matched": true
+            }
+          },
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "b-east"
+              },
+              "matched": false
+            }
+          },
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "t-east"
+              },
+              "matched": false
+            }
+          },
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "u-north"
+              },
+              "matched": true
+            }
+          },
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "b-north"
+              },
+              "matched": false
+            }
+          },
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "t-north"
+              },
+              "matched": false
+            }
+          },
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "s"
+              },
+              "matched": false
+            }
+          }
+        ]
+      }
+    },
+    {
+      "operation": "import",
+      "request": {
+        "bundle": {
+          "$bundle": "x"
+        }
+      },
+      "store": "device",
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "unordered": true,
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "u-east"
+              }
+            }
+          },
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "b-east"
+              }
+            }
+          },
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "t-east"
+              }
+            }
+          },
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "u-north"
+              }
+            }
+          },
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "b-north"
+              }
+            }
+          },
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "t-north"
+              }
+            }
+          },
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "s"
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "operation": "open_context",
+      "request": {
+        "roots": [
+          {
+            "$ref": "u-east"
+          },
+          {
+            "$ref": "u-north"
+          }
+        ]
+      },
+      "store": "device",
+      "as_context": "d",
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          },
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      }
+    },
+    {
+      "operation": "list_items",
+      "request": {
+        "context": {
+          "$context": "d"
+        },
+        "kinds": [
+          "knowledge-unit"
+        ]
+      },
+      "store": "device",
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "u-east"
+              },
+              "kind": "knowledge-unit",
+              "logical_id": "branch-east"
+            }
+          },
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "u-north"
+              },
+              "kind": "knowledge-unit",
+              "logical_id": "branch-north"
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -235,12 +235,30 @@ def is_range_clause(clause) -> bool:
             and all(typed(clause['type'], clause[f]) is not None for f in values))
 
 
+NO_BOUND = object()  # the no-bound value of a range bound (DAT-LIM-1)
+
+
+def is_no_bound(value) -> bool:
+    """The exact form of DAT-LIM-1: one member `no_bound` with the JSON value true. A JSON number 1 is not true."""
+    return isinstance(value, dict) and list(value) == ['no_bound'] and value['no_bound'] is True
+
+
+def bound(kind: str, value):
+    """A range bound: NO_BOUND, the value in the order of its declared type, or None if it is neither (DAT-RNG-7)."""
+    return NO_BOUND if is_no_bound(value) else typed(kind, value)
+
+
 def range_matches(clause: dict, lower, upper) -> bool:
-    """The half-open match of DAT-RNG-2 and DAT-RNG-3. An empty range or interval gives False (DAT-RNG-4)."""
+    """The half-open match of DAT-RNG-2 and DAT-RNG-3. An empty range or interval gives False (DAT-RNG-4).
+
+    A no-bound lower is less than each value, and a no-bound upper is more than each value (DAT-LIM-4).
+    """
     kind = clause['type']
     if clause['match'] == 'contains':
-        return lower <= typed(kind, clause['value']) < upper
-    return max(lower, typed(kind, clause['start'])) < min(upper, typed(kind, clause['end']))
+        value = typed(kind, clause['value'])
+        return (lower is NO_BOUND or lower <= value) and (upper is NO_BOUND or value < upper)
+    start, end = typed(kind, clause['start']), typed(kind, clause['end'])
+    return (start if lower is NO_BOUND else max(lower, start)) < (end if upper is NO_BOUND else min(upper, end))
 
 
 def is_filter(value) -> bool:
@@ -1688,14 +1706,14 @@ class Store:
             value = {k: v for k, (_, v) in applied.items()}
             missing = sum(v is None for v in value.values())
             if missing:
-                out.append((ref, refused(['missing_value'] * missing, [ref])))  # DAT-MIS-2
+                out.append((ref, refused(['missing_value'] * missing, [ref])))  # DAT-MIS-3
                 continue
-            wrong = sum(typed(c['type'], value[c[f]]) is None for c in ranges for f in ('lower', 'upper'))
+            wrong = sum(bound(c['type'], value[c[f]]) is None for c in ranges for f in ('lower', 'upper'))
             if wrong:
-                out.append((ref, refused(['value_type'] * wrong, [ref])))  # DAT-RNG-5
+                out.append((ref, refused(['value_type'] * wrong, [ref])))  # DAT-RNG-7
                 continue
             out.append((ref, all(canonical(value[k]) == canonical(v) for k, v in equals.items())
-                        and all(range_matches(c, typed(c['type'], value[c['lower']]), typed(c['type'], value[c['upper']]))
+                        and all(range_matches(c, bound(c['type'], value[c['lower']]), bound(c['type'], value[c['upper']]))
                                 for c in ranges)))
         return out
 
@@ -1735,16 +1753,16 @@ class Store:
         columns = table['columns']
         rows = [dict(zip(columns, r)) for r in table['rows']
                 if all(canonical(r[columns.index(c)]) == canonical(v) for c, v in where.items())]
-        # QRY-DAT-5: the ranges of the rows that match where. A missing value stops before a value type.
+        # QRY-DAT-6: the ranges of the rows that match where. A missing value stops before a value type.
         cells = [(r[c[f]], c['type']) for r in rows for c in ranges for f in ('lower', 'upper')]
         missing = sum(v is None for v, _ in cells)
         if missing:
-            return refused(['missing_value'] * missing, [ref])  # DAT-MIS-2
-        wrong = sum(typed(kind, v) is None for v, kind in cells)
+            return refused(['missing_value'] * missing, [ref])  # DAT-MIS-3
+        wrong = sum(bound(kind, v) is None for v, kind in cells)
         if wrong:
-            return refused(['value_type'] * wrong, [ref])  # DAT-RNG-5
+            return refused(['value_type'] * wrong, [ref])  # DAT-RNG-7
         rows = [r for r in rows
-                if all(range_matches(c, typed(c['type'], r[c['lower']]), typed(c['type'], r[c['upper']])) for c in ranges)]
+                if all(range_matches(c, bound(c['type'], r[c['lower']]), bound(c['type'], r[c['upper']])) for c in ranges)]
         offset, limit = request.get('offset', 0), request.get('limit')
         rest = rows[offset:]
         more = limit is not None and len(rest) > limit

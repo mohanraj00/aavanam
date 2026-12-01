@@ -58,16 +58,9 @@ The filter keys are the keys of `equals`, and the `lower` and the `upper` of eac
 
 **DSC-FLT-2.** The filter reads the declared metadata of an object, and no other value. For one object and one filter key, the candidates are the overlays in the read context that have the object as subject and the key in `values` (BND-OVL-2). The applied value is the value that BND-OVL-3 gives with the `precedence` of the filter. The store MUST NOT read a filter value from a field of the object, from a payload or from an `activation`. Thus the fields `effective_from` and `effective_until` of an activation are not filter values (PUB-ACT-5). The declared values go on each item. In a gated collection, a changed OverlaySet of the snapshot is in the covered set of the lock of the activation (PUB-ACT-3 check 5). Thus the activation confirms the values, and it does not carry them. One head can then hold items for many intervals and many regions.
 
-**DSC-FLT-3.** The store checks one object against a filter in these steps, in this order. It stops at the first check that fails, and the outcome has the reasons of that check only. The `refs` of each reason name the object.
+**DSC-FLT-3.** (withdrawn) DSC-FLT-7 replaces this clause. Step 4 of this clause gave `value_type` for the no-bound value of DAT-LIM-1. DSC-FLT-7 keeps the other rules of this clause.
 
-1. Metadata: if a filter key has no candidate, the outcome has status `unresolved` and reason `no_metadata`, with one reason for each such key.
-2. Conflict: if BND-OVL-3 gives `overlay_conflict` for a filter key, the outcome has status `ambiguous` and reason `overlay_conflict`, with one reason for each such key.
-3. Missing values: if the applied value of a filter key is `null`, the outcome has status `unresolved` and reason `missing_value` (DAT-MIS-2), with one reason for each such key.
-4. Value types: if the applied value of the `lower` or the `upper` of a clause is not a value of the declared type of the clause, the outcome has status `incompatible` and reason `value_type` (DAT-RNG-5), with one reason for each such value of each clause.
-
-An object with unknown or missing metadata does not match, and it does not fail to match. It has one of these outcomes. The store MUST NOT use a default value for it.
-
-**DSC-FLT-4.** If no check of DSC-FLT-3 fails, the object matches the filter if both of these are true:
+**DSC-FLT-4.** If no check of DSC-FLT-7 fails, the object matches the filter if both of these are true:
 
 1. For each key of `equals`, the applied value is equal to the value of `equals` (DAT-TBL-2).
 2. Each clause of `ranges` matches the range of the applied values of its `lower` and its `upper` (DAT-RNG-2, DAT-RNG-3, DAT-RNG-4).
@@ -78,11 +71,20 @@ The store does not interpret a value. It applies no hierarchy between two keys, 
 
 1. A candidate that matches gives the item of DSC-LST-3, with status `ok`.
 2. A candidate that does not match gives no item.
-3. A candidate with a failed check gives one item with the status and the reasons of DSC-FLT-3. This item has no other field.
+3. A candidate with a failed check gives one item with the status and the reasons of DSC-FLT-7. This item has no other field.
 
 The items are in the order of DSC-LST-3, and `offset` and `limit` apply to this list. STS-ENV-3 gives the envelope status. Thus a listing with `ok` items and an item that is not `ok` has status `partial` and reason `items_not_ok`.
 
 **DSC-FLT-6.** An item that is not `ok` shows that the store cannot tell if the object applies. A consumer MUST NOT use that object as content that applies, and MUST NOT conclude that it does not apply (STS-SET-2). The rules of this clause apply to the consumer. A store vector does not test them.
+
+**DSC-FLT-7.** The store checks one object against a filter in these steps, in this order. It stops at the first check that fails, and the outcome has the reasons of that check only. The `refs` of each reason name the object.
+
+1. Metadata: if a filter key has no candidate, the outcome has status `unresolved` and reason `no_metadata`, with one reason for each such key.
+2. Conflict: if BND-OVL-3 gives `overlay_conflict` for a filter key, the outcome has status `ambiguous` and reason `overlay_conflict`, with one reason for each such key.
+3. Missing values: if the applied value of a filter key is `null`, the outcome has status `unresolved` and reason `missing_value` (DAT-MIS-3), with one reason for each such key.
+4. Value types: if the applied value of the `lower` or the `upper` of a clause is not the no-bound value (DAT-LIM-1) and is not a value of the declared type of the clause, the outcome has status `incompatible` and reason `value_type` (DAT-RNG-7), with one reason for each such value of each clause.
+
+An object with unknown or missing metadata does not match, and it does not fail to match. It has one of these outcomes. The store MUST NOT use a default value for it.
 
 ### Locations, not values
 

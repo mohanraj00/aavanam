@@ -52,7 +52,7 @@ Each 1.x release keeps these:
 
 Status: stable. Identity: `aavanam/base/v1`, at minor version 14 or later.
 
-Compatible additions: a new kind, a new optional field, a new operation, a new reason with a status of the status table, and a new capability. Each compatible addition increments the minor version of the profile (SPEC.md, "Profiles and versions"). A descriptor of each minor version has the profile identity `aavanam/base/v1`.
+Compatible additions: a new kind, a new optional field, a new operation, a new reason with a status of the status table, a new capability, and a new valid value of a field. For a new valid value, an earlier 1.x release gives a status other than `ok` for each item that has the value, as it does for a field that it does not know. Thus an earlier release does not give a different match or a different value for it. Each compatible addition increments the minor version of the profile (SPEC.md, "Profiles and versions"). A descriptor of each minor version has the profile identity `aavanam/base/v1`.
 
 A new major version `aavanam/base/v2` is necessary for these changes:
 
@@ -63,6 +63,18 @@ A new major version `aavanam/base/v2` is necessary for these changes:
 Deprecation: CHANGELOG.md and the clause of the element mark the element as deprecated. Each later 1.x release keeps it with the same meaning. Only `aavanam/base/v2` can remove it.
 
 Support period: see "Support period".
+
+### Minor version 15: the no-bound value of a range
+
+Minor version 15 adds the no-bound value `{"no_bound": true}` for the `lower` or the `upper` of a range (DAT-LIM-1 to DAT-LIM-4). This is a compatible addition, a new valid value of a field. These are the reasons:
+
+- The value is valid only as a range bound in a table column or in an overlay value. Before minor version 15, such a bound gave status `incompatible` and reason `value_type` (DAT-RNG-5). It did not give a match or a non-match. Thus no earlier result that is `ok` changes.
+- A missing value (`null`) stays a missing value, with status `unresolved` and reason `missing_value` (DAT-MIS-3). A far date stays a date.
+- The request forms, the statuses, the reasons, the canonical form, the stored forms and the bundle forms do not change. A request with the no-bound value in `value`, `start` or `end` still gives `failed` with `field_type` (DAT-LIM-3).
+- No vector of 1.0.0 has the value, so each vector outcome of 1.0.0 stays.
+- DAT-MIS-3, DAT-RNG-7, QRY-DAT-6 and DSC-FLT-7 replace DAT-MIS-2, DAT-RNG-5, QRY-DAT-5 and DSC-FLT-3. Each new clause keeps the rules of the clause that it replaces, except the result for the no-bound value. The vectors that cited a replaced clause now cite the new clause, with the same outcomes.
+
+A store of release 1.0.0 opens a stored form and imports a bundle that has the no-bound value. It gives `incompatible` with `value_type` for each range that has the value. It does not read the value as a bound with no limit.
 
 ## The bundle forms
 
