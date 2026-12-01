@@ -2,7 +2,7 @@
   "format": "aavanam-vector/v1",
   "title": "A context with only aavanam/text/v1 searches",
   "clauses": [
-    "CRD-TXT-1",
+    "CRD-TXT-8",
     "CTX-PRJ-1",
     "CTX-PRJ-2"
   ],

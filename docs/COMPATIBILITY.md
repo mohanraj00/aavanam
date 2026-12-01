@@ -30,7 +30,7 @@ The three tags of a release have the same `X.Y.Z`. `reference/go.mod` requires t
 | The bundle forms of document 11: the full form, the delta form and the raw form | `aavanam-bundle/v1`, `aavanam-bundle-raw/v1` | Stable | The full form: `filters`, `redistribution`, `regressions`. The delta form: `devices`, `filters`, `migration`. The raw form: `devices`, `migration` |
 | The layer profile (document 23) | `aavanam/layer/v1` | Stable | `layers` |
 | The retrieval index profile (document 24) | `aavanam/semantic-index/v1` | Stable | `retrieval` |
-| The signed bundle profile (document 26), from minor version 18 of the base profile | `aavanam/signed-bundle/v1` | Stable | `statements` |
+| The signed bundle profile (document 26), from minor version 19 of the base profile | `aavanam/signed-bundle/v1` | Stable | `statements` |
 | The device layout (document 21) | `aavanam/device-sqlite/v1` | Stable | `devices`, and `migration/device-*.json`. CI runs each vector on the device store (`make check-device`) |
 | The network read binding (document 22) | `aavanam-read/v1` | Stable | Each folder in `backend/conformance/passing.txt`. CI sends the read operations of these vectors over the binding (`make check-backend-mem`, `make check-backend-pg`) |
 | The Go packages of the section "The Go module APIs" that are marked stable | None | Stable | Each vector runs on these packages through the drivers |
@@ -92,9 +92,13 @@ Minor version 17 adds the operations `activate_set` and `active_set` (BUN-SET-1 
 
 A device store of release 1.0.0 opens a device file that has the `meta` row `active_set`, and it does not read the row. Its `gc_collect` does not keep the roots of the active set, unless they are retained roots of BUN-RMV-1 rules 1 to 3.
 
-### Minor version 18: the reserved operations of signed bundles
+### Minor version 18 adds a text search filter
 
-Minor version 18 reserves the operations `declare_statement_root` and `rotate_statement_keys` for the profile `aavanam/signed-bundle/v1` (RSV-LST-6). This is a compatible addition, two new operations. These are the reasons:
+The optional `filter` field of `search_text` is a compatible addition for 1.x (CRD-TXT-8 and CRD-TXT-9). Requests without `filter` keep their results. An earlier 1.x store gives `failed` with `unknown_field` for a request with `filter`. The HTTP read binding reports support through `profile_minor` in `/v1/about`. The store and bundle formats stay the same.
+
+### Minor version 19: the reserved operations of signed bundles
+
+Minor version 19 reserves the operations `declare_statement_root` and `rotate_statement_keys` for the profile `aavanam/signed-bundle/v1` (RSV-LST-6). This is a compatible addition, two new operations. These are the reasons:
 
 - A store that does not declare the profile gives `unsupported` with `reserved_profile` for the two operations (RSV-RSP-1). An earlier 1.x release gives `unsupported` with `unsupported_operation` (STS-MAL-4). No earlier result that is `ok` changes.
 - For a store that does not declare the profile, a bundle with the field `statement` gives `failed` with `field_type`, as on an earlier release (BUN-IMP-1, MIG-TRF-2).

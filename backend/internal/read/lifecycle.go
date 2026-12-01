@@ -8,6 +8,7 @@ import (
 	"github.com/mohanraj00/aavanam/backend/core/jsontext"
 	"github.com/mohanraj00/aavanam/backend/core/kinds"
 	"github.com/mohanraj00/aavanam/backend/core/ops"
+	"github.com/mohanraj00/aavanam/backend/internal/filter"
 )
 
 // knownKinds gives one `unknown_kind` for each name of `kinds` that is not a kind of the base profile or
@@ -207,7 +208,7 @@ func ItemHistory(c *ops.Call) envelope.Envelope {
 func ListItems(c *ops.Call) envelope.Envelope {
 	c.Strict([]ops.Field{ops.Req("context", ops.IsStr), ops.Opt("kinds", isStrings),
 		ops.Opt("logical_ids", ops.ListOf(isNonEmpty, true)), ops.Opt("offset", ops.IsCount(0)),
-		ops.Opt("limit", ops.IsCount(1)), ops.Opt("filter", IsFilter)},
+		ops.Opt("limit", ops.IsCount(1)), ops.Opt("filter", filter.IsFilter)},
 		[]string{"kinds", "logical_ids"}, []string{"kinds", "logical_ids"})
 	rc := c.Context() // context_expired before unknown_kind
 	knownKinds(c)
@@ -232,9 +233,9 @@ func ListItems(c *ops.Call) envelope.Envelope {
 			refs = append(refs, ref)
 		}
 	}
-	if filter, ok := c.Request.Get("filter"); ok { // DSC-FLT-5
+	if flt, ok := c.Request.Get("filter"); ok { // DSC-FLT-5
 		kept := entries[:0:0]
-		for n, o := range Filtered(c, filter, refs, members) {
+		for n, o := range filter.Filtered(c, flt, refs, members) {
 			switch {
 			case o.Failed != nil:
 				kept = append(kept, *o.Failed)

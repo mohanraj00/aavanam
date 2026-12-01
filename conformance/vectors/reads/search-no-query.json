@@ -2,7 +2,7 @@
   "format": "aavanam-vector/v1",
   "title": "A request without a query gives field_count",
   "clauses": [
-    "CRD-TXT-1",
+    "CRD-TXT-8",
     "STS-MAL-1"
   ],
   "provenance": {

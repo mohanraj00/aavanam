@@ -15,7 +15,7 @@ import (
 	"github.com/mohanraj00/aavanam/backend/core/jsontext"
 	"github.com/mohanraj00/aavanam/backend/core/kinds"
 	"github.com/mohanraj00/aavanam/backend/core/ops"
-	"github.com/mohanraj00/aavanam/backend/internal/read"
+	"github.com/mohanraj00/aavanam/backend/internal/filter"
 	"github.com/mohanraj00/aavanam/backend/internal/write"
 )
 
@@ -184,7 +184,7 @@ func isStatement(v jsontext.Value) bool {
 	if base, ok := v.Get("base"); ok && !ops.IsRefs(base) {
 		return false
 	}
-	if filter, ok := v.Get("filter"); ok && !read.IsFilter(filter) {
+	if flt, ok := v.Get("filter"); ok && !filter.IsFilter(flt) {
 		return false
 	}
 	if withheld, ok := v.Get("withheld"); ok && !isDigests(withheld) {

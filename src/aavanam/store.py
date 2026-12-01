@@ -349,7 +349,7 @@ def words(data: bytes) -> list[tuple[int, int, bytes]]:
 
 
 def is_query(value) -> bool:
-    """A query of CRD-TXT-1: 1 to 1024 Unicode scalar values, with 1 to 32 words."""
+    """A query of CRD-TXT-8: 1 to 1024 Unicode scalar values, with 1 to 32 words."""
     if not (isinstance(value, str) and 1 <= len(value) <= 1024) or any(0xD800 <= ord(c) <= 0xDFFF for c in value):
         return False
     return 1 <= len(WORD.findall(value.encode('utf-8'))) <= 32
@@ -2033,16 +2033,16 @@ class Store:
 
     def op_search_text(self, request: dict) -> dict:
         strict(request, {'context': (True, is_str), 'query': (True, is_query), 'offset': (False, is_count),
-                         'limit': (False, lambda v: is_count(v, 1))})  # CRD-TXT-1 steps 1 to 3
+                         'limit': (False, lambda v: is_count(v, 1)), 'filter': (False, is_filter)})  # CRD-TXT-8 steps 1 to 3
         context, members = self.members(request, 'search_text')  # steps 4 and 5
         roots = json.loads(self.db.execute('SELECT roots FROM contexts WHERE id = ?', (context,)).fetchone()[0])
         closures = {s: self.closure([s]) for s in sorted(set(roots)) if self.kind(s) == 'snapshot'}  # CRD-TXT-6 rule 2
         query = [w for _, _, w in words(request['query'].encode('utf-8'))]
         n, items = len(query), []
-        for ref, desc in self.records(members, {'artifact'}):  # CRD-TXT-2, CRD-ORD-1: ascending ref
-            if not is_text_media(desc['payload']['media_type']):
-                continue
-            data = self.blob(desc['payload']['digest'], ref=ref)
+        candidates = [(ref, desc['payload']) for ref, desc in self.records(members, {'artifact'})
+                      if is_text_media(desc['payload']['media_type'])]  # CRD-TXT-2, CRD-ORD-1: ascending ref
+        for ref, payload in candidates:
+            data = self.blob(payload['digest'], ref=ref)
             if data is None:
                 items.append(refused(['payload_missing'], [ref]))  # CRD-TXT-5
                 continue
@@ -2053,10 +2053,47 @@ class Store:
                 if folded[i:i + n] == query:
                     selector = {'selector_profile': d.BYTES, 'start': found[i][0], 'end': found[i + n - 1][1]}
                     items.append(item(ref=ref, snapshots=snapshots, selector=selector))
+        if 'filter' in request:
+            items = self.filter_text_matches(request['filter'], items, members)
         offset, limit = request.get('offset', 0), request.get('limit')
         rest = items[offset:]
         bounded = limit is not None and len(rest) > limit  # CRD-ORD-2
         return self.result('search_text', rest[:limit] if limit is not None else rest, context, bounded)
+
+    def filter_text_matches(self, flt: dict, items: list[dict], members: set[str]) -> list[dict]:
+        """CRD-TXT-9. Check the units that contain a text match in their closure (KND-DEP-3, BND-UNT-1)."""
+        hits = {entry['ref'] for entry in items if entry['status'] == 'ok'}
+        if not hits:
+            return items
+        unit_hits = {}
+        units = []
+        for unit, desc in self.records(members, {'knowledge-unit'}):
+            reached = hits & self.closure([unit])
+            if reached:
+                unit_hits[unit] = reached
+                units.append(('logical_id' not in desc, desc.get('logical_id', ''), unit))
+        outcomes = {}
+        if units:
+            for unit, outcome in self.filtered(flt, [unit for _, _, unit in sorted(units)], members):
+                for ref in unit_hits[unit]:
+                    if outcome is True or outcomes.get(ref, False) is False:
+                        outcomes[ref] = outcome
+        kept, last_rejected = [], None
+        for entry in items:  # CRD-ORD-1: keep each item in artifact order
+            if entry['status'] != 'ok':
+                kept.append(entry)  # CRD-TXT-5
+                continue
+            ref = entry['ref']
+            outcome = outcomes.get(ref)
+            if outcome is True:
+                kept.append(entry)
+            elif ref != last_rejected:
+                if outcome is None:
+                    kept.append(refused(['no_metadata'], [ref]))
+                elif outcome is not False:
+                    kept.append(outcome)
+                last_rejected = ref
+        return kept
 
     # The retrieval index profile (document 24). The index is a projection of its snapshot: the store keeps no
     # derived data, so a search makes the bucket sets again from the snapshot (IDX-DEF-2, IDX-SRC-7).

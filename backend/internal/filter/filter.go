@@ -1,11 +1,15 @@
-package read
+// Package filter checks declared metadata and matches typed ranges.
+package filter
 
 import (
+	"bytes"
 	"math/big"
 	"regexp"
 	"slices"
 	"strconv"
 
+	"github.com/mohanraj00/aavanam/backend/core/canon"
+	"github.com/mohanraj00/aavanam/backend/core/check"
 	"github.com/mohanraj00/aavanam/backend/core/envelope"
 	"github.com/mohanraj00/aavanam/backend/core/jsontext"
 	"github.com/mohanraj00/aavanam/backend/core/ops"
@@ -94,9 +98,9 @@ func isNoBound(v jsontext.Value) bool {
 		v.Obj[0].Val.Kind == jsontext.Bool && v.Obj[0].Val.Bool
 }
 
-// bound returns the lower or the upper bound of a range, or false if it is not the no-bound value and
+// Bound returns the lower or the upper bound of a range, or false if it is not the no-bound value and
 // not a value of the declared type (DAT-RNG-7).
-func bound(kind, name string, v jsontext.Value) (typedValue, bool) {
+func Bound(kind, name string, v jsontext.Value) (typedValue, bool) {
 	if isNoBound(v) {
 		if name == "lower" {
 			return typedValue{side: -1}, true
@@ -146,9 +150,9 @@ func IsRangeClause(clause jsontext.Value) bool {
 	return true
 }
 
-// rangeMatches applies the half-open match of DAT-RNG-2 and DAT-RNG-3. An empty range or interval gives
+// RangeMatches applies the half-open match of DAT-RNG-2 and DAT-RNG-3. An empty range or interval gives
 // false (DAT-RNG-4). A no-bound side compares by DAT-LIM-4, so a range with one is not empty.
-func rangeMatches(clause jsontext.Value, lower, upper typedValue) bool {
+func RangeMatches(clause jsontext.Value, lower, upper typedValue) bool {
 	kind := str(clause, "type")
 	if str(clause, "match") == "contains" {
 		v, _ := typed(kind, field(clause, "value"))
@@ -199,7 +203,7 @@ func IsFilter(v jsontext.Value) bool {
 			}
 		}
 	}
-	if precedence, ok := v.Get("precedence"); ok && !isStrings(precedence) {
+	if precedence, ok := v.Get("precedence"); ok && !ops.ListOf(ops.IsStr, true)(precedence) {
 		return false
 	}
 	return true
@@ -209,14 +213,14 @@ func IsFilter(v jsontext.Value) bool {
 func containsAnyMatches(applied jsontext.Value, requested []jsontext.Value) bool {
 	forms := make(map[string]struct{}, len(requested))
 	for _, value := range requested {
-		forms[string(canonOf(value))] = struct{}{}
+		forms[string(canon.Canonical(value))] = struct{}{}
 	}
 	for _, entry := range applied.Arr {
-		if _, ok := forms[string(canonOf(entry))]; ok {
+		if _, ok := forms[string(canon.Canonical(entry))]; ok {
 			return true
 		}
 	}
-	_, ok := forms[string(canonOf(applied))]
+	_, ok := forms[string(canon.Canonical(applied))]
 	return ok
 }
 
@@ -226,7 +230,7 @@ func overlayValue(candidates []jsontext.Value, key string, precedence jsontext.V
 	distinct := func(list []jsontext.Value) int {
 		seen := map[string]struct{}{}
 		for _, o := range list {
-			seen[string(canonOf(valueOf(o)))] = struct{}{}
+			seen[string(canon.Canonical(valueOf(o)))] = struct{}{}
 		}
 		return len(seen)
 	}
@@ -262,22 +266,23 @@ func overlayValue(candidates []jsontext.Value, key string, precedence jsontext.V
 	return jsontext.Value{}, false
 }
 
-// overlays returns the overlays of the read context with an object as their `values`, for each subject.
+// Overlays returns the overlays of the read context with an object as their `values`, for each subject.
 // Only the overlays of the read context give a value.
-func overlays(c *ops.Call, members []string) map[string][]jsontext.Value {
+func Overlays(c *ops.Call, members []string) map[string][]jsontext.Value {
 	about := map[string][]jsontext.Value{}
-	for _, r := range Records(c, members, "overlay") {
-		if field(r.Desc, "values").Kind == jsontext.Object {
-			subject := str(r.Desc, "subject")
-			about[subject] = append(about[subject], r.Desc)
+	for _, ref := range members {
+		desc, ok := c.Descriptor(ref)
+		if ok && check.Kind(desc) == "overlay" && field(desc, "values").Kind == jsontext.Object {
+			subject := str(desc, "subject")
+			about[subject] = append(about[subject], desc)
 		}
 	}
 	return about
 }
 
-// metadata applies BND-OVL-3 to each key. It returns the values, or the item of a failed check:
+// Metadata applies BND-OVL-3 to each key. It returns the values, or the item of a failed check:
 // `no_metadata`, then `overlay_conflict`, with one reason for each affected key.
-func metadata(about []jsontext.Value, keys []string, precedence jsontext.Value, ref string) ([]jsontext.Member, *envelope.Item) {
+func Metadata(about []jsontext.Value, keys []string, precedence jsontext.Value, ref string) ([]jsontext.Member, *envelope.Item) {
 	found := make([][]jsontext.Value, len(keys))
 	absent := 0
 	for i, key := range keys {
@@ -291,7 +296,7 @@ func metadata(about []jsontext.Value, keys []string, precedence jsontext.Value, 
 		}
 	}
 	if absent > 0 {
-		out := repeated("no_metadata", absent, ref)
+		out := envelope.Refused(slices.Repeat([]string{"no_metadata"}, absent), ref)
 		return nil, &out
 	}
 	values := make([]jsontext.Member, len(keys))
@@ -301,10 +306,10 @@ func metadata(about []jsontext.Value, keys []string, precedence jsontext.Value, 
 		if !ok {
 			conflicts++
 		}
-		values[i] = m(key, value)
+		values[i] = jsontext.M(key, value)
 	}
 	if conflicts > 0 {
-		out := repeated("overlay_conflict", conflicts, ref)
+		out := envelope.Refused(slices.Repeat([]string{"overlay_conflict"}, conflicts), ref)
 		return nil, &out
 	}
 	return values, nil
@@ -351,10 +356,10 @@ func Filtered(c *ops.Call, filter jsontext.Value, refs, members []string) []Outc
 		add(str(clause, "lower"))
 		add(str(clause, "upper"))
 	}
-	about := overlays(c, members)
+	about := Overlays(c, members)
 	out := make([]Outcome, 0, len(refs))
 	for _, ref := range refs {
-		values, failed := metadata(about[ref], keys, precedence, ref)
+		values, failed := Metadata(about[ref], keys, precedence, ref)
 		if failed != nil {
 			out = append(out, Outcome{Ref: ref, Failed: failed})
 			continue
@@ -366,14 +371,14 @@ func Filtered(c *ops.Call, filter jsontext.Value, refs, members []string) []Outc
 			}
 		}
 		if missing > 0 { // DAT-MIS-3
-			f := repeated("missing_value", missing, ref)
+			f := envelope.Refused(slices.Repeat([]string{"missing_value"}, missing), ref)
 			out = append(out, Outcome{Ref: ref, Failed: &f})
 			continue
 		}
 		wrong := 0
 		for _, clause := range ranges.Arr {
 			for _, name := range []string{"lower", "upper"} {
-				if _, ok := bound(str(clause, "type"), name, valueOf(values, str(clause, name))); !ok {
+				if _, ok := Bound(str(clause, "type"), name, valueOf(values, str(clause, name))); !ok {
 					wrong++
 				}
 			}
@@ -385,24 +390,31 @@ func Filtered(c *ops.Call, filter jsontext.Value, refs, members []string) []Outc
 			}
 		}
 		if wrong > 0 { // DSC-FLT-9
-			f := repeated("value_type", wrong, ref)
+			f := envelope.Refused(slices.Repeat([]string{"value_type"}, wrong), ref)
 			out = append(out, Outcome{Ref: ref, Failed: &f})
 			continue
 		}
 		match := true
 		for _, mem := range equals.Obj {
-			match = match && same(valueOf(values, mem.Key), mem.Val)
+			match = match && bytes.Equal(canon.Canonical(valueOf(values, mem.Key)), canon.Canonical(mem.Val))
 		}
 		for _, mem := range containsAny.Obj {
 			match = match && containsAnyMatches(valueOf(values, mem.Key), mem.Val.Arr)
 		}
 		for _, clause := range ranges.Arr {
 			kind := str(clause, "type")
-			lower, _ := bound(kind, "lower", valueOf(values, str(clause, "lower")))
-			upper, _ := bound(kind, "upper", valueOf(values, str(clause, "upper")))
-			match = match && rangeMatches(clause, lower, upper)
+			lower, _ := Bound(kind, "lower", valueOf(values, str(clause, "lower")))
+			upper, _ := Bound(kind, "upper", valueOf(values, str(clause, "upper")))
+			match = match && RangeMatches(clause, lower, upper)
 		}
 		out = append(out, Outcome{Ref: ref, Match: match})
 	}
 	return out
 }
+
+func field(v jsontext.Value, name string) jsontext.Value {
+	out, _ := v.Get(name)
+	return out
+}
+
+func str(v jsontext.Value, name string) string { return field(v, name).Str }

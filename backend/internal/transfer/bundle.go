@@ -9,6 +9,7 @@ import (
 	"github.com/mohanraj00/aavanam/backend/core/jsontext"
 	"github.com/mohanraj00/aavanam/backend/core/kinds"
 	"github.com/mohanraj00/aavanam/backend/core/ops"
+	"github.com/mohanraj00/aavanam/backend/internal/filter"
 	"github.com/mohanraj00/aavanam/backend/internal/read"
 	"github.com/mohanraj00/aavanam/backend/internal/write"
 )
@@ -84,7 +85,7 @@ func canonEqual(a, b jsontext.Value) bool {
 // Export is the operation `export` (BUN-EXP-1, BUN-EXP-2, BUN-RED-1 to BUN-RED-7, BUN-FLT-1 to BUN-FLT-4).
 func Export(c *ops.Call) envelope.Envelope {
 	c.Form("field_type", ops.Req("context", ops.IsStr), ops.Req("roots", ops.IsRefs), ops.Opt("permit", isPermit),
-		ops.Opt("filter", read.IsFilter), ops.Opt("base_context", ops.IsStr)) // BUN-DLT-1
+		ops.Opt("filter", filter.IsFilter), ops.Opt("base_context", ops.IsStr)) // BUN-DLT-1
 	permitValue, hasPermit := c.Request.Get("permit")
 	if hasPermit && ops.HasDuplicate(permitValue.Arr) {
 		ops.Fail("field_count") // KND-SCH-5
@@ -123,7 +124,7 @@ func Export(c *ops.Call) envelope.Envelope {
 		return stop("not_found", located)
 	}
 	roots := requested
-	filter, hasFilter := c.Request.Get("filter")
+	flt, hasFilter := c.Request.Get("filter")
 	if hasFilter { // BUN-FLT-1 to BUN-FLT-3: the roots of the bundle are the units that match
 		// A candidate is a member of the context, so a replaced unit of a layered context is not a
 		// candidate (LYR-EXP-2). In a read context with no layer, each object of the closure is a member.
@@ -133,7 +134,7 @@ func Export(c *ops.Call) envelope.Envelope {
 				units = append(units, r)
 			}
 		}
-		outcomes := read.Filtered(c, filter, units, rc.Members())
+		outcomes := filter.Filtered(c, flt, units, rc.Members())
 		var failed []envelope.Item
 		roots = nil
 		for _, o := range outcomes {
@@ -271,7 +272,7 @@ func Export(c *ops.Call) envelope.Envelope {
 	}
 	matched := map[string]bool{}
 	if hasFilter {
-		bundle = append(bundle, jsontext.M("filter", filter)) // BUN-FLT-4
+		bundle = append(bundle, jsontext.M("filter", flt)) // BUN-FLT-4
 		for _, r := range roots {
 			matched[r] = true
 		}
@@ -320,7 +321,7 @@ func isManifest(b jsontext.Value, format string, signed bool) bool {
 	if name := field(b, "format"); name.Kind != jsontext.String || name.Str != format || !ops.IsRefs(field(b, "roots")) {
 		return false
 	}
-	if filter, ok := b.Get("filter"); ok && !read.IsFilter(filter) {
+	if flt, ok := b.Get("filter"); ok && !filter.IsFilter(flt) {
 		return false
 	}
 	if base, ok := b.Get("base"); ok && !ops.IsRefs(base) {
