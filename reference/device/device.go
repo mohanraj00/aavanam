@@ -450,20 +450,14 @@ func (v view) HasLayer(collection string) bool {
 	return false
 }
 
-// A device store and its local output store have no catalog, no section, no gate and no producer
-// section (BUN-IMP-6, PRD-SEC-1).
+// Only the local output store has a catalog (DEV-OUT-4). Neither store has a section, a gate or
+// a producer section (PUB-SEC-1, PRD-SEC-1).
 
 func (v view) Removals() []ops.RemovalRecord                { return nil }
 func (v view) HasRemoval(string) bool                       { return false }
 func (v view) RemovedRefs() []string                        { return nil }
-func (v view) AllHeads() map[string]string                  { return map[string]string{} }
-func (v view) Candidates() []ops.Candidate                  { return nil }
-func (v view) Heads([]string) map[string]string             { return map[string]string{} }
 func (v view) Section(string) (string, bool)                { return "", false }
 func (v view) Gated(string) bool                            { return false }
-func (v view) Candidate(string) (ops.Candidate, bool)       { return ops.Candidate{}, false }
-func (v view) Published(string) bool                        { return false }
-func (v view) Publications(string) []ops.Publication        { return nil }
 func (v view) ProducerObject(string, string) ([]byte, bool) { return nil, false }
 func (v view) ProducerRemoved(string, string) bool          { return false }
 func (v view) ProducerRemovals(string) []ops.Removal        { return nil }
@@ -1006,8 +1000,6 @@ var errNoCatalog = errors.New("a device store has no catalog, no section, no gat
 
 func (t tx) PutRemoval(ops.RemovalRecord)               { ops.Raise(errNoCatalog) }
 func (t tx) DeclareSection(string, string)              { ops.Raise(errNoCatalog) }
-func (t tx) PutCandidate(ops.Candidate)                 { ops.Raise(errNoCatalog) }
-func (t tx) Publish(ops.Publication)                    { ops.Raise(errNoCatalog) }
 func (t tx) PutProducerObject(string, string, []byte)   { ops.Raise(errNoCatalog) }
 func (t tx) DeleteProducerObject(string, string)        { ops.Raise(errNoCatalog) }
 func (t tx) PutProducerRemoval(string, ops.Removal)     { ops.Raise(errNoCatalog) }

@@ -40,5 +40,5 @@
     }
   ],
   "device_read_only": true,
-  "pair": "migration/writer-usual-create-candidate-ok"
+  "pair": "migration/output-usual-create-candidate-ok"
 }

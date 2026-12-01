@@ -2,6 +2,7 @@ package devicetest
 
 import (
 	"bytes"
+	"context"
 	"database/sql"
 	"encoding/json"
 	"net/url"
@@ -17,6 +18,79 @@ import (
 	"github.com/mohanraj00/aavanam/backend/core/ops"
 	"github.com/mohanraj00/aavanam/reference/device"
 )
+
+// DEV-OUT-4, PUB-HED-5 and BUN-RO-2: a saved output catalog survives a reopen.
+func TestReadOnlyOutputCatalog(t *testing.T) {
+	dir := copyReleaseDevice(t)
+	var bundle struct {
+		Roots       []string
+		Descriptors []string
+	}
+	releaseFile(t, &bundle, "bundles", "x1.json")
+	snapshot := bundle.Roots[0]
+	var artifact string
+	for _, descriptor := range bundle.Descriptors {
+		var shape struct{ Kind string }
+		if err := json.Unmarshal([]byte(descriptor), &shape); err != nil {
+			t.Fatal(err)
+		}
+		if shape.Kind == "artifact" {
+			artifact = digest([]byte(descriptor))
+		}
+	}
+	deviceBefore := fileDigests(t, dir)[0]
+
+	reader, closePair := openPair(t, dir, false)
+	output := reader.Output
+	const policy = "sample/receipt/v1"
+	output.Accept(policy, func(context.Context, string, string, string) ops.Decision { return ops.Accepted })
+	request := fields{"snapshot": snapshot, "policy": policy, "expected_head": nil}
+	created := call(t, output, "create_candidate", request, "ok")
+	candidate, _ := created.Items[0].Value().Get("candidate")
+	receipt := put(t, output, fields{"kind": "receipt", "producer": "sample/validator", "subjects": []string{artifact}},
+		[]byte("Sample acceptance receipt."))
+	publish := fields{"candidate": candidate.Str, "receipt": receipt}
+	call(t, output, "publish", publish, "ok")
+	closePair()
+
+	if fileDigests(t, dir)[0] != deviceBefore {
+		t.Fatal("publication changed the device file (DEV-OUT-2)")
+	}
+	reader, closePair = openPair(t, dir, false)
+	result := call(t, reader.Output, "publish", publish, "ok")
+	disposition, _ := result.Items[0].Value().Get("disposition")
+	if disposition.Str != "already_published" {
+		t.Fatalf("repeat publication = %s", result.JSON())
+	}
+	view := call(t, reader.Output, "open_context", fields{"heads": []string{"sample-manual"}}, "ok")
+	if got := itemRef(t, view); got != snapshot {
+		t.Fatalf("head = %q, want %q", got, snapshot)
+	}
+	closePair()
+
+	before := fileDigests(t, dir)
+	reader, closePair = openPair(t, dir, true)
+	collection := fields{"collection": "sample-manual"}
+	log := call(t, reader.Output, "publications", collection, "ok")
+	if len(log.Items) != 1 {
+		t.Fatalf("output publication log = %s, want one record", log.JSON())
+	}
+	head, _ := log.Items[0].Value().Get("head")
+	if head.Str != snapshot {
+		t.Fatalf("publication head = %q, want %q", head.Str, snapshot)
+	}
+	if log := call(t, reader, "publications", collection, "ok"); len(log.Items) != 0 {
+		t.Fatalf("device publication log = %s, want no records", log.JSON())
+	}
+	refused := call(t, reader.Output, "publish", publish, "unsupported")
+	if len(refused.Reasons) != 1 || refused.Reasons[0].Code != "read_only_mode" {
+		t.Fatalf("read-only publication = %s", refused.JSON())
+	}
+	closePair()
+	if fileDigests(t, dir) != before {
+		t.Fatal("read-only access changed a database file (DEV-RO-1)")
+	}
+}
 
 func openPair(t *testing.T, dir string, readOnly bool) (*ops.Store, func()) {
 	t.Helper()

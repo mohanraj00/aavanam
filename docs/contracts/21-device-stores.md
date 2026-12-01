@@ -95,6 +95,15 @@ Thus the store adds the row of a digest in the transaction that makes the two co
 
 **DEV-OUT-3.** A read context of the local output store can have a candidate of `search_text` whose digest is not in `text_docs` of the device file, because only the output file has its descriptor or its bytes. The store MUST scan the bytes of each such candidate. It uses the index only for a digest in `text_docs`. Thus the result does not depend on the file that has the candidate.
 
+**DEV-OUT-4.** The local output store keeps its catalog (PUB-HED-1) in the output file. It MUST apply the publication rules of document 13. It uses these tables:
+
+| Table | Columns | A row is |
+|---|---|---|
+| `candidates` | `id` (key), `snapshot`, `collection`, `policy`, `expected_head` | One candidate (PUB-CND-3, PUB-CND-4) |
+| `publications` | `seq` (key), `candidate` (unique), `receipt`, `activation`, `collection`, `previous_head`, `head` | One publication (PUB-LOG-2) |
+
+The IDs and references are 32-byte BLOBs (DEV-LAY-2). The collection and policy names are UTF-8 BLOBs. An absent expected head, activation or previous head is SQL null. The `seq` column is an INTEGER. Its ascending order is the order of the head updates. The head of a collection is the `head` of its last publication. If the collection has no publication, it has no head.
+
 ### Import transaction
 
 **DEV-UPD-1.** Each `import` on the device store is one `BEGIN IMMEDIATE` transaction on the device file. After the checks of BUN-IMP-2 and BUN-UPD-5 pass, the transaction adds these rows, and no other row:
@@ -136,10 +145,11 @@ If the import is not `ok`, the transaction MUST roll back, and the two files do 
 | The device file has no `meta` row `removals` | It reads the count 0 (DEV-RMV-2) |
 | The device file has no `meta` row `active_set` | It reads no active set (DEV-SET-1) |
 | The device file has no `meta` row `statement_root`, `statement_keys` or `statement_compromised` | A store that declares the profile `aavanam/signed-bundle/v1` reads the file as a file with no root key, no key set and no compromise mark (SGN-DEV-1) |
+| The output file has no table `candidates` or `publications` | It reads each absent table as a table with no rows (DEV-OUT-4) |
 
 A store of this version MUST open such a file, and document 25 gives the results of its operations (MIG-VER-2).
 
-**DEV-MIG-2.** A file can have no table `context_ends`. A store adds the table in the transaction that adds its first row. This is the transaction of an `open_context` with `life` (DEV-UPD-3). It adds the `meta` row `removals` in the first transaction of DEV-RMV-1 that removes an object or payload bytes (DEV-RMV-2). It adds the `meta` row `active_set` in the first transaction of DEV-SET-2 that writes the row. A store that declares the profile `aavanam/signed-bundle/v1` adds the `meta` rows of SGN-DEV-1 in the transactions that SGN-DEV-2 names. A store MUST NOT add a table or a `meta` row to a file of an earlier version at a different time, and it MUST NOT change a row that the earlier version wrote, except as DEV-UPD-3 and DEV-RMV-1 permit.
+**DEV-MIG-2.** A file can have no table `context_ends`. A store adds the table in the transaction that adds its first row. This is the transaction of an `open_context` with `life` (DEV-UPD-3). It adds the `meta` row `removals` in the first transaction of DEV-RMV-1 that removes an object or payload bytes (DEV-RMV-2). It adds the `meta` row `active_set` in the first transaction of DEV-SET-2 that writes the row. A store that declares the profile `aavanam/signed-bundle/v1` adds the `meta` rows of SGN-DEV-1 in the transactions that SGN-DEV-2 names. A store adds each catalog table of DEV-OUT-4 in the transaction that adds its first row. A store MUST NOT add a table or a `meta` row to a file of an earlier version at a different time, and it MUST NOT change a row that the earlier version wrote, except as DEV-UPD-3 and DEV-RMV-1 permit.
 
 **DEV-MIG-3.** (withdrawn) DEV-MIG-4 replaces this clause. This clause did not permit a recovery by SQLite, which can change a byte of the device file. DEV-MIG-4 keeps the other rules of this clause.
 

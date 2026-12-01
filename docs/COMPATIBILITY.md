@@ -51,7 +51,7 @@ Each 1.x release keeps these:
 
 ## The base profile
 
-Status: stable. Identity: `aavanam/base/v1`, at minor version 20.
+Status: stable. Identity: `aavanam/base/v1`, at minor version 14 or later.
 
 Compatible additions: a new kind, a new optional field, a new operation, a new reason with a status of the status table, a new capability, and a new valid value of a field. For a new valid value, an earlier 1.x release gives a status other than `ok` for each item that has the value, as it does for a field that it does not know. Thus an earlier release does not give a different match or a different value for it. Each compatible addition increments the minor version of the profile (SPEC.md, "Profiles and versions"). A descriptor of each minor version has the profile identity `aavanam/base/v1`.
 
@@ -164,7 +164,9 @@ The evidence:
 
 Compatible additions: a later version of the layout can add a table or a `meta` row. The three `meta` rows of the trust state of signed bundles are such an addition (SGN-DEV-1). A reader of an earlier version does not read them. A store of the later version opens a file of an earlier version (DEV-MIG-1, DEV-MIG-2). A reader of an earlier version reads a file of a later version, as DEV-LAY-6 states for the table `context_ends`.
 
-In the device layout, the mode of BUN-RO-1 applies to both files (DEV-RO-1). The caller selects the mode at the open. Existing callers use the usual mode. Existing files and bundles keep their form.
+In the device layout, the mode of BUN-RO-1 applies to both files (DEV-RO-1). The caller selects the mode at the open. Existing callers use the usual mode.
+
+The output file can have catalog tables for candidates and publications (DEV-OUT-4). A store adds each table with its first row. An earlier output file with no catalog tables opens with an empty catalog.
 
 The Go device store supports `aavanam/device-sqlite/v1` files. This includes files from before `context_ends`. The Python reference store supports its device and output files from release 0.5.0 and later. These files have SQLite `user_version` 0. Python can read files that have no `removal_epoch` or `removals` table. Both implementations need the `capabilities` column of `contexts` to read a saved context.
 

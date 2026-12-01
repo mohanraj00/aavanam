@@ -36,5 +36,5 @@
     }
   ],
   "device_read_only": true,
-  "pair": "migration/writer-usual-publish-ok"
+  "pair": "migration/output-usual-publish-ok"
 }

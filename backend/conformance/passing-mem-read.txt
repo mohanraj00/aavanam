@@ -386,10 +386,12 @@ migration/output-read-only-publish-refused
 migration/output-read-only-put-refused
 migration/output-usual-build-inputs-ok
 migration/output-usual-close-context-ok
+migration/output-usual-create-candidate-ok
 migration/output-usual-create-snapshot-ok
 migration/output-usual-execution-inputs-ok
 migration/output-usual-import-ok
 migration/output-usual-open-context-ok
+migration/output-usual-publish-ok
 migration/output-usual-put-ok
 migration/store-evidence-ok
 migration/store-export-ok
@@ -399,8 +401,6 @@ migration/store-removals-ok
 migration/store-removed
 migration/store-search-text-ok
 migration/store-write-ok
-migration/writer-usual-create-candidate-ok
-migration/writer-usual-publish-ok
 publication/sec-evidence-read-ok
 publication/sec-serving-ok
 publication/snapshot-ok
