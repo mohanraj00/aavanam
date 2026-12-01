@@ -234,11 +234,13 @@ class WriteServiceTest(unittest.TestCase):
 
 
 class SlowStore(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
-    """A write socket that answers each call with `ok` after a delay."""
+    """A write socket that answers each call with `ok` after a delay.
+
+    If `truncate` is true, the response declares more bytes than it sends, and the connection then closes."""
 
     daemon_threads = True
 
-    def __init__(self, path: str, delay: float):
+    def __init__(self, path: str, delay: float, truncate: bool = False):
         class Handler(http.server.BaseHTTPRequestHandler):
             def do_POST(handler):
                 handler.rfile.read(int(handler.headers['Content-Length']))
@@ -246,9 +248,10 @@ class SlowStore(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
                 body = b'{"status": "ok", "items": []}'
                 handler.send_response(200)
                 handler.send_header('Content-Type', 'application/json')
-                handler.send_header('Content-Length', str(len(body)))
+                handler.send_header('Content-Length', str(len(body) + 16 * truncate))
                 handler.end_headers()
                 handler.wfile.write(body)
+                handler.close_connection = True
 
             def log_message(handler, *args):
                 pass
@@ -257,7 +260,41 @@ class SlowStore(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
 
 
 class StopTest(unittest.TestCase):
-    """The service runs in front of a slow write socket, with no store driver."""
+    """The service runs in front of a test write socket, with no store driver."""
+
+    def test_a_truncated_store_response_gives_one_record(self):
+        with tempfile.TemporaryDirectory(prefix='aavanam-cut-') as folder:
+            root = pathlib.Path(folder)
+            (root / 'writers').mkdir()
+            store = SlowStore(str(root / 'write.sock'), delay=0, truncate=True)
+            threading.Thread(target=store.serve_forever, daemon=True).start()
+            jobs = root / 'jobs.jsonl'
+            service = subprocess.Popen(
+                [sys.executable, '-B', str(EXAMPLE / 'service.py'), '--config', str(EXAMPLE / 'writers.json'),
+                 '--store-socket', str(root / 'write.sock'), '--socket-dir', str(root / 'writers'), '--jobs', str(jobs)],
+                stdout=subprocess.PIPE, text=True)
+            try:
+                ready = json.loads(service.stdout.readline())
+                connection = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+                connection.settimeout(10)
+                connection.connect(ready['sockets']['catalog-loader'])
+                body = b'{"descriptors": []}'
+                connection.sendall(b'POST /v1/op/put HTTP/1.1\r\nContent-Length: %d\r\n\r\n' % len(body) + body)
+                reply = connection.recv(4096)
+                connection.close()
+                self.assertTrue(reply.startswith(b'HTTP/1.1 502'), reply)
+                self.assertIn(b'store_unavailable', reply)
+                service.send_signal(signal.SIGTERM)
+                self.assertEqual(service.wait(timeout=30), 0)
+            finally:
+                if service.poll() is None:
+                    service.kill()
+                service.stdout.close()
+                store.shutdown()
+                store.server_close()
+            [record] = [json.loads(line) for line in jobs.read_text(encoding='utf-8').splitlines()]
+            self.assertEqual((record['writer'], record['operation'], record['refused']),
+                             ('catalog-loader', 'put', 'store_unavailable'))
 
     def test_a_stop_waits_for_the_record_of_an_active_call(self):
         with tempfile.TemporaryDirectory(prefix='aavanam-stop-') as folder:

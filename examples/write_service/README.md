@@ -45,7 +45,7 @@ A refusal is a JSON object `{"service": "write-service/v1", "refused": <reason>,
 | `length_required` | 411 | The request has no `Content-Length` |
 | `request_timeout` | 408 | The body did not arrive in the idle timeout |
 | `body_too_large` | 413 | The body is larger than 16 MiB |
-| `store_unavailable` | 502 | The write socket did not give a response. The store can have the write. Read the store to check |
+| `store_unavailable` | 502 | The write socket did not give a full response. The store can have the write. Read the store to check |
 
 A duplicate key is refused because two JSON readers can read two different values for it.
 

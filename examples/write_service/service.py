@@ -295,7 +295,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 raise Refused('collection_not_permitted')
             try:
                 status, media_type, reply = forward(self.server.store_socket, self.path, body)
-            except OSError:
+            except (OSError, http.client.HTTPException):
                 raise Refused('store_unavailable', 502) from None  # the store can have the write
             try:
                 result = json.loads(reply)
