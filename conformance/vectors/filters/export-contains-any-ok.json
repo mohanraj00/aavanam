@@ -1,0 +1,978 @@
+{
+  "format": "aavanam-vector/v1",
+  "title": "Membership gives the same listing and export roots",
+  "clauses": [
+    "DSC-FLT-2",
+    "DSC-FLT-5",
+    "DSC-FLT-8",
+    "DSC-FLT-9",
+    "DSC-FLT-10",
+    "DAT-TBL-2",
+    "BUN-FLT-3",
+    "BUN-FLT-4",
+    "BUN-FLT-5"
+  ],
+  "provenance": {
+    "type": "spec",
+    "note": "DSC-FLT-10 compares each request value by canonical form. Only loan-north matches east or north. BUN-FLT-3 gives that root and its binding set. The full bundle also gives the overlays for a device listing."
+  },
+  "profile": "aavanam/base/v1",
+  "steps": [
+    {
+      "operation": "put",
+      "request": {
+        "descriptors": [
+          {
+            "as": "bindings",
+            "value": {
+              "kind": "binding-set",
+              "descriptor_profile": "aavanam/base/v1",
+              "bindings": {}
+            }
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      }
+    },
+    {
+      "operation": "put",
+      "request": {
+        "descriptors": [
+          {
+            "as": "loan-empty",
+            "value": {
+              "kind": "knowledge-unit",
+              "descriptor_profile": "aavanam/base/v1",
+              "logical_id": "loan-empty",
+              "binding_set": {
+                "$ref": "bindings"
+              }
+            }
+          },
+          {
+            "as": "loan-north",
+            "value": {
+              "kind": "knowledge-unit",
+              "descriptor_profile": "aavanam/base/v1",
+              "logical_id": "loan-north",
+              "binding_set": {
+                "$ref": "bindings"
+              }
+            }
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          },
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      }
+    },
+    {
+      "operation": "put",
+      "request": {
+        "descriptors": [
+          {
+            "as": "empty-meta",
+            "value": {
+              "kind": "overlay",
+              "descriptor_profile": "aavanam/base/v1",
+              "subject": {
+                "$ref": "loan-empty"
+              },
+              "origin": "sample-producer",
+              "values": {
+                "branches": []
+              }
+            }
+          },
+          {
+            "as": "north-meta",
+            "value": {
+              "kind": "overlay",
+              "descriptor_profile": "aavanam/base/v1",
+              "subject": {
+                "$ref": "loan-north"
+              },
+              "origin": "sample-producer",
+              "values": {
+                "branches": [
+                  "north",
+                  "south"
+                ],
+                "desk": "local",
+                "priority": 1,
+                "labels": [
+                  true,
+                  {
+                    "size": 2,
+                    "color": "blue"
+                  },
+                  [
+                    "inner"
+                  ]
+                ],
+                "start": "2026-01-01",
+                "end": "2027-01-01"
+              }
+            }
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          },
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      }
+    },
+    {
+      "operation": "put",
+      "request": {
+        "descriptors": [
+          {
+            "as": "overlays",
+            "value": {
+              "kind": "overlay-set",
+              "descriptor_profile": "aavanam/base/v1",
+              "members": [
+                {
+                  "$ref": "empty-meta"
+                },
+                {
+                  "$ref": "north-meta"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      }
+    },
+    {
+      "operation": "create_snapshot",
+      "request": {
+        "collection": "branches",
+        "units": [
+          {
+            "$ref": "loan-empty"
+          },
+          {
+            "$ref": "loan-north"
+          }
+        ],
+        "overlay_sets": [
+          {
+            "$ref": "overlays"
+          }
+        ]
+      },
+      "as_ref": "snapshot",
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      }
+    },
+    {
+      "operation": "open_context",
+      "request": {
+        "roots": [
+          {
+            "$ref": "snapshot"
+          }
+        ]
+      },
+      "as_context": "writer",
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      }
+    },
+    {
+      "operation": "list_items",
+      "request": {
+        "context": {
+          "$context": "writer"
+        },
+        "kinds": [
+          "knowledge-unit"
+        ],
+        "filter": {
+          "contains_any": {
+            "branches": [
+              "east",
+              "north"
+            ]
+          }
+        }
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "loan-north"
+              },
+              "kind": "knowledge-unit",
+              "logical_id": "loan-north"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "operation": "list_items",
+      "request": {
+        "context": {
+          "$context": "writer"
+        },
+        "kinds": [
+          "knowledge-unit"
+        ],
+        "filter": {
+          "contains_any": {
+            "branches": [
+              "east",
+              "nor",
+              "north/annex"
+            ]
+          }
+        }
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": []
+      }
+    },
+    {
+      "operation": "list_items",
+      "request": {
+        "context": {
+          "$context": "writer"
+        },
+        "kinds": [
+          "knowledge-unit"
+        ],
+        "filter": {
+          "contains_any": {
+            "branches": [
+              []
+            ]
+          }
+        }
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "loan-empty"
+              },
+              "kind": "knowledge-unit",
+              "logical_id": "loan-empty"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "operation": "list_items",
+      "request": {
+        "context": {
+          "$context": "writer"
+        },
+        "kinds": [
+          "knowledge-unit"
+        ],
+        "filter": {
+          "contains_any": {
+            "branches": [
+              [
+                "north",
+                "south"
+              ]
+            ]
+          }
+        }
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "loan-north"
+              },
+              "kind": "knowledge-unit",
+              "logical_id": "loan-north"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "operation": "list_items",
+      "request": {
+        "context": {
+          "$context": "writer"
+        },
+        "kinds": [
+          "knowledge-unit"
+        ],
+        "logical_ids": [
+          "loan-north"
+        ],
+        "filter": {
+          "contains_any": {
+            "labels": [
+              [
+                "inner"
+              ]
+            ]
+          }
+        }
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "loan-north"
+              },
+              "kind": "knowledge-unit",
+              "logical_id": "loan-north"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "operation": "list_items",
+      "request": {
+        "context": {
+          "$context": "writer"
+        },
+        "kinds": [
+          "knowledge-unit"
+        ],
+        "logical_ids": [
+          "loan-north"
+        ],
+        "filter": {
+          "contains_any": {
+            "labels": [
+              "inner",
+              1
+            ]
+          }
+        }
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": []
+      }
+    },
+    {
+      "operation": "list_items",
+      "request": {
+        "context": {
+          "$context": "writer"
+        },
+        "kinds": [
+          "knowledge-unit"
+        ],
+        "logical_ids": [
+          "loan-north"
+        ],
+        "filter": {
+          "contains_any": {
+            "desk": [
+              "remote"
+            ]
+          }
+        }
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": []
+      }
+    },
+    {
+      "operation": "list_items",
+      "request": {
+        "context": {
+          "$context": "writer"
+        },
+        "kinds": [
+          "knowledge-unit"
+        ],
+        "filter": {
+          "contains_any": {
+            "branches": [
+              "east",
+              "north"
+            ]
+          },
+          "equals": {
+            "branches": [
+              "south",
+              "north"
+            ]
+          }
+        }
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": []
+      }
+    },
+    {
+      "operation": "list_items",
+      "request": {
+        "context": {
+          "$context": "writer"
+        },
+        "kinds": [
+          "knowledge-unit"
+        ],
+        "logical_ids": [
+          "loan-north"
+        ],
+        "filter": {
+          "contains_any": {
+            "branches": [
+              "north"
+            ],
+            "desk": [
+              7,
+              "local"
+            ],
+            "priority": [
+              1.0
+            ],
+            "labels": [
+              {
+                "color": "blue",
+                "size": 2.0
+              }
+            ]
+          },
+          "equals": {
+            "desk": "local"
+          },
+          "ranges": [
+            {
+              "type": "date",
+              "lower": "start",
+              "upper": "end",
+              "match": "contains",
+              "value": "2026-05-01"
+            }
+          ]
+        }
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "loan-north"
+              },
+              "kind": "knowledge-unit",
+              "logical_id": "loan-north"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "operation": "list_items",
+      "request": {
+        "context": {
+          "$context": "writer"
+        },
+        "kinds": [
+          "knowledge-unit"
+        ],
+        "logical_ids": [
+          "loan-north"
+        ],
+        "filter": {
+          "contains_any": {
+            "branches": [
+              "north"
+            ],
+            "desk": [
+              "remote"
+            ],
+            "priority": [
+              1.0
+            ],
+            "labels": [
+              {
+                "color": "blue",
+                "size": 2.0
+              }
+            ]
+          },
+          "equals": {
+            "desk": "local"
+          },
+          "ranges": [
+            {
+              "type": "date",
+              "lower": "start",
+              "upper": "end",
+              "match": "contains",
+              "value": "2026-05-01"
+            }
+          ]
+        }
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": []
+      }
+    },
+    {
+      "operation": "export",
+      "request": {
+        "context": {
+          "$context": "writer"
+        },
+        "roots": [
+          {
+            "$ref": "snapshot"
+          }
+        ],
+        "filter": {
+          "contains_any": {
+            "branches": [
+              "east",
+              "north"
+            ]
+          }
+        }
+      },
+      "as_bundle": "filtered",
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "unordered": true,
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "loan-north"
+              },
+              "matched": true
+            }
+          },
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "bindings"
+              },
+              "matched": false
+            }
+          }
+        ]
+      }
+    },
+    {
+      "operation": "import",
+      "request": {
+        "bundle": {
+          "$bundle": "filtered"
+        }
+      },
+      "store": "device",
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "unordered": true,
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "loan-north"
+              }
+            }
+          },
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "bindings"
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "operation": "export",
+      "request": {
+        "context": {
+          "$context": "writer"
+        },
+        "roots": [
+          {
+            "$ref": "snapshot"
+          }
+        ]
+      },
+      "as_bundle": "full",
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "unordered": true,
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "snapshot"
+              }
+            }
+          },
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "overlays"
+              }
+            }
+          },
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "empty-meta"
+              }
+            }
+          },
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "north-meta"
+              }
+            }
+          },
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "loan-empty"
+              }
+            }
+          },
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "loan-north"
+              }
+            }
+          },
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "bindings"
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "operation": "import",
+      "request": {
+        "bundle": {
+          "$bundle": "full"
+        }
+      },
+      "store": "device",
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "unordered": true,
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "snapshot"
+              }
+            }
+          },
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "overlays"
+              }
+            }
+          },
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "empty-meta"
+              }
+            }
+          },
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "north-meta"
+              }
+            }
+          },
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "loan-empty"
+              }
+            }
+          },
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "loan-north"
+              }
+            }
+          },
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "bindings"
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "operation": "open_context",
+      "request": {
+        "roots": [
+          {
+            "$ref": "snapshot"
+          }
+        ]
+      },
+      "as_context": "device",
+      "store": "device",
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      }
+    },
+    {
+      "operation": "list_items",
+      "request": {
+        "context": {
+          "$context": "device"
+        },
+        "kinds": [
+          "knowledge-unit"
+        ],
+        "filter": {
+          "contains_any": {
+            "branches": [
+              "east",
+              "north"
+            ]
+          }
+        }
+      },
+      "store": "device",
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "loan-north"
+              },
+              "kind": "knowledge-unit",
+              "logical_id": "loan-north"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "operation": "list_items",
+      "request": {
+        "context": {
+          "$context": "device"
+        },
+        "kinds": [
+          "knowledge-unit"
+        ],
+        "logical_ids": [
+          "loan-north"
+        ],
+        "filter": {
+          "contains_any": {
+            "branches": [
+              "north"
+            ],
+            "desk": [
+              7,
+              "local"
+            ],
+            "priority": [
+              1.0
+            ],
+            "labels": [
+              {
+                "color": "blue",
+                "size": 2.0
+              }
+            ]
+          },
+          "equals": {
+            "desk": "local"
+          },
+          "ranges": [
+            {
+              "type": "date",
+              "lower": "start",
+              "upper": "end",
+              "match": "contains",
+              "value": "2026-05-01"
+            }
+          ]
+        }
+      },
+      "store": "device",
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "loan-north"
+              },
+              "kind": "knowledge-unit",
+              "logical_id": "loan-north"
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -3,6 +3,7 @@ package read
 import (
 	"math/big"
 	"regexp"
+	"slices"
 	"strconv"
 
 	"github.com/mohanraj00/aavanam/backend/core/envelope"
@@ -164,13 +165,13 @@ func rangeMatches(clause jsontext.Value, lower, upper typedValue) bool {
 	return lower.cmp(upper) < 0
 }
 
-// IsFilter checks the form of a filter (DSC-FLT-1).
+// IsFilter checks the form of a filter (DSC-FLT-8).
 func IsFilter(v jsontext.Value) bool {
-	if v.Kind != jsontext.Object || (!v.Has("equals") && !v.Has("ranges")) {
+	if v.Kind != jsontext.Object || (!v.Has("equals") && !v.Has("ranges") && !v.Has("contains_any")) {
 		return false
 	}
 	for _, mem := range v.Obj {
-		if mem.Key != "equals" && mem.Key != "ranges" && mem.Key != "precedence" {
+		if mem.Key != "equals" && mem.Key != "ranges" && mem.Key != "contains_any" && mem.Key != "precedence" {
 			return false
 		}
 	}
@@ -187,10 +188,36 @@ func IsFilter(v jsontext.Value) bool {
 	if ranges, ok := v.Get("ranges"); ok && !ops.ListOf(IsRangeClause, false)(ranges) {
 		return false
 	}
+	if members, ok := v.Get("contains_any"); ok {
+		if members.Kind != jsontext.Object || len(members.Obj) == 0 || !jsontext.IsIJSON(members) {
+			return false
+		}
+		isRequestList := ops.ListOf(func(v jsontext.Value) bool { return v.Kind != jsontext.Null }, false)
+		for _, mem := range members.Obj {
+			if !isRequestList(mem.Val) {
+				return false
+			}
+		}
+	}
 	if precedence, ok := v.Get("precedence"); ok && !isStrings(precedence) {
 		return false
 	}
 	return true
+}
+
+// containsAnyMatches compares the applied value and its immediate list entries (DSC-FLT-10, DAT-TBL-2).
+func containsAnyMatches(applied jsontext.Value, requested []jsontext.Value) bool {
+	forms := make(map[string]struct{}, len(requested))
+	for _, value := range requested {
+		forms[string(canonOf(value))] = struct{}{}
+	}
+	for _, entry := range applied.Arr {
+		if _, ok := forms[string(canonOf(entry))]; ok {
+			return true
+		}
+	}
+	_, ok := forms[string(canonOf(applied))]
+	return ok
 }
 
 // overlayValue applies BND-OVL-3 to the overlays that have the key. False is `overlay_conflict`.
@@ -299,10 +326,11 @@ func valueOf(values []jsontext.Member, key string) jsontext.Value {
 	return jsontext.Value{}
 }
 
-// Filtered applies a filter to each reference with the overlays of the read context (DSC-FLT-2 to
-// DSC-FLT-4).
+// Filtered checks and matches each reference with the overlays of the read context
+// (DSC-FLT-2, DSC-FLT-9, DSC-FLT-10).
 func Filtered(c *ops.Call, filter jsontext.Value, refs, members []string) []Outcome {
 	equals := field(filter, "equals")
+	containsAny := field(filter, "contains_any")
 	ranges := field(filter, "ranges")
 	precedence := field(filter, "precedence")
 	var keys []string
@@ -314,6 +342,9 @@ func Filtered(c *ops.Call, filter jsontext.Value, refs, members []string) []Outc
 		}
 	}
 	for _, mem := range equals.Obj {
+		add(mem.Key)
+	}
+	for _, mem := range containsAny.Obj {
 		add(mem.Key)
 	}
 	for _, clause := range ranges.Arr {
@@ -347,7 +378,13 @@ func Filtered(c *ops.Call, filter jsontext.Value, refs, members []string) []Outc
 				}
 			}
 		}
-		if wrong > 0 { // DAT-RNG-7
+		for _, mem := range containsAny.Obj {
+			kind := valueOf(values, mem.Key).Kind
+			if kind != jsontext.Array && !slices.ContainsFunc(mem.Val.Arr, func(v jsontext.Value) bool { return v.Kind == kind }) {
+				wrong++
+			}
+		}
+		if wrong > 0 { // DSC-FLT-9
 			f := repeated("value_type", wrong, ref)
 			out = append(out, Outcome{Ref: ref, Failed: &f})
 			continue
@@ -355,6 +392,9 @@ func Filtered(c *ops.Call, filter jsontext.Value, refs, members []string) []Outc
 		match := true
 		for _, mem := range equals.Obj {
 			match = match && same(valueOf(values, mem.Key), mem.Val)
+		}
+		for _, mem := range containsAny.Obj {
+			match = match && containsAnyMatches(valueOf(values, mem.Key), mem.Val.Arr)
 		}
 		for _, clause := range ranges.Arr {
 			kind := str(clause, "type")

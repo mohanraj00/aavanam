@@ -3,7 +3,7 @@
   "title": "An export filter with an empty equals does not agree with its form",
   "clauses": [
     "BUN-FLT-1",
-    "DSC-FLT-1",
+    "DSC-FLT-8",
     "STS-ENV-3"
   ],
   "provenance": {

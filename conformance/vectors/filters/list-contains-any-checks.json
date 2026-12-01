@@ -1,0 +1,503 @@
+{
+  "format": "aavanam-vector/v1",
+  "title": "Membership checks metadata, conflict, missing value and type in order",
+  "clauses": [
+    "DSC-FLT-2",
+    "DSC-FLT-5",
+    "DSC-FLT-8",
+    "DSC-FLT-9",
+    "DSC-FLT-10",
+    "BND-OVL-3",
+    "STS-ENV-3"
+  ],
+  "provenance": {
+    "type": "spec",
+    "note": "The overlays give an absent key, a conflict, a null and a boolean. DSC-FLT-9 gives one reason for the first failed check on each unit. The request also checks desk, so a later check cannot hide an earlier one."
+  },
+  "profile": "aavanam/base/v1",
+  "steps": [
+    {
+      "operation": "put",
+      "request": {
+        "descriptors": [
+          {
+            "as": "bindings",
+            "value": {
+              "kind": "binding-set",
+              "descriptor_profile": "aavanam/base/v1",
+              "bindings": {}
+            }
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      }
+    },
+    {
+      "operation": "put",
+      "request": {
+        "descriptors": [
+          {
+            "as": "loan-absent",
+            "value": {
+              "kind": "knowledge-unit",
+              "descriptor_profile": "aavanam/base/v1",
+              "logical_id": "loan-absent",
+              "binding_set": {
+                "$ref": "bindings"
+              }
+            }
+          },
+          {
+            "as": "loan-conflict",
+            "value": {
+              "kind": "knowledge-unit",
+              "descriptor_profile": "aavanam/base/v1",
+              "logical_id": "loan-conflict",
+              "binding_set": {
+                "$ref": "bindings"
+              }
+            }
+          },
+          {
+            "as": "loan-missing",
+            "value": {
+              "kind": "knowledge-unit",
+              "descriptor_profile": "aavanam/base/v1",
+              "logical_id": "loan-missing",
+              "binding_set": {
+                "$ref": "bindings"
+              }
+            }
+          },
+          {
+            "as": "loan-type",
+            "value": {
+              "kind": "knowledge-unit",
+              "descriptor_profile": "aavanam/base/v1",
+              "logical_id": "loan-type",
+              "binding_set": {
+                "$ref": "bindings"
+              }
+            }
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          },
+          {
+            "status": "ok",
+            "reasons": []
+          },
+          {
+            "status": "ok",
+            "reasons": []
+          },
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      }
+    },
+    {
+      "operation": "put",
+      "request": {
+        "descriptors": [
+          {
+            "as": "absent-meta",
+            "value": {
+              "kind": "overlay",
+              "descriptor_profile": "aavanam/base/v1",
+              "subject": {
+                "$ref": "loan-absent"
+              },
+              "origin": "sample-producer",
+              "values": {
+                "desk": 1
+              }
+            }
+          },
+          {
+            "as": "conflict-north",
+            "value": {
+              "kind": "overlay",
+              "descriptor_profile": "aavanam/base/v1",
+              "subject": {
+                "$ref": "loan-conflict"
+              },
+              "origin": "sample-producer",
+              "values": {
+                "branches": [
+                  "north"
+                ],
+                "desk": null
+              }
+            }
+          },
+          {
+            "as": "conflict-south",
+            "value": {
+              "kind": "overlay",
+              "descriptor_profile": "aavanam/base/v1",
+              "subject": {
+                "$ref": "loan-conflict"
+              },
+              "origin": "sample-producer",
+              "values": {
+                "branches": [
+                  "south"
+                ]
+              }
+            }
+          },
+          {
+            "as": "missing-meta",
+            "value": {
+              "kind": "overlay",
+              "descriptor_profile": "aavanam/base/v1",
+              "subject": {
+                "$ref": "loan-missing"
+              },
+              "origin": "sample-producer",
+              "values": {
+                "branches": null,
+                "desk": 1
+              }
+            }
+          },
+          {
+            "as": "type-meta",
+            "value": {
+              "kind": "overlay",
+              "descriptor_profile": "aavanam/base/v1",
+              "subject": {
+                "$ref": "loan-type"
+              },
+              "origin": "sample-producer",
+              "values": {
+                "branches": true,
+                "desk": "local"
+              }
+            }
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          },
+          {
+            "status": "ok",
+            "reasons": []
+          },
+          {
+            "status": "ok",
+            "reasons": []
+          },
+          {
+            "status": "ok",
+            "reasons": []
+          },
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      }
+    },
+    {
+      "operation": "put",
+      "request": {
+        "descriptors": [
+          {
+            "as": "overlays",
+            "value": {
+              "kind": "overlay-set",
+              "descriptor_profile": "aavanam/base/v1",
+              "members": [
+                {
+                  "$ref": "absent-meta"
+                },
+                {
+                  "$ref": "conflict-north"
+                },
+                {
+                  "$ref": "conflict-south"
+                },
+                {
+                  "$ref": "missing-meta"
+                },
+                {
+                  "$ref": "type-meta"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      }
+    },
+    {
+      "operation": "create_snapshot",
+      "request": {
+        "collection": "branch-checks",
+        "units": [
+          {
+            "$ref": "loan-absent"
+          },
+          {
+            "$ref": "loan-conflict"
+          },
+          {
+            "$ref": "loan-missing"
+          },
+          {
+            "$ref": "loan-type"
+          }
+        ],
+        "overlay_sets": [
+          {
+            "$ref": "overlays"
+          }
+        ]
+      },
+      "as_ref": "snapshot",
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      }
+    },
+    {
+      "operation": "open_context",
+      "request": {
+        "roots": [
+          {
+            "$ref": "snapshot"
+          }
+        ]
+      },
+      "as_context": "writer",
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      }
+    },
+    {
+      "operation": "list_items",
+      "request": {
+        "context": {
+          "$context": "writer"
+        },
+        "kinds": [
+          "knowledge-unit"
+        ],
+        "logical_ids": [
+          "loan-absent",
+          "loan-missing",
+          "loan-type"
+        ],
+        "filter": {
+          "contains_any": {
+            "desk": [
+              1,
+              "local"
+            ]
+          }
+        }
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "loan-absent"
+              },
+              "kind": "knowledge-unit",
+              "logical_id": "loan-absent"
+            }
+          },
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "loan-missing"
+              },
+              "kind": "knowledge-unit",
+              "logical_id": "loan-missing"
+            }
+          },
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "loan-type"
+              },
+              "kind": "knowledge-unit",
+              "logical_id": "loan-type"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "operation": "list_items",
+      "request": {
+        "context": {
+          "$context": "writer"
+        },
+        "kinds": [
+          "knowledge-unit"
+        ],
+        "filter": {
+          "contains_any": {
+            "branches": [
+              1,
+              "north"
+            ],
+            "desk": [
+              "local"
+            ]
+          }
+        }
+      },
+      "expect": {
+        "status": "incompatible",
+        "reasons": [
+          "value_type"
+        ],
+        "reason_details": [
+          {
+            "code": "value_type",
+            "refs": [
+              {
+                "$ref": "loan-type"
+              }
+            ],
+            "capabilities": []
+          }
+        ],
+        "items": [
+          {
+            "status": "unresolved",
+            "reasons": [
+              "no_metadata"
+            ],
+            "reason_details": [
+              {
+                "code": "no_metadata",
+                "refs": [
+                  {
+                    "$ref": "loan-absent"
+                  }
+                ],
+                "capabilities": []
+              }
+            ],
+          "no_other_fields": []
+          },
+          {
+            "status": "ambiguous",
+            "reasons": [
+              "overlay_conflict"
+            ],
+            "reason_details": [
+              {
+                "code": "overlay_conflict",
+                "refs": [
+                  {
+                    "$ref": "loan-conflict"
+                  }
+                ],
+                "capabilities": []
+              }
+            ],
+          "no_other_fields": []
+          },
+          {
+            "status": "unresolved",
+            "reasons": [
+              "missing_value"
+            ],
+            "reason_details": [
+              {
+                "code": "missing_value",
+                "refs": [
+                  {
+                    "$ref": "loan-missing"
+                  }
+                ],
+                "capabilities": []
+              }
+            ],
+          "no_other_fields": []
+          },
+          {
+            "status": "incompatible",
+            "reasons": [
+              "value_type"
+            ],
+            "reason_details": [
+              {
+                "code": "value_type",
+                "refs": [
+                  {
+                    "$ref": "loan-type"
+                  }
+                ],
+                "capabilities": []
+              }
+            ],
+          "no_other_fields": []
+          }
+        ]
+      }
+    }
+  ],
+  "pair": "filters/export-contains-any-ok"
+}
