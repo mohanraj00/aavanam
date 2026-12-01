@@ -81,11 +81,11 @@ The license value is the `license` of the statements for rule 5, and null for th
 
 ### Filtered export
 
-**BUN-FLT-1.** The field `filter` of an `export` request is a filter (DSC-FLT-1). If the value does not agree with DSC-FLT-1, the result has status `failed` and reason `field_type`, and it has no items and no `bundle`. The store checks the form of the request first, then the roots (BUN-EXP-1), then the candidates. The candidates of a filtered export are the objects of kind `knowledge-unit` in the closure of the request roots (KND-DEP-3). The store checks each candidate against the filter (DSC-FLT-3), with the overlays of the read context of the request (DSC-FLT-2).
+**BUN-FLT-1.** The field `filter` of an `export` request is a filter (DSC-FLT-1). If the value does not agree with DSC-FLT-1, the result has status `failed` and reason `field_type`, and it has no items and no `bundle`. The store checks the form of the request first, then the roots (BUN-EXP-1), then the candidates. The candidates of a filtered export are the objects of kind `knowledge-unit` in the closure of the request roots (KND-DEP-3). The store checks each candidate against the filter (DSC-FLT-7), with the overlays of the read context of the request (DSC-FLT-2).
 
 **BUN-FLT-2.** `export` is a complete operation (STS-ENV-4). Thus a filtered export gives a bundle only if the store can tell for each candidate if it matches.
 
-1. If a check of DSC-FLT-3 fails for one or more candidates, the result has no items and no `bundle`. The status is the first status of these outcomes in the order of STS-ENV-3 rule 6, and the reasons are the reasons of the outcomes that have that status.
+1. If a check of DSC-FLT-7 fails for one or more candidates, the result has no items and no `bundle`. The status is the first status of these outcomes in the order of STS-ENV-3 rule 6, and the reasons are the reasons of the outcomes that have that status.
 2. If not, and no candidate matches the filter (DSC-FLT-4), the result has status `unresolved` and reason `no_match`, and it has no items and no `bundle`. The `refs` of the reason name the request roots. This applies also if the closure of the roots has no candidate.
 3. If not, and the closure of the candidates that match has a candidate that does not match, the result has status `incompatible` and reason `unmatched_dependency`, and it has no items and no `bundle`. The result has one reason for each such candidate, with the candidate in `refs`. A bundle has the closure of its roots (BUN-CLS-1), so the store cannot leave out this candidate. For example, a unit that matches can have an OverlaySet with an overlay about a unit that does not match.
 

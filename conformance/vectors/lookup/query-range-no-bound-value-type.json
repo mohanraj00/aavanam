@@ -1,0 +1,209 @@
+{
+  "format": "aavanam-vector/v1",
+  "title": "An object, a number member or a string that is not the exact no-bound value gives value_type",
+  "clauses": [
+    "QRY-DAT-2",
+    "QRY-DAT-6",
+    "DAT-RNG-7",
+    "DAT-LIM-1",
+    "DAT-LIM-2"
+  ],
+  "provenance": {
+    "type": "spec",
+    "note": "Derived from the cited clauses and the planted data."
+  },
+  "profile": "aavanam/base/v1",
+  "payloads": {
+    "schema": {
+      "media_type": "application/json",
+      "text": "{\"fields\": [\"band\", \"lower\", \"upper\", \"rate\"]}"
+    },
+    "table": {
+      "media_type": "application/json",
+      "text": "{\"columns\": [\"band\", \"lower\", \"upper\", \"rate\"], \"key\": [\"band\"], \"rows\": [[\"a\", {\"no_bound\": false}, \"100\", \"0.10\"], [\"b\", \"100\", \"500\", \"0.20\"], [\"c\", \"500\", {\"no_bound\": true, \"extra\": 1}, \"0.30\"], [\"d\", \"no_bound\", {\"no_bound\": true}, \"0.40\"], [\"e\", {}, {\"no_bound\": true}, \"0.50\"], [\"f\", {\"no_bound\": 1}, {\"no_bound\": true}, \"0.60\"]]}"
+    }
+  },
+  "steps": [
+    {
+      "operation": "put",
+      "request": {
+        "descriptors": [
+          {
+            "as": "s",
+            "value": {
+              "kind": "schema",
+              "schema_profile": "sample/schema/v1",
+              "payload": {
+                "$payload": "schema"
+              },
+              "descriptor_profile": "aavanam/base/v1"
+            }
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      }
+    },
+    {
+      "operation": "put",
+      "request": {
+        "descriptors": [
+          {
+            "as": "t",
+            "value": {
+              "kind": "data-resource",
+              "data_profile": "aavanam/table/v1",
+              "schema": {
+                "$ref": "s"
+              },
+              "payload": {
+                "$payload": "table"
+              },
+              "descriptor_profile": "aavanam/base/v1"
+            }
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      }
+    },
+    {
+      "operation": "put",
+      "request": {
+        "descriptors": [
+          {
+            "as": "b",
+            "value": {
+              "kind": "binding-set",
+              "bindings": {
+                "data": {
+                  "$ref": "t"
+                }
+              },
+              "descriptor_profile": "aavanam/base/v1"
+            }
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      }
+    },
+    {
+      "operation": "put",
+      "request": {
+        "descriptors": [
+          {
+            "as": "u",
+            "value": {
+              "kind": "knowledge-unit",
+              "binding_set": {
+                "$ref": "b"
+              },
+              "descriptor_profile": "aavanam/base/v1"
+            }
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      }
+    },
+    {
+      "operation": "open_context",
+      "request": {
+        "roots": [
+          {
+            "$ref": "u"
+          }
+        ]
+      },
+      "as_context": "c",
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      }
+    },
+    {
+      "operation": "query_data",
+      "request": {
+        "context": {
+          "$context": "c"
+        },
+        "resources": [
+          {
+            "$ref": "t"
+          }
+        ],
+        "ranges": [
+          {
+            "lower": "lower",
+            "upper": "upper",
+            "type": "decimal",
+            "match": "contains",
+            "value": "100"
+          }
+        ]
+      },
+      "expect": {
+        "status": "incompatible",
+        "reasons": [
+          "value_type",
+          "value_type",
+          "value_type",
+          "value_type",
+          "value_type"
+        ],
+        "items": [
+          {
+            "status": "incompatible",
+            "reasons": [
+              "value_type",
+              "value_type",
+              "value_type",
+              "value_type",
+              "value_type"
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "pair": "lookup/query-range-no-bound-ok"
+}

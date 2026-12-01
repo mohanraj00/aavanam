@@ -5,7 +5,7 @@
     "QRY-DAT-1",
     "QRY-DAT-2",
     "QRY-DAT-3",
-    "QRY-DAT-5",
+    "QRY-DAT-6",
     "DAT-RNG-1",
     "DAT-RNG-2",
     "DAT-UNT-1",
@@ -14,7 +14,7 @@
   ],
   "provenance": {
     "type": "spec",
-    "note": "Derived from the cited clauses and the planted data. The row g2 has a missing upper value. It does not match where, so the store does not compare it (QRY-DAT-5)."
+    "note": "Derived from the cited clauses and the planted data. The row g2 has a missing upper value. It does not match where, so the store does not compare it (QRY-DAT-6)."
   },
   "profile": "aavanam/base/v1",
   "payloads": {

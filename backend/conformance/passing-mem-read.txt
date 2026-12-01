@@ -125,11 +125,13 @@ filters/export-filter-malformed
 filters/export-filter-matched-dependency-ok
 filters/export-filter-missing-metadata
 filters/export-filter-missing-value
+filters/export-filter-no-bound-ok
 filters/export-filter-no-match
 filters/export-filter-ok
 filters/export-filter-status-order
 filters/export-filter-two-roots-ok
 filters/export-filter-unmatched-dependency
+filters/export-no-bound-device-ok
 filters/import-filter-malformed
 filters/list-filter-all-refused
 filters/list-filter-boundary-ok
@@ -141,6 +143,9 @@ filters/list-filter-field-malformed
 filters/list-filter-malformed
 filters/list-filter-missing-metadata
 filters/list-filter-missing-value
+filters/list-filter-no-bound-missing-value
+filters/list-filter-no-bound-ok
+filters/list-filter-no-bound-value-type
 filters/list-filter-no-overlay
 filters/list-filter-ok
 filters/list-filter-outside-context
@@ -308,6 +313,13 @@ lookup/query-range-lower-bound-ok
 lookup/query-range-malformed
 lookup/query-range-missing-unit
 lookup/query-range-missing-value
+lookup/query-range-no-bound-date-ok
+lookup/query-range-no-bound-empty-ok
+lookup/query-range-no-bound-interval-malformed
+lookup/query-range-no-bound-missing-value
+lookup/query-range-no-bound-ok
+lookup/query-range-no-bound-request-malformed
+lookup/query-range-no-bound-value-type
 lookup/query-range-overlap-rows-ok
 lookup/query-range-overlaps-ok
 lookup/query-range-unit-ok
