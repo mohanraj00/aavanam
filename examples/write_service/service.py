@@ -130,12 +130,13 @@ class Jobs:
 def collection_of(operation: str, request: dict, jobs: Jobs) -> str | None:
     """The collection that a call writes, or None for `put`.
 
-    - `put` writes content-addressed objects. It changes no collection until a snapshot names the objects.
+    - `put` writes content-addressed objects. It changes no collection until a snapshot names the objects. A
+      `put` cannot write a snapshot descriptor (see `put_collection`).
     - `create_snapshot` names its collection in the field `collection`.
     - `create_candidate` names a snapshot, and `publish` names a candidate. The job file gives their collection.
     """
     if operation == 'put':
-        return None
+        return put_collection(request)
     if operation == 'create_snapshot':
         name = request.get('collection')
         if not isinstance(name, str) or not name:
@@ -146,6 +147,27 @@ def collection_of(operation: str, request: dict, jobs: Jobs) -> str | None:
     if name is None:
         raise Refused('unknown_target')  # the snapshot or the candidate did not come from this service
     return name
+
+
+def put_collection(request: dict) -> None:
+    """Refuse a `put` that writes a snapshot descriptor, and each descriptor that the service cannot read.
+
+    A snapshot descriptor names its collection, and the store accepts it in a `put`. The job file does not
+    record a snapshot of a `put`, so the service gives no permission to it. A writer makes a snapshot with
+    `create_snapshot`, where the service checks the collection."""
+    descriptors = request.get('descriptors', [])
+    if not isinstance(descriptors, list) or not all(isinstance(d, str) for d in descriptors):
+        raise Refused('malformed_request', 400)
+    for text in descriptors:
+        try:
+            descriptor = json.loads(text, object_pairs_hook=unique_keys)
+        except ValueError:
+            raise Refused('malformed_request', 400) from None
+        if not isinstance(descriptor, dict):
+            raise Refused('malformed_request', 400)
+        if descriptor.get('kind') == 'snapshot':
+            raise Refused('snapshot_not_permitted')
+    return None
 
 
 def result_refs(operation: str, result: dict) -> list[str]:

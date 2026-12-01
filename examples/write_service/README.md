@@ -19,7 +19,7 @@ The service does not decide acceptance, and it does not make an activation recor
 
 | Operation | Collection |
 |---|---|
-| `put` | None. A `put` writes content-addressed objects and changes no collection until a snapshot names them. A writer with one or more collections can call `put` |
+| `put` | None. A `put` writes content-addressed objects and changes no collection until a snapshot names them. A writer with one or more collections can call `put`. A `put` of a snapshot descriptor gets the reason `snapshot_not_permitted`, because a snapshot names a collection. A writer makes a snapshot with `create_snapshot` |
 | `create_snapshot` | The field `collection` of the request |
 | `create_candidate` | The collection of the snapshot in the field `snapshot` |
 | `publish` | The collection of the candidate in the field `candidate` |
@@ -36,9 +36,10 @@ A refusal is a JSON object `{"service": "write-service/v1", "refused": <reason>,
 |---|---|---|
 | `collection_not_permitted` | 403 | The writer does not have the collection of the call, or it has no collection |
 | `operation_not_permitted` | 403 | The operation is not in the table above |
+| `snapshot_not_permitted` | 403 | A `put` request has a snapshot descriptor |
 | `unknown_target` | 403 | The snapshot or the candidate of the call is not in the job file |
 | `collection_absent` | 400 | A `create_snapshot` request has no collection name |
-| `malformed_request` | 400 | The body is not a JSON object, or it has a duplicate key |
+| `malformed_request` | 400 | The body is not a JSON object, or it has a duplicate key. Or a descriptor of a `put` is not a JSON object |
 | `unknown_path` | 404 | The path is not `/v1/op/<operation>` |
 | `length_required` | 411 | The request has no `Content-Length` |
 | `body_too_large` | 413 | The body is larger than 16 MiB |

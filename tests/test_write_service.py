@@ -106,6 +106,19 @@ class WriteServiceTest(unittest.TestCase):
         self.assertEqual((status, out['refused']), (400, 'malformed_request'))
         self.assertEqual(self.fingerprint(), before)
 
+    def test_a_put_of_a_snapshot_descriptor_is_refused(self):
+        ref = unit(self.hours, 'The river atlas is lost.\n')
+        for collection in ('sample-catalog', 'sample-hours'):
+            snapshot = {'descriptor_profile': 'aavanam/base/v1', 'kind': 'snapshot', 'collection': collection,
+                        'units': [ref]}
+            before = self.fingerprint()
+            status, out = call(self.hours, 'put', {'descriptors': [json.dumps(snapshot)]})
+            self.assertEqual((status, out['refused']), (403, 'snapshot_not_permitted'), collection)
+            self.assertEqual(self.fingerprint(), before)
+        for descriptors in (['not json'], ['[]'], [{}], 'x'):
+            status, out = call(self.hours, 'put', {'descriptors': descriptors})
+            self.assertEqual((status, out['refused']), (400, 'malformed_request'), descriptors)
+
     def test_a_store_wide_operation_is_refused(self):
         before = self.fingerprint()
         status, out = call(self.catalog, 'gc_collect', {})
