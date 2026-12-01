@@ -73,6 +73,7 @@ The ID of a vector is its path under `conformance/vectors/`, without `.json`, fo
 | `profile` | `aavanam/base/v1`. A vector that cites a clause of a profile document has the profile of that document, for example `aavanam/layer/v1` for document 23 |
 | `fixture` | Optional. The name of a folder in `fixtures/`, or a list of two or more different names (see Scenarios) |
 | `release` | Optional. The name of a folder in `fixtures/releases/`, for example `0.6.0` (see Release stores). A vector with `release` has no `fixture`, `acceptance`, `gates` or `sections` of its own |
+| `device_read_only` | Optional. If present, it is `true` and the vector has a release store and the device layout profile (DEV-RO-1) |
 | `payloads` | Optional. Named payload bytes (see below) |
 | `steps` | A list of calls. Each step has `operation`, `request` and `expect`. A step can also have `as_context`, `as_bundle`, `as_ref` (see Handles), `fresh_store`, `store`, `lock_store` and `advance_clock` (see below) |
 | `pair` | The ID of the positive pair. Only a refusal vector has it |
@@ -162,6 +163,8 @@ A payload declaration has `media_type` and one of `text` or `base64`. The bytes 
 A release store is a set of stores that one release of the implementations wrote. The folder `fixtures/releases/<release>/` has its definition, `release.json`, and its stored forms ([fixtures/README.md](../fixtures/README.md)). The definition has payloads, declarations and steps in the form of a vector. Each step expects `ok`. A vector that names a `release` checks the rules of document 25: a later release reads what an earlier release wrote.
 
 Before the steps of the vector, the runner calls the adapter method `restore` with the name of the release, if the adapter has it. `restore` makes each store of the adapter from the stored form of that release, and it returns the read context identities of each store that it made, by the `as_context` handles of the definition. A store whose storage has no stored form, for example the storage in memory, is not in the result.
+
+A vector of the device layout profile with a release store can set `device_read_only` to true. The adapter opens both device files in read-only mode (DEV-RO-1). The device driver receives `"read_only": true` in its `restore` command.
 
 The steps of the definition come before the steps of the vector, and the runner handles each one by its store:
 

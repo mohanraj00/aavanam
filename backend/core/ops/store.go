@@ -39,6 +39,10 @@ var Sections = []string{"serving", "evidence"}
 // writes has the operations that a device store refuses (BUN-IMP-6).
 var writes = map[string]bool{"put": true, "create_snapshot": true, "create_candidate": true, "publish": true}
 
+// modeWrites has the additional operations that can write to the device or output file (DEV-RO-3).
+var modeWrites = map[string]bool{"import": true, "open_context": true, "close_context": true,
+	"execution_inputs": true, "build_inputs": true, "activate_set": true, "gc_collect": true}
+
 // storeReads has the operations that read the store and its catalog, not a read context (LIF-ITM-4).
 var storeReads = map[string]bool{"snapshot_changes": true, "item_history": true}
 
@@ -181,6 +185,12 @@ type Store struct {
 func New(role Role, storage Storage, registry *Registry) *Store {
 	return &Store{Role: role, Storage: storage, registry: registry, policies: map[string]Validator{},
 		cache: map[string]jsontext.Value{}, memo: map[memoKey]any{}}
+}
+
+// ReadOnly reports whether the backing store opened in read-only mode (DEV-RO-1).
+func (s *Store) ReadOnly() bool {
+	mode, ok := s.Storage.(interface{ ReadOnly() bool })
+	return ok && mode.ReadOnly()
 }
 
 // Accept registers the validator of an acceptance policy (PUB-RCP-1).
@@ -473,6 +483,8 @@ func (s *Store) once(ctx context.Context, name string, operation jsontext.Value,
 		Fail("unsupported_role") // REL-RMV-1, LIF-GC-1, BUN-SET-1: after STS-MAL-4, before the request
 	case handler == nil:
 		Fail("unsupported_operation") // a store that does not have each operation of the base profile
+	case (writes[name] || modeWrites[name]) && s.ReadOnly():
+		Fail("read_only_mode") // DEV-RO-3: after the role checks, before request validation
 	}
 	if formError != nil {
 		Fail(formError.Codes...) // NET-TRN-2

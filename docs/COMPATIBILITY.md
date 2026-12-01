@@ -121,9 +121,13 @@ Status: stable. Identity: `aavanam/device-sqlite/v1` (document 21).
 The evidence:
 
 - CI runs each vector on the device store of `reference/`, with the vectors of `reference/conformance/passing.txt` (`make check-device`). The vectors of `devices` import bundles into the two files and read them. The vectors `migration/device-delta-import-ok.json` and `migration/device-read-ok.json` open the two files of release 0.6.0 and read them.
-- No vector cites a clause of document 21, and a vector does not examine the tables, the column types or the bytes of a file. The Go tests of `reference/device` and `reference/internal/devicetest` check these parts: `layout_test.go` for the tables and the column types, and `release_test.go` for the files of release 0.6.0.
+- The vector `migration/device-read-only-refused.json` checks reads and write refusals in read-only mode on the files of release 0.6.0. The Go tests of `reference/device` and `reference/internal/devicetest` also check the tables, the column types and the file bytes.
 
 Compatible additions: a later version of the layout can add a table or a `meta` row. A store of the later version opens a file of an earlier version (DEV-MIG-1, DEV-MIG-2). A reader of an earlier version reads a file of a later version, as DEV-LAY-6 states for the table `context_ends`.
+
+Read-only mode is a compatible addition for 1.x (DEV-RO-1 to DEV-RO-4). The caller selects the mode explicitly at the open. Existing callers use the usual mode. Existing files and bundles keep their form. Minor version 19 of the base profile adds `read_only_mode` and permits `unsupported` for `close_context` in this mode.
+
+SQLite can need access to its log and shared-memory files for a database in write-ahead log mode. The read-only open can fail if these files are absent and SQLite cannot create them in the directory.
 
 An incompatible change of the layout makes a new identity, for example `aavanam/device-sqlite/v2` (DEV-PRF-1).
 
@@ -157,7 +161,7 @@ The Go tools read a tag `v1.X.Y` as a promise of compatibility for each exported
 | `backend/core/jsontext` | Stable | The JSON value of `Store.Call` |
 | `backend/core/kinds` | Stable | The kind registry and `Profiles`, which `ops.New` and `ops.Store` use |
 | `backend/core/canon` | Stable | The canonical form and the reference digest (IDN-CAN-1, IDN-CAN-2) |
-| `reference/device` | Stable | The device store: `Create`, `Open` and the methods of `Store` |
+| `reference/device` | Stable | The device store: `Create`, `Open`, `OpenReadOnly` and the methods of `Store` |
 | `backend/core/check`, `backend/core/text` | Experimental | Operations of the core that `reference/device` also uses. `ops.Store.Call` is their stable entry point |
 | `backend/core/memstore`, `backend/core/storagetest` | Experimental | A storage and a test suite for tests |
 | `backend/conformance` | Experimental | The line protocol between the runner and a driver |

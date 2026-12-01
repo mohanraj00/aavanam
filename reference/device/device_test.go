@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"database/sql"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -13,6 +14,8 @@ import (
 
 	"github.com/mohanraj00/aavanam/backend/core/ops"
 	"github.com/mohanraj00/aavanam/backend/core/storagetest"
+	"modernc.org/sqlite"
+	sqlite3 "modernc.org/sqlite/lib"
 )
 
 func open(t *testing.T) (string, *Store, *Store) {
@@ -30,6 +33,35 @@ func open(t *testing.T) (string, *Store, *Store) {
 }
 
 func ref(n byte) string { return "sha256:" + strings.Repeat(string("0123456789abcdef"[n]), 64) }
+
+// DEV-RO-1: SQLite refuses a write on each main connection, even in a writable directory.
+func TestReadOnlyConnections(t *testing.T) {
+	dir := t.TempDir()
+	if dev, out, err := OpenReadOnly(dir); err == nil {
+		dev.Close()
+		out.Close()
+		t.Fatal("a directory with no database files opened")
+	}
+	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {
+		t.Fatalf("a refused open changed the empty directory: %v, %v", entries, err)
+	}
+	if err := Create(dir); err != nil {
+		t.Fatal(err)
+	}
+	dev, out, err := OpenReadOnly(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dev.Close()
+	defer out.Close()
+	for _, s := range []*Store{dev, out} {
+		_, err := s.db.Exec("INSERT INTO meta (key, value) VALUES ('test', 'write')")
+		var failure *sqlite.Error
+		if !errors.As(err, &failure) || failure.Code() != sqlite3.SQLITE_READONLY {
+			t.Errorf("%s file: write gave %v, want SQLITE_READONLY", s.role, err)
+		}
+	}
+}
 
 // A file with a different `meta` row is not a store of the layout (DEV-PRF-2).
 func TestOpenChecksMeta(t *testing.T) {

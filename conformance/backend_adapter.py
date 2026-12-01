@@ -230,7 +230,7 @@ class BackendAdapter:
             driver.request({'cmd': 'reset'})
         self.open_local()
 
-    def restore(self, release: str) -> dict:
+    def restore(self, release: str, *, device_read_only=False) -> dict:
         """Make each store from the stored form that a release wrote (MIG-VER-1). Return the context identities
         of each store that has such a form, by the handles of the release. A driver whose storage has no stored
         form, for example the storage in memory, keeps its empty store. The runner calls it after `reset`."""
@@ -240,14 +240,17 @@ class BackendAdapter:
         for role, (form, name, stores) in forms.items():
             if role not in self.drivers:
                 continue
-            if self.drivers[role].request({'cmd': 'restore', 'path': str(folder / form / name)}).get('restored') is True:
+            message = {'cmd': 'restore', 'path': str(folder / form / name)}
+            if role == 'device' and device_read_only:
+                message['read_only'] = True
+            if self.drivers[role].request(message).get('restored') is True:
                 recorded = json.loads((folder / form / 'contexts.json').read_text())
                 contexts.update({store: recorded.get(store, {}) for store in stores})
         roles = [role for role in ('writer', 'device') if role in self.local]
         if roles:
             from store_adapter import release_stores  # the files of the reference store of the release
             self.copies = tempfile.mkdtemp(prefix='release-', dir=self.folder)
-            self.local, local = release_stores(release, self.copies, self.local, roles)
+            self.local, local = release_stores(release, self.copies, self.local, roles, device_read_only=device_read_only)
             contexts.update(local)
         return contexts
 

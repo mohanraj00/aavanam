@@ -20,6 +20,7 @@ This document adds no operation, no status and no reason. Documents 11 and 20 gi
 | `RMV` | The transaction of a removal |
 | `SET` | The record of the active set |
 | `MIG` | A file of an earlier version of the layout |
+| `RO` | The read-only mode |
 
 ## Clauses
 
@@ -142,3 +143,21 @@ A store of this version MUST open such a file, and document 25 gives the results
 **DEV-MIG-3.** (withdrawn) DEV-MIG-4 replaces this clause. This clause did not permit a recovery by SQLite, which can change a byte of the device file. DEV-MIG-4 keeps the other rules of this clause.
 
 **DEV-MIG-4.** The open of the two files MUST NOT change a byte of the device file or of the output file. A call that adds, changes or removes no row MUST NOT change a byte of the two files either. A recovery by the storage (MIG-STG-6) is not such a change. Thus, if a writer of a file ended with no close, its write-ahead log can have committed data. SQLite can move this data into the file at the close of the last connection, and the file then has its last committed state. Thus a program does not change the content of a file of an earlier version if it only reads through a read context that the file has, and if no read adds a derived row. A read can add a derived row at the first use of a table, as DEV-LAY-4 permits. The files that SQLite keeps beside a database file, for example `device.sqlite-wal`, are not the device file.
+
+### Read-only mode
+
+**DEV-RO-1.** A store of this layout MUST let the caller select read-only mode at the open. The mode applies to the device store and its local output store for the life of that open. In this mode, the store MUST open both existing database files with no write access. It MUST NOT create either database file or change its bytes at the open, in a call or at the close. If SQLite cannot read a file without write access, the open MUST fail. The usual mode applies when the caller does not select read-only mode.
+
+**DEV-RO-2.** In read-only mode, a read MUST NOT add, change or remove a derived row. It MUST give the same result as the usual mode on the same content and in the same read context. It reads the objects and payload bytes if derived rows are absent (MIG-STG-4). For example, it scans the payload bytes for a text match if the index has no record of the digest. This rule limits the permission to write derived data in DEV-LAY-4 and MIG-STG-4.
+
+**DEV-RO-3.** In read-only mode, an operation that the role permits and that can write a row other than a derived row MUST give status `unsupported` with one reason, `read_only_mode`. The result MUST have no items and no lock. The store applies this check after the operation and role checks of STS-MAL-4 and before it validates the request. It applies also to a request that would write no row in the usual mode.
+
+| Store | Operations that give `read_only_mode` |
+|---|---|
+| Device and local output | `import`, `open_context`, `close_context`, `execution_inputs`, `build_inputs` |
+| Device only | `activate_set`, `gc_collect` |
+| Local output only | `put`, `create_snapshot`, `create_candidate`, `publish` |
+
+The usual role refusals still apply. For example, `put` on the device store gives `read_only_store` (BUN-IMP-6).
+
+**DEV-RO-4.** For a read that needs a context, the caller MUST give the identity of an open read context that the store already has (CTX-OPN-3). The caller can record that identity when it opens the context in the usual mode. The store MUST apply the usual rules for the life, members and capabilities of that context. When the operation checks the context, an absent or ended context gives `failed` with reason `context_expired` (CTX-LIF-5). An operation that reads without a context, for example `active_set`, still uses its usual request.

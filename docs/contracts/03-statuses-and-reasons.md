@@ -100,6 +100,7 @@ The reason table:
 | `unsupported_dependents` | `unsupported` | The kind of dependents is not supported (CHG-IMP-1) |
 | `capability_unavailable` | `unsupported` | The read context does not have a capability that the operation or the lock needs (CTX-PRJ-4, LCK-CAP-2) |
 | `read_only_store` | `unsupported` | The store is a device store, and the operation writes to it (BUN-IMP-6) |
+| `read_only_mode` | `unsupported` | The store is open in read-only mode, and the operation can write a row other than a derived row (DEV-RO-3) |
 | `producer_section_absent` | `unsupported` | The store is not a writer store, so it has no producer section (PRD-SEC-1) |
 | `unsupported_role` | `unsupported` | The store has a role that the operation does not support (REL-RMV-1, LIF-GC-1, BUN-SET-1) |
 | `reserved_profile` | `unsupported` | The feature is reserved in document 16 and not specified |
@@ -150,7 +151,7 @@ The operation table:
 |---|---|---|
 | `put` | 02 | `ok`, `not_found`, `unsupported`, `failed` |
 | `open_context` | 08 | `ok`, `not_found`, `unresolved`, `ambiguous`, `incompatible`, `unsupported`, `failed` |
-| `close_context` | 08 | `ok`, `failed` |
+| `close_context` | 08 | `ok`, `unsupported`, `failed` |
 | `get` | 09 | `ok`, `not_found`, `unresolved`, `unsupported`, `failed` |
 | `query_data` | 09 | `ok`, `partial`, `not_found`, `unresolved`, `ambiguous`, `incompatible`, `unsupported`, `failed` |
 | `search` | 09 | `ok`, `partial`, `unsupported`, `failed` |

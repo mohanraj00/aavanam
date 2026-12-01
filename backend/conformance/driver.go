@@ -88,6 +88,8 @@ type message struct {
 	Bundle json.RawMessage `json:"bundle"`
 	// Path is the stored form of the command `restore`: a file or a folder of a release store.
 	Path string `json:"path"`
+	// ReadOnly selects the device mode of DEV-RO-1 in a restore.
+	ReadOnly bool `json:"read_only"`
 }
 
 // RawStore is a Store that has the raw bundle form (BUN-RAW-3, BUN-RAW-4).
@@ -264,12 +266,17 @@ func handle(s Store, line []byte, validate Validate) ([][]byte, error) {
 		if m.Path == "" {
 			return nil, errors.New("restore needs path")
 		}
-		restored := false
-		if r, has := s.(Restorer); has {
-			var err error
-			if restored, err = r.Restore(m.Path); err != nil {
-				return nil, err
+		var restored bool
+		var err error
+		if m.ReadOnly {
+			if r, has := s.(interface{ RestoreReadOnly(string) (bool, error) }); has {
+				restored, err = r.RestoreReadOnly(m.Path)
 			}
+		} else if r, has := s.(Restorer); has {
+			restored, err = r.Restore(m.Path)
+		}
+		if err != nil {
+			return nil, err
 		}
 		b, err := json.Marshal(map[string]bool{"restored": restored})
 		return [][]byte{b}, err

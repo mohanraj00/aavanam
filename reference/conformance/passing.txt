@@ -473,6 +473,7 @@ migration/bundle-major-refused
 migration/device-active-set-ok
 migration/device-delta-import-ok
 migration/device-read-ok
+migration/device-read-only-refused
 migration/store-evidence-ok
 migration/store-export-ok
 migration/store-publications-ok

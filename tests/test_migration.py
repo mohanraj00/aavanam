@@ -1,5 +1,6 @@
 """The migration rules that the runner cannot express (document 25): the store file of release 0.6.0, a read
 context of that release after a later put, and a store file with a form that this implementation does not know."""
+import contextlib
 import hashlib
 import json
 import shutil
@@ -175,6 +176,62 @@ class ReleaseFile(unittest.TestCase):
                      'backend/postgresql.sql', 'backend/contexts.json', 'device/device.sqlite', 'device/output.sqlite',
                      'device/contexts.json', 'bundles/x1.json', 'bundles/x2.json'):
             self.assertTrue((RELEASE / name).is_file(), name)
+
+
+class ReadOnlyReleasePair(unittest.TestCase):
+    """DEV-RO-1 to DEV-RO-4: an earlier device store reads its existing context without a write."""
+
+    def test_reads_and_refusals_preserve_both_files(self):
+        source = RELEASE / 'reference'
+        context = json.loads((source / 'contexts.json').read_text())['device']['dc1']
+        bundle = json.loads((RELEASE / 'bundles' / 'x1.json').read_text())
+        root = bundle['roots'][0]
+        artifact = next('sha256:' + hashlib.sha256(text.encode()).hexdigest()
+                        for text in bundle['descriptors'] if json.loads(text)['kind'] == 'artifact')
+        reads = [('get', {'context': context, 'refs': [root, artifact]}),
+                 ('read', {'context': context, 'ref': artifact}),
+                 ('search_text', {'context': context, 'query': 'seal'}),
+                 ('export', {'context': context, 'roots': [root]}),
+                 ('active_set', {}),
+                 ('get', {'context': 'absent', 'refs': [root]})]
+        with tempfile.TemporaryDirectory() as usual_dir, tempfile.TemporaryDirectory() as read_only_dir:
+            names = ('device.sqlite', 'output.sqlite')
+            for folder in (usual_dir, read_only_dir):
+                for name in names:
+                    shutil.copyfile(source / name, Path(folder) / name)
+            device, output = (Path(read_only_dir) / name for name in names)
+
+            def digests():
+                return [hashlib.sha256(path.read_bytes()).digest() for path in (device, output)]
+
+            before = digests()
+            with contextlib.closing(Store(str(Path(usual_dir) / names[0]), role='device',
+                                          output_path=str(Path(usual_dir) / names[1]))) as usual:
+                with contextlib.closing(Store(str(device), role='device', output_path=str(output),
+                                              read_only=True, debug=True)) as reader:
+                    for op, request in reads:
+                        with self.subTest(operation=op):
+                            self.assertEqual(reader.call(op, request), usual.call(op, request))
+                            self.assertEqual(digests(), before)
+                    self.assertEqual(codes(reader.call('get', reads[-1][1])), ('failed', ['context_expired']))
+                    for store in (reader, reader.output):
+                        for op in ('open_context', 'close_context', 'import', 'execution_inputs', 'build_inputs'):
+                            result = store.call(op, None)
+                            self.assertEqual(codes(result), ('unsupported', ['read_only_mode']))
+                            self.assertEqual(result['items'], [])
+                            self.assertNotIn('lock', result)
+                        with self.assertRaises(sqlite3.OperationalError) as raised:
+                            store.db.execute('CREATE TABLE sample_test (x)')
+                        self.assertEqual(raised.exception.sqlite_errorcode, sqlite3.SQLITE_READONLY)
+            self.assertEqual(digests(), before)
+
+    def test_open_does_not_create_a_file(self):
+        with tempfile.TemporaryDirectory() as folder:
+            device, output = (Path(folder) / name for name in ('device.sqlite', 'output.sqlite'))
+            shutil.copyfile(RELEASE / 'reference' / device.name, device)
+            with self.assertRaises(sqlite3.OperationalError):
+                Store(str(device), role='device', output_path=str(output), read_only=True)
+            self.assertFalse(output.exists())
 
 
 if __name__ == '__main__':

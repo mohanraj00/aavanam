@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -103,9 +104,10 @@ func Create(dir string) error {
 
 // Store is one store of the layout: the device store, or its local output store.
 type Store struct {
-	db      *sql.DB
-	role    string
-	schemas []string // the schemas that a read uses: "main", and "device" for the local output store
+	db       *sql.DB
+	role     string
+	readOnly bool
+	schemas  []string // the schemas that a read uses: "main", and "device" for the local output store
 	// heads has the declared columns and the number of rows of each table that this open of the store
 	// parsed (ops.RowCache). The layout has no column for them (DEV-LAY-3), so a new open parses the
 	// payload of a table one time, and reads its rows from `table_rows` after that.
@@ -149,16 +151,31 @@ type tableHead struct {
 // Open opens the device store and the local output store of a directory. It checks the `meta` rows
 // and the declared type of `objects.kind` in each file (DEV-PRF-2, DEV-LAY-2 rule 2).
 func Open(dir string) (device, output *Store, err error) {
+	return openStores(dir, false)
+}
+
+// OpenReadOnly opens both existing files without write access (DEV-RO-1).
+// For an operation that needs a context, use the identity of an existing open context (DEV-RO-4).
+func OpenReadOnly(dir string) (device, output *Store, err error) {
+	return openStores(dir, true)
+}
+
+func openStores(dir string, readOnly bool) (device, output *Store, err error) {
 	// The attachment is a file URI. A relative path in it would give a URI authority, so the path is absolute.
 	if dir, err = filepath.Abs(dir); err != nil {
 		return nil, nil, err
 	}
 	devicePath, outputPath := filepath.Join(dir, DeviceFile), filepath.Join(dir, OutputFile)
-	options := "?_pragma=busy_timeout(10000)&_txlock=immediate" // DEV-UPD-1: BEGIN IMMEDIATE
-	device = &Store{db: sql.OpenDB(connector{dsn: devicePath + options}), role: "device", schemas: []string{"main"}}
+	dsn := func(path string) string {
+		if readOnly {
+			return (&url.URL{Scheme: "file", Path: path, RawQuery: "mode=ro&_pragma=busy_timeout(10000)"}).String()
+		}
+		return path + "?_pragma=busy_timeout(10000)&_txlock=immediate" // DEV-UPD-1: BEGIN IMMEDIATE
+	}
+	device = &Store{db: sql.OpenDB(connector{dsn: dsn(devicePath)}), role: "device", readOnly: readOnly, schemas: []string{"main"}}
 	// DEV-OUT-2: the output file reads the device file through a read-only attachment.
 	attach := (&url.URL{Scheme: "file", Path: devicePath, RawQuery: "mode=ro"}).String()
-	output = &Store{db: sql.OpenDB(connector{dsn: outputPath + options, attach: attach}), role: "output",
+	output = &Store{db: sql.OpenDB(connector{dsn: dsn(outputPath), attach: attach}), role: "output", readOnly: readOnly,
 		schemas: []string{"main", "device"}}
 	for _, s := range []*Store{device, output} {
 		if err = s.checkLayout(); err != nil {
@@ -170,6 +187,9 @@ func Open(dir string) (device, output *Store, err error) {
 	device.output = output
 	return device, output, nil
 }
+
+// ReadOnly reports the mode of this open (DEV-RO-1).
+func (s *Store) ReadOnly() bool { return s.readOnly }
 
 // Close closes the connections of the store.
 func (s *Store) Close() error { return s.db.Close() }
@@ -557,35 +577,40 @@ func (v view) Naming(digest string) []string {
 // the `refs` of each object that it removes (DEV-RMV-1). Thus each reference of the closure of a root of an
 // open context names an object, and the content has no reference with no object (REL-RMV-8).
 const members = `SELECT DISTINCT c.member FROM main.contexts x, json_each(x.roots) r
-	JOIN main.closures c ON c.root = unhex(substr(r.value, 8)) WHERE x.id = ?`
+	JOIN main.closures c ON c.root = unhex(substr(r.value, 8)) WHERE x.id = ?1`
+
+// uncachedRoots selects the context roots whose closures the store must walk
+// (DEV-LAY-4, DEV-RO-2 and MIG-STG-4).
+const uncachedRoots = `SELECT r.value FROM main.contexts x, json_each(x.roots) r WHERE x.id = ?1
+	AND NOT EXISTS (SELECT 1 FROM main.closures c WHERE c.root = unhex(substr(r.value, 8)))`
 
 func (v view) IsMember(context, ref string) bool {
-	var n int
-	err := v.q.QueryRowContext(v.ctx, `SELECT 1 FROM (`+members+`) WHERE member = ? LIMIT 1`, context, key(ref)).Scan(&n)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		ops.Raise(err)
+	// An empty string means a cache hit. Check the hit and the missing roots in
+	// one query so a concurrent cache fill cannot hide a member.
+	roots := v.strings(`SELECT '' FROM (`+members+`) WHERE member = ?2 UNION ALL `+uncachedRoots, context, key(ref))
+	if len(roots) == 0 {
+		return false
 	}
-	return err == nil
+	if slices.Contains(roots, "") {
+		return true
+	}
+	_, found := ops.ClosureIn(v, roots)[ref]
+	return found
 }
 
 func (v view) Members(context string) []string {
-	rows, err := v.q.QueryContext(v.ctx, members+` ORDER BY c.member`, context)
-	if err != nil {
-		ops.Raise(err)
+	// Check for missing roots first. A concurrent cache fill can then add rows
+	// to the second query, and the set below removes duplicates.
+	roots := v.strings(uncachedRoots, context)
+	out := v.own(members+` ORDER BY c.member`, context)
+	if len(roots) == 0 {
+		return out
 	}
-	defer rows.Close()
-	var out []string
-	for rows.Next() {
-		var b []byte
-		if err := rows.Scan(&b); err != nil {
-			ops.Raise(err)
-		}
-		out = append(out, refOf(b))
+	all := ops.ClosureIn(v, roots)
+	for _, ref := range out {
+		all[ref] = struct{}{}
 	}
-	if err := rows.Err(); err != nil {
-		ops.Raise(err)
-	}
-	return out
+	return ops.Sorted(all)
 }
 
 // hexList returns the JSON list of the hexadecimal digits of each reference, for `json_each`.

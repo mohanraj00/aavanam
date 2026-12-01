@@ -52,6 +52,8 @@ LOG_COLUMNS = ('activation', 'collection', 'previous_head', 'head')
 MEMBER_FIELDS = ('units', 'schemas', 'relation_sets', 'overlay_sets', 'observations', 'native_mappings')
 # The operations that write to a store, refused on a device store (BUN-IMP-6)
 WRITES = ('put', 'create_snapshot', 'create_candidate', 'publish')
+# The other operations that can write a row on a device or local output store (DEV-RO-3).
+MODE_WRITES = ('import', 'open_context', 'close_context', 'execution_inputs', 'build_inputs', 'activate_set', 'gc_collect')
 # The operations that read the store and its catalog, not a read context (LIF-ITM-4)
 STORE_READS = ('snapshot_changes', 'item_history')
 # The kinds that `remove` takes from the Evidence section (REL-RMV-3, PUB-SEC-3)
@@ -487,14 +489,17 @@ def unb64(text) -> bytes:
 
 class Store:
     """One store with one role (BUN-IMP-5). A device store creates its local output store at `output`, with
-    `output_path`. A local output store reads the objects and bytes of its `device` also (BUN-IMP-8)."""
+    `output_path`. A local output store reads the objects and bytes of its `device` also (BUN-IMP-8).
+    With `read_only=True`, a device store and its output store open existing files (DEV-RO-1)."""
 
     def __init__(self, path: str = ':memory:', debug: bool = False, role: str = 'writer', output_path: str = ':memory:',
-                 device: Store | None = None, profiles=PROFILES):
+                 device: Store | None = None, profiles=PROFILES, *, read_only: bool = False):
         if role not in ROLES or (role == 'output') != (device is not None):
             raise ValueError('a local output store has one device store, and only a local output store has one')
         if role == 'output' and (device.role != 'device' or device.output is not None):
             raise ValueError('only a device store creates its local output store (BUN-IMP-5)')
+        if role == 'writer' and read_only:
+            raise ValueError('read-only mode applies to a device store and its local output store (DEV-RO-1)')
         if role == 'device' and path != ':memory:' and os.path.realpath(path) == os.path.realpath(output_path):
             raise ValueError('a device store and its local output store have separate databases (BUN-IMP-7)')
         if set(profiles) - set(PROFILES):
@@ -504,27 +509,36 @@ class Store:
         self.capabilities = {**CAPABILITIES, **{c: ops for p in self.profiles for c, ops in PROFILE_CAPABILITIES.get(p, {}).items()}}
         self.needs = {op: cap for cap, ops in self.capabilities.items() for op in ops}
         self.role, self.device, self.output = role, device, None
+        self._read_only = device._read_only if device else read_only
         self.debug = debug  # raise in place of storage_error, for tests
         self.broken = False  # a rollback failed, so the connection can show a partial write
         # MIG-STG-7, MIG-MAJ-4: this implementation writes no version number in a store file. Thus a file with a
         # version number has a later form, or the form of a different major version. The open does not change it.
         # The first read uses a read-only connection, so a refused open does not move a write-ahead log into the
         # file. The second read is for a file that SQLite recovered at the open of the read-write connection.
-        found = form_version(path)
+        found = None if self._read_only else form_version(path)
         if not found:
-            self.db = sqlite3.connect(path, timeout=60, isolation_level=None, check_same_thread=False)
-            found = self.db.execute('PRAGMA user_version').fetchone()[0]
+            database = pathlib.Path(path).resolve().as_uri() + '?mode=ro' if self._read_only else path
+            self.db = sqlite3.connect(database, uri=self._read_only, timeout=60, isolation_level=None, check_same_thread=False)
+            try:
+                found = self.db.execute('PRAGMA user_version').fetchone()[0]
+                if self._read_only and not found:
+                    self.db.execute('SELECT ref, descriptor FROM objects LIMIT 0')
+            except BaseException:
+                self.db.close()
+                raise
             if found:
                 self.db.close()
         if found:
             raise UnsupportedStore(f'the store file has the form version {found}, which this implementation does not know (MIG-STG-7)')
         # MIG-STG-1, MIG-STG-2: the store finds the tables that a file of an earlier release does not have, and
         # it adds each one. A statement adds a table only one time, also if two programs open the file together.
-        self.db.executescript(SCHEMA)
-        self.db.execute('PRAGMA secure_delete = ON')  # a removed producer object leaves no bytes in a free page (PRD-RMV-3)
+        if not self._read_only:  # DEV-RO-1: do not add tables or migrate a file in read-only mode
+            self.db.executescript(SCHEMA)
+            self.db.execute('PRAGMA secure_delete = ON')  # a removed producer object leaves no bytes in a free page (PRD-RMV-3)
+            self.migrate_capabilities()
+            self.migrate_publications()
         self.clock = lambda: datetime.now(timezone.utc)  # the store clock of a removal record (PRD-RMV-1)
-        self.migrate_capabilities()
-        self.migrate_publications()
         self.gone: set[str] | None = None  # the removed objects, read at the first use (REL-RMV-7)
         self.version = None  # the data version of the file at the last call (REL-RMV-7)
         self.wrote = True  # False from the start of a call to its first write transaction: begin() checks only then
@@ -534,7 +548,12 @@ class Store:
         self.parts = None  # the parts of the raw bundle of the current call, from its first run
         self.cache: dict[str, dict] = {}  # descriptors do not change (IDN-CAN-1)
         self.policies: dict[str, object] = {}  # the acceptance policies of the application (PUB-RCP-1)
-        self.output = Store(output_path, debug, 'output', device=self, profiles=profiles) if role == 'device' else None
+        if role == 'device':
+            try:
+                self.output = Store(output_path, debug, 'output', device=self, profiles=profiles)
+            except BaseException:
+                self.db.close()
+                raise
         if self.output and ':memory:' not in (path, output_path) and os.path.samefile(path, output_path):
             self.close()  # a hard link names one file with two paths (BUN-IMP-7)
             raise ValueError('a device store and its local output store have separate databases (BUN-IMP-7)')
@@ -633,6 +652,11 @@ class Store:
         self.db.close()
 
     # Reads of stored content
+
+    def has_table(self, name: str) -> bool:
+        """The usual open adds tables of this release. A read-only open uses the earlier file as it is."""
+        return not self._read_only or self.db.execute(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", (name,)).fetchone() is not None
 
     def descriptor(self, ref: str) -> dict | None:
         if ref not in self.cache:
@@ -758,6 +782,8 @@ class Store:
                            ('producer_removals', "producer || ' ' || sequence || ' ' || key || ' ' || time || ' ' || reason"),
                            ('removals', "sequence || ' ' || ref || ' ' || kind || ' ' || time || ' ' || reason"),
                            ('active_set', "set_id || ' ' || roots")):
+            if table == 'active_set' and not self.has_table(table):
+                continue
             for (value,) in self.db.execute(f'SELECT {key} FROM {table} ORDER BY {key}'):
                 h.update(f'{table}:{value}\n'.encode())
         return h.hexdigest()
@@ -906,6 +932,8 @@ class Store:
             raise fail('unsupported_role')  # REL-RMV-1, LIF-GC-1: after STS-MAL-4, before the request
         if operation in ('activate_set', 'active_set') and self.role != 'device':
             raise fail('unsupported_role')  # BUN-SET-1: after STS-MAL-4, before the request
+        if self._read_only and (operation in WRITES or operation in MODE_WRITES):
+            raise fail('read_only_mode')  # DEV-RO-3: after the role checks, before request validation
         if not isinstance(request, dict) and not (operation == 'import' and is_raw(request)):  # BUN-RAW-4
             raise fail('field_type')
         return self.marked(detached(method(request)), request)  # a caller cannot change the cached descriptors (CTX-OPN-2)
@@ -964,13 +992,15 @@ class Store:
             raise fail('field_type')
         row = self.db.execute('SELECT capabilities FROM contexts WHERE id = ?', (context,)).fetchone()
         # The table `contexts` keeps its three columns, so the end of a declared life is in a table of its own (CTX-LIF-1).
-        end = self.db.execute('SELECT expires FROM context_ends WHERE context = ?', (context,)).fetchone()
+        end = (self.db.execute('SELECT expires FROM context_ends WHERE context = ?', (context,)).fetchone()
+               if self.has_table('context_ends') else None)
         if row is None or (end is not None and self.now() >= end[0]):  # CTX-LIF-2, CTX-LIF-5
             raise fail('context_expired')
         members = Members(r for (r,) in self.db.execute('SELECT ref FROM context_members WHERE context = ?', (context,)))
         view = self.db.execute('SELECT view FROM context_views WHERE context = ?', (context,)).fetchone()
         members.view = json.loads(view[0]) if view else None  # a context with no row has no layer (LYR-OPN-3)
-        members.removed = frozenset(r for (r,) in self.db.execute('SELECT ref FROM context_removed WHERE context = ?', (context,)))
+        members.removed = (frozenset(r for (r,) in self.db.execute(
+            'SELECT ref FROM context_removed WHERE context = ?', (context,))) if self.has_table('context_removed') else frozenset())
         return context, members, json.loads(row[0])
 
     def base_roots(self, context: str) -> list[str]:
@@ -2386,7 +2416,7 @@ class Store:
 
     def active(self) -> tuple[str | None, list[str]]:
         """The set ID and the roots of the active set, or (None, []) if the store has none (BUN-SET-5)."""
-        row = self.db.execute('SELECT set_id, roots FROM active_set WHERE id = 1').fetchone()
+        row = self.db.execute('SELECT set_id, roots FROM active_set WHERE id = 1').fetchone() if self.has_table('active_set') else None
         return (row[0], json.loads(row[1])) if row else (None, [])
 
     def set_outcome(self, root: str) -> dict | None:
