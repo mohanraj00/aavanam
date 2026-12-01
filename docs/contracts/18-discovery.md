@@ -28,13 +28,13 @@ This document also defines the filter. A filter selects the items whose declared
 | `logical_ids` | A set of one or more logical IDs, each a string with one or more characters (IDN-LOG-1) |
 | `offset` | An integer of 0 or more. The default is 0 |
 | `limit` | An integer of 1 or more. If it is absent, the request has no bound |
-| `filter` | A filter (DSC-FLT-1) |
+| `filter` | A filter (DSC-FLT-8) |
 
 The store checks the request in this order, and stops at the first check that fails. In each case, the result has no items (STS-ENV-3 rule 1).
 
 1. If the request has a field that is not in this clause, the result has status `failed` and reason `unknown_field`.
 2. If the request does not have `context`, or `kinds` or `logical_ids` is an empty list or has a duplicate, the result has status `failed` and reason `field_count`.
-3. If a value does not agree with its type, the result has status `failed` and reason `field_type`. A `filter` that does not agree with DSC-FLT-1 does not agree with its type.
+3. If a value does not agree with its type, the result has status `failed` and reason `field_type`. A `filter` that does not agree with DSC-FLT-8 does not agree with its type.
 4. If the read context expired, the result has status `failed` and reason `context_expired`.
 5. If a name of `kinds` is not a kind in the kind table, the result has status `unsupported`, with one reason `unknown_kind` for each such name.
 
@@ -46,45 +46,55 @@ The store checks the request in this order, and stops at the first check that fa
 
 ### Filter on declared metadata
 
-**DSC-FLT-1.** A filter is a JSON object with one or more of these fields, and no other field. It has `equals`, `ranges` or both.
-
-| Field | Value |
-|---|---|
-| `equals` | An object with one or more keys. Each key is a metadata key (BND-OVL-2). Each value is an I-JSON value other than `null` |
-| `ranges` | A list of one or more range clauses (DAT-RNG-1). The `lower` and the `upper` of a clause are metadata keys |
-| `precedence` | A list of strings, highest first (BND-OVL-3) |
-
-The filter keys are the keys of `equals`, and the `lower` and the `upper` of each clause of `ranges`.
+**DSC-FLT-1.** (withdrawn) DSC-FLT-8 adds the field `contains_any` to the filter form.
 
 **DSC-FLT-2.** The filter reads the declared metadata of an object, and no other value. For one object and one filter key, the candidates are the overlays in the read context that have the object as subject and the key in `values` (BND-OVL-2). The applied value is the value that BND-OVL-3 gives with the `precedence` of the filter. The store MUST NOT read a filter value from a field of the object, from a payload or from an `activation`. Thus the fields `effective_from` and `effective_until` of an activation are not filter values (PUB-ACT-5). The declared values go on each item. In a gated collection, a changed OverlaySet of the snapshot is in the covered set of the lock of the activation (PUB-ACT-3 check 5). Thus the activation confirms the values, and it does not carry them. One head can then hold items for many intervals and many regions.
 
 **DSC-FLT-3.** (withdrawn) DSC-FLT-7 replaces this clause. Step 4 of this clause gave `value_type` for the no-bound value of DAT-LIM-1. DSC-FLT-7 keeps the other rules of this clause.
 
-**DSC-FLT-4.** If no check of DSC-FLT-7 fails, the object matches the filter if both of these are true:
-
-1. For each key of `equals`, the applied value is equal to the value of `equals` (DAT-TBL-2).
-2. Each clause of `ranges` matches the range of the applied values of its `lower` and its `upper` (DAT-RNG-2, DAT-RNG-3, DAT-RNG-4).
-
-The store does not interpret a value. It applies no hierarchy between two keys, no match of a part of a text and no membership in a list. For example, the applied value `["north", "south"]` is equal only to the same list, and it is not equal to `"north"`. An application that has levels declares one key for each level.
+**DSC-FLT-4.** (withdrawn) DSC-FLT-10 adds the match rule for `contains_any`.
 
 **DSC-FLT-5.** If the request of `list_items` has `filter`, the store checks each candidate of DSC-LST-2 against the filter.
 
 1. A candidate that matches gives the item of DSC-LST-3, with status `ok`.
 2. A candidate that does not match gives no item.
-3. A candidate with a failed check gives one item with the status and the reasons of DSC-FLT-7. This item has no other field.
+3. A candidate with a failed check gives one item with the status and the reasons of DSC-FLT-9. This item has no other field.
 
 The items are in the order of DSC-LST-3, and `offset` and `limit` apply to this list. STS-ENV-3 gives the envelope status. Thus a listing with `ok` items and an item that is not `ok` has status `partial` and reason `items_not_ok`.
 
 **DSC-FLT-6.** An item that is not `ok` shows that the store cannot tell if the object applies. A consumer MUST NOT use that object as content that applies, and MUST NOT conclude that it does not apply (STS-SET-2). The rules of this clause apply to the consumer. A store vector does not test them.
 
-**DSC-FLT-7.** The store checks one object against a filter in these steps, in this order. It stops at the first check that fails, and the outcome has the reasons of that check only. The `refs` of each reason name the object.
+**DSC-FLT-7.** (withdrawn) DSC-FLT-9 adds the type check for `contains_any`.
 
-1. Metadata: if a filter key has no candidate, the outcome has status `unresolved` and reason `no_metadata`, with one reason for each such key.
-2. Conflict: if BND-OVL-3 gives `overlay_conflict` for a filter key, the outcome has status `ambiguous` and reason `overlay_conflict`, with one reason for each such key.
-3. Missing values: if the applied value of a filter key is `null`, the outcome has status `unresolved` and reason `missing_value` (DAT-MIS-3), with one reason for each such key.
-4. Value types: if the applied value of the `lower` or the `upper` of a clause is not the no-bound value (DAT-LIM-1) and is not a value of the declared type of the clause, the outcome has status `incompatible` and reason `value_type` (DAT-RNG-7), with one reason for each such value of each clause.
+**DSC-FLT-8.** A filter MUST be a JSON object with one or more of `equals`, `ranges` and `contains_any`. It MAY have `precedence`. It MUST NOT have any other field. Each field MUST have the form in this table.
 
-An object with unknown or missing metadata does not match, and it does not fail to match. It has one of these outcomes. The store MUST NOT use a default value for it.
+| Field | Value |
+|---|---|
+| `equals` | An object with one or more keys. Each key is a metadata key (BND-OVL-2). Each value is an I-JSON value other than `null` |
+| `ranges` | A list of one or more range clauses (DAT-RNG-1). The `lower` and the `upper` of a clause are metadata keys |
+| `contains_any` | An object with one or more keys. Each key is a metadata key (BND-OVL-2). Each value is a list of one or more I-JSON values. A list entry MUST NOT be `null` |
+| `precedence` | A list of strings, highest first (BND-OVL-3) |
+
+The filter keys are the keys of `equals` and `contains_any`, and the `lower` and the `upper` of each clause of `ranges`.
+
+**DSC-FLT-9.** The store MUST check one object against a filter in the order below. It MUST stop at the first check that fails. The outcome MUST have only the reasons of that check. The `refs` of each reason MUST name the object.
+
+1. If a filter key has no candidate, the outcome has status `unresolved` and reason `no_metadata`, with one reason for each such key.
+2. If BND-OVL-3 gives `overlay_conflict` for a filter key, the outcome has status `ambiguous` and reason `overlay_conflict`, with one reason for each such key.
+3. If the applied value of a filter key is `null`, the outcome has status `unresolved` and reason `missing_value` (DAT-MIS-3), with one reason for each such key.
+4. The outcome has status `incompatible` and reason `value_type` if either of these conditions occurs. The store MUST give one reason for each affected bound of each range clause and one for each affected key of `contains_any`.
+   - An applied range bound is neither the no-bound value (DAT-LIM-1) nor a value of the declared type of the clause (DAT-RNG-7).
+   - An applied value of a key of `contains_any` is neither a list nor of the same JSON type as any entry of the request list for that key. A JSON number has one type, including integers. The store MUST NOT apply a type check to the entries of an applied list.
+
+The store MUST NOT use a default value. An object with a failed check does not give a match or a non-match.
+
+**DSC-FLT-10.** After the object passes the checks of DSC-FLT-9, the store MUST match it if and only if all of these conditions are true:
+
+1. For each key of `equals`, the applied value is equal to the value of `equals` (DAT-TBL-2).
+2. Each clause of `ranges` matches the range of the applied values of its `lower` and its `upper` (DAT-RNG-2, DAT-RNG-3, DAT-RNG-4).
+3. For each key of `contains_any`, at least one entry of the request list equals the applied value or equals an entry of the applied list (DAT-TBL-2). The store MUST compare only the immediate entries of an applied list. An empty applied list has no entries to compare.
+
+The store MUST NOT interpret a value, apply a hierarchy or match a part of a text. The `equals` clause compares a list as one value.
 
 ### Locations, not values
 

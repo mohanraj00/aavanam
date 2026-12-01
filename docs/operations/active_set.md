@@ -1,6 +1,6 @@
 # `active_set`
 
-This page describes release 0.6.0. The operation is new after that release, in minor version 16 of the base profile. Contract: [document 11](../contracts/11-bundles-and-closure.md), BUN-SET-1, BUN-SET-5 and BUN-SET-7.
+This page describes release 0.6.0. The operation is new after that release, in minor version 17 of the base profile. Contract: [document 11](../contracts/11-bundles-and-closure.md), BUN-SET-1, BUN-SET-5 and BUN-SET-7.
 
 Read the active set of a device store. Then open a read context on its roots.
 

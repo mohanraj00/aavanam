@@ -76,12 +76,16 @@ Minor version 15 adds the no-bound value `{"no_bound": true}` for the `lower` or
 
 A store of release 1.0.0 opens a stored form and imports a bundle that has the no-bound value. It gives `incompatible` with `value_type` for each range that has the value. It does not read the value as a bound with no limit.
 
-### Minor version 16: the active set of a device store
+### Minor version 16 adds filter membership
 
-Minor version 16 adds the operations `activate_set` and `active_set` (BUN-SET-1 to BUN-SET-7). This is a compatible addition, a new operation. These are the reasons:
+The optional filter field `contains_any` is a compatible addition for 1.x (DSC-FLT-8 to DSC-FLT-10). Existing filters keep their results. An earlier 1.x store gives `failed` with `field_type` for a request or bundle that has this filter field. A store at minor version 16 still imports bundles from earlier 1.x releases.
+
+### Minor version 17: the active set of a device store
+
+Minor version 17 adds the operations `activate_set` and `active_set` (BUN-SET-1 to BUN-SET-7). This is a compatible addition, a new operation. These are the reasons:
 
 - An earlier 1.x release gives `unsupported` with `unsupported_operation` for the two operations (STS-MAL-4). It does not give a different result for an operation that it has.
-- A device store with no active set gives the results of minor version 15 for each operation. Rule 4 of BUN-RMV-1 adds a retained root of `gc_collect` only if the store has an active set.
+- A device store with no active set gives the results of minor version 16 for each operation. Rule 4 of BUN-RMV-1 adds a retained root of `gc_collect` only if the store has an active set.
 - The request forms of the other operations, the statuses, the reasons, the canonical form and the bundle forms do not change. The device layout adds one optional `meta` row (DEV-SET-1), as "The device layout" permits.
 - Each vector outcome of 1.0.0 stays.
 

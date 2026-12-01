@@ -3,7 +3,7 @@
   "title": "A filter with a null value in equals does not agree with its form",
   "clauses": [
     "DSC-LST-1",
-    "DSC-FLT-1",
+    "DSC-FLT-8",
     "STS-ENV-3"
   ],
   "provenance": {

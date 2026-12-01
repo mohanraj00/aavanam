@@ -131,6 +131,7 @@ discovery/list-projected-ok
 discovery/list-two-revisions-ok
 discovery/list-unknown-field
 discovery/list-unknown-kind
+filters/export-contains-any-ok
 filters/export-filter-conflict
 filters/export-filter-delta-ok
 filters/export-filter-device-absent-withheld-ok
@@ -148,6 +149,8 @@ filters/export-filter-two-roots-ok
 filters/export-filter-unmatched-dependency
 filters/export-no-bound-device-ok
 filters/import-filter-malformed
+filters/list-contains-any-checks
+filters/list-contains-any-malformed
 filters/list-filter-all-refused
 filters/list-filter-boundary-ok
 filters/list-filter-check-order

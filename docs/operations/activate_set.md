@@ -1,6 +1,6 @@
 # `activate_set`
 
-This page describes release 0.6.0. The operation is new after that release, in minor version 16 of the base profile. Contract: [document 11](../contracts/11-bundles-and-closure.md), BUN-SET-1 to BUN-SET-4 and BUN-SET-6; [document 21](../contracts/21-device-stores.md), DEV-SET-1 to DEV-SET-3.
+This page describes release 0.6.0. The operation is new after that release, in minor version 17 of the base profile. Contract: [document 11](../contracts/11-bundles-and-closure.md), BUN-SET-1 to BUN-SET-4 and BUN-SET-6; [document 21](../contracts/21-device-stores.md), DEV-SET-1 to DEV-SET-3.
 
 Record a set of imported roots as the active set of a device store. The application reads the active set with [`active_set`](active_set.md) after a restart.
 

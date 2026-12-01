@@ -1,6 +1,6 @@
 # Update a device with more than one bundle
 
-This page describes minor version 16 of the base profile. It is new after release 1.0.0. Contract: [document 11](../contracts/11-bundles-and-closure.md), BUN-SET-1 to BUN-SET-7, and [document 21](../contracts/21-device-stores.md), DEV-SET-1 to DEV-SET-3.
+This page describes minor version 17 of the base profile. It is new after release 1.0.0. Contract: [document 11](../contracts/11-bundles-and-closure.md), BUN-SET-1 to BUN-SET-7, and [document 21](../contracts/21-device-stores.md), DEV-SET-1 to DEV-SET-3.
 
 ## Problem
 

@@ -192,7 +192,7 @@ class Expander:
             value['descriptors'][n] = canonical(desc)
             value['roots'] = [revision(desc, schemas)]
         elif fault == 'filter_form':
-            value['filter'] = {}  # not a filter (DSC-FLT-1, BUN-FLT-4)
+            value['filter'] = {}  # An empty filter fails the form check (DSC-FLT-8, BUN-FLT-4).
         elif fault is not None:
             raise VectorError(f'{self.vid}: unknown bundle fault {fault}')
         if form == 'raw':
