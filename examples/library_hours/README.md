@@ -72,7 +72,7 @@ The guard test requires each descriptor value to come from `resolve`.
 - `first_record.json`: the activation record bytes from entelos v1.0.0.
 - `manifest.json`: the content manifest of the update.
 - `keyset.json`: the public key set (`entelos.keyset/1`) of the signer.
-- `requirements.txt`: the fact producer at version 0.15.0, pinned with its hash. A text source needs no extra dependency.
+- `requirements.txt`: the fact producer at version 1.0.0, pinned with its hash. A text source needs no extra dependency.
 
 ## Applicability is declared metadata
 
