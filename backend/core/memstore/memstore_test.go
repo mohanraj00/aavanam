@@ -3,6 +3,7 @@ package memstore
 import (
 	"context"
 	"reflect"
+	"strings"
 	"sync"
 	"testing"
 
@@ -207,4 +208,23 @@ func TestUpdatesFromManyGoroutines(t *testing.T) {
 func TestStorageContract(t *testing.T) {
 	storagetest.Storage(t, func(*testing.T) storagetest.Backing { return New() })
 	storagetest.Removal(t, func(*testing.T) storagetest.Backing { return New() }, true)
+}
+
+// BUN-SET-5: the session of a device store reads the active set that an update wrote (ops.ActiveSetReader).
+func TestSessionReadsTheActiveSet(t *testing.T) {
+	s := New()
+	reader, ok := s.Session(context.Background()).(ops.ActiveSetReader)
+	if !ok {
+		t.Fatal("the session has no ActiveSet method")
+	}
+	if _, _, has := reader.ActiveSet(); has {
+		t.Fatal("a new store has an active set")
+	}
+	update(s, func(tx ops.Tx) {
+		tx.(ops.ActiveSetWriter).PutActiveSet("night-1", []string{"sha256:" + strings.Repeat("a", 64)})
+	})
+	id, roots, has := s.Session(context.Background()).(ops.ActiveSetReader).ActiveSet()
+	if !has || id != "night-1" || len(roots) != 1 {
+		t.Errorf("the session reads the active set %q %v %v", id, roots, has)
+	}
 }

@@ -949,6 +949,12 @@ func (v session) Naming(digest string) []string {
 	return r.Naming(digest)
 }
 
+func (v session) ActiveSet() (string, []string, bool) {
+	r, done := v.read()
+	defer done()
+	return r.ActiveSet()
+}
+
 func (v session) AllHeads() map[string]string {
 	r, done := v.read()
 	defer done()
