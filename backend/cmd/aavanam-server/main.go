@@ -192,7 +192,7 @@ func start(ctx context.Context, o *options, storage ops.Storage) (*service, erro
 	}
 	declared, known := kinds.DeclaredProfiles(names...)
 	if !known {
-		return nil, fmt.Errorf("the service has only these profiles: %s, %s", kinds.LayerProfile, kinds.IndexProfile)
+		return nil, fmt.Errorf("the service has only these profiles: %s, %s, %s", kinds.LayerProfile, kinds.IndexProfile, kinds.SignedProfile)
 	}
 	store.Profiles = declared // LYR-PRF-1, IDX-PRF-1: before the first call
 	for _, policy := range o.policies.list {

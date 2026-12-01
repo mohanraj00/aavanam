@@ -1,0 +1,28 @@
+{
+  "format": "aavanam-vector/v1",
+  "title": "A declare_statement_root request with no root_key fails with field_count",
+  "clauses": [
+    "SGN-KEY-2"
+  ],
+  "provenance": {
+    "type": "spec",
+    "note": "The request has no field root_key. SGN-KEY-2 gives failed with field_count."
+  },
+  "profile": "aavanam/signed-bundle/v1",
+  "steps": [
+    {
+      "operation": "declare_statement_root",
+      "store": "device",
+      "request": {},
+      "expect": {
+        "status": "failed",
+        "reasons": [
+          "field_count"
+        ],
+        "items": [],
+        "store_unchanged": true
+      }
+    }
+  ],
+  "pair": "statements/declare-root-repeat-ok"
+}

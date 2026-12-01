@@ -1,0 +1,115 @@
+{
+  "format": "aavanam-vector/v1",
+  "title": "After a key set changed the root key, a key set with a signature of the earlier root key fails",
+  "clauses": [
+    "SGN-KEY-5",
+    "SGN-KEY-6",
+    "STS-ENV-4"
+  ],
+  "provenance": {
+    "type": "spec",
+    "note": "After version 2, the root key of the store is the key of the test key root2. Version 3 has a signature of the test key root. Rule 3 of SGN-KEY-6 gives failed with signature_invalid, and the store does not change."
+  },
+  "profile": "aavanam/signed-bundle/v1",
+  "steps": [
+    {
+      "operation": "declare_statement_root",
+      "store": "device",
+      "request": {
+        "root_key": {
+          "$key": "root"
+        }
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": []
+      }
+    },
+    {
+      "operation": "rotate_statement_keys",
+      "store": "device",
+      "request": {
+        "key_set": {
+          "$signed": {
+            "format": "aavanam-statement-keys/v1",
+            "version": 1,
+            "keys": [
+              {
+                "key_id": "k1",
+                "public_key": {
+                  "$key": "k1"
+                }
+              }
+            ]
+          },
+          "key": "root"
+        }
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": []
+      }
+    },
+    {
+      "operation": "rotate_statement_keys",
+      "store": "device",
+      "request": {
+        "key_set": {
+          "$signed": {
+            "format": "aavanam-statement-keys/v1",
+            "version": 2,
+            "keys": [
+              {
+                "key_id": "k1",
+                "public_key": {
+                  "$key": "k1"
+                }
+              }
+            ],
+            "root": {
+              "$key": "root2"
+            }
+          },
+          "key": "root"
+        }
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": []
+      }
+    },
+    {
+      "operation": "rotate_statement_keys",
+      "store": "device",
+      "request": {
+        "key_set": {
+          "$signed": {
+            "format": "aavanam-statement-keys/v1",
+            "version": 3,
+            "keys": [
+              {
+                "key_id": "k2",
+                "public_key": {
+                  "$key": "k2"
+                }
+              }
+            ]
+          },
+          "key": "root"
+        }
+      },
+      "expect": {
+        "status": "failed",
+        "reasons": [
+          "signature_invalid"
+        ],
+        "items": [],
+        "store_unchanged": true
+      }
+    }
+  ],
+  "pair": "statements/rotate-root-ok"
+}

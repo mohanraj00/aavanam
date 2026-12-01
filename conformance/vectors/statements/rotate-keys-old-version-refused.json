@@ -1,0 +1,111 @@
+{
+  "format": "aavanam-vector/v1",
+  "title": "A key set of an earlier version does not replace the key set of the store",
+  "clauses": [
+    "SGN-KEY-6",
+    "STS-ENV-4"
+  ],
+  "provenance": {
+    "type": "spec",
+    "note": "The store has the key set of version 2. A key set of version 1 with a different key and a valid signature of the root key is not the document of the store, so rule 2 of SGN-KEY-6 does not apply. Rule 4 gives incompatible with key_set_version."
+  },
+  "profile": "aavanam/signed-bundle/v1",
+  "steps": [
+    {
+      "operation": "declare_statement_root",
+      "store": "device",
+      "request": {
+        "root_key": {
+          "$key": "root"
+        }
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": []
+      }
+    },
+    {
+      "operation": "rotate_statement_keys",
+      "store": "device",
+      "request": {
+        "key_set": {
+          "$signed": {
+            "format": "aavanam-statement-keys/v1",
+            "version": 1,
+            "keys": [
+              {
+                "key_id": "k1",
+                "public_key": {
+                  "$key": "k1"
+                }
+              }
+            ]
+          },
+          "key": "root"
+        }
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": []
+      }
+    },
+    {
+      "operation": "rotate_statement_keys",
+      "store": "device",
+      "request": {
+        "key_set": {
+          "$signed": {
+            "format": "aavanam-statement-keys/v1",
+            "version": 2,
+            "keys": [
+              {
+                "key_id": "k2",
+                "public_key": {
+                  "$key": "k2"
+                }
+              }
+            ]
+          },
+          "key": "root"
+        }
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": []
+      }
+    },
+    {
+      "operation": "rotate_statement_keys",
+      "store": "device",
+      "request": {
+        "key_set": {
+          "$signed": {
+            "format": "aavanam-statement-keys/v1",
+            "version": 1,
+            "keys": [
+              {
+                "key_id": "k3",
+                "public_key": {
+                  "$key": "k3"
+                }
+              }
+            ]
+          },
+          "key": "root"
+        }
+      },
+      "expect": {
+        "status": "incompatible",
+        "reasons": [
+          "key_set_version"
+        ],
+        "items": [],
+        "store_unchanged": true
+      }
+    }
+  ],
+  "pair": "statements/rotate-keys-repeat-ok"
+}

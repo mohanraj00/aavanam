@@ -20,6 +20,7 @@ HERE = Path(__file__).resolve().parent
 VECTORS = HERE / 'vectors'
 sys.path.insert(0, str(HERE.parent / 'tools'))
 import check_spec  # noqa: E402
+import signer  # noqa: E402
 BASE_PROFILE = 'aavanam/base/v1'
 NOT_READ = {'unsupported_operation', 'reserved_profile'}
 ENVELOPE_FIELDS = ('status', 'reasons', 'operation', 'operation_profile', 'context')
@@ -47,6 +48,53 @@ def digest(data: bytes) -> str:
 
 RAW_FORMAT = 'aavanam-bundle-raw/v1'  # BUN-RAW-1
 RAW_FAULTS = ('raw_digest', 'raw_truncated', 'raw_trailing', 'raw_format', 'raw_manifest')
+STATEMENT_FORMAT = 'aavanam-root-statement/v1'  # SGN-STM-1
+SIGNATURE_FAULTS = ('signature', 'high_s', 'signature_text')  # the faults of `signed`
+BASE64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
+STATEMENT_TIME = '2026-05-01T08:00:00Z'  # the `time` of a statement of the runner, if the vector gives none
+EXTRA_PAYLOAD = b'aavanam-vector extra payload'  # bytes that no descriptor of a vector names (SGN-IMP-4)
+
+
+def signed(value: dict, key: str, fault: str | None = None) -> dict:
+    """Return the signed object with the signature of the test key `key` in its field `signature` (SGN-SIG-1, SGN-SIG-2).
+
+    The runner makes the signed bytes from the clause: the `format`, one line feed byte, then the RFC 8785
+    encoding of the object without `signature`. The fault `signature` changes one bit of the signature. The fault
+    `high_s` puts `S + L` in the place of `S`: `[S + L]B` is `[S]B`, and only condition 2 of SGN-SIG-2 refuses it.
+    The fault `signature_text` gives a text of the same bytes with an unused bit that is not 0 (SGN-SIG-3).
+    """
+    body = {k: v for k, v in value.items() if k != 'signature'}
+    message = str(body.get('format')).encode('utf-8') + b'\n' + canonical(body).encode('utf-8')
+    signature = signer.sign(signer.seed_of(key), message)
+    if fault == 'signature':
+        signature = bytes([signature[0] ^ 1]) + signature[1:]
+    elif fault == 'high_s':
+        signature = signature[:32] + (int.from_bytes(signature[32:], 'little') + signer.L).to_bytes(32, 'little')
+    elif fault not in (None, 'signature_text'):
+        raise VectorError(f'unknown signature fault {fault}')
+    text = base64.b64encode(signature).decode()
+    if fault == 'signature_text':  # 64 bytes give 88 characters; the last one before the padding has 4 unused bits
+        text = text[:-3] + BASE64[BASE64.index(text[-3]) + 1] + '=='
+    return {**body, 'signature': text}
+
+
+def statement_of(bundle: dict, spec: dict) -> dict:
+    """Return the statement of a bundle, signed with the test key `key` of `spec` (SGN-STM-1, SGN-STM-2).
+
+    `key_id` is the name of the key, or the `key_id` of `spec`. The fault `drop_time` removes the field `time`
+    after the signature.
+    """
+    if not isinstance(spec, dict) or not isinstance(spec.get('key'), str) or set(spec) - {'key', 'key_id', 'time', 'of', 'fault'}:
+        raise VectorError('a statement of a bundle handle needs a key, and has only key, key_id, time, of and fault')
+    fault = spec.get('fault')
+    body = {'format': STATEMENT_FORMAT, 'roots': bundle['roots'], **{f: bundle[f] for f in ('base', 'filter', 'withheld') if f in bundle},
+            'time': spec.get('time', STATEMENT_TIME), 'key_id': spec.get('key_id', spec['key'])}
+    out = signed(body, spec['key'], fault if fault in SIGNATURE_FAULTS else None)
+    if fault == 'drop_time':
+        del out['time']
+    elif fault not in (None, *SIGNATURE_FAULTS):
+        raise VectorError(f'unknown statement fault {fault}')
+    return out
 
 
 class StepProblem(Exception):
@@ -126,11 +174,23 @@ class Expander:
             sent[value['digest']] = base64.b64encode(data).decode()
         return value
 
-    def bundle(self, name: str, fault: str | None, form: str | None = None, encoder: str | None = None):
-        """Return the bundle, or a raw form of it as bytes if `form` is `raw` (BUN-RAW-3)."""
-        if name not in self.bundles:
-            raise VectorError(f'{self.vid}: bundle handle {name} is not bound')
+    def bundle(self, name: str, fault: str | None, form: str | None = None, encoder: str | None = None,
+               statement: dict | None = None, other: str | None = None):
+        """Return the bundle, or a raw form of it as bytes if `form` is `raw` (BUN-RAW-3). With `statement`,
+        the bundle has a statement that the runner makes and signs before it plants a fault (SGN-STM-2)."""
+        if name not in self.bundles or (other is not None and other not in self.bundles):
+            raise VectorError(f'{self.vid}: bundle handle {name if name not in self.bundles else other} is not bound')
         value = copy.deepcopy(self.bundles[name])
+        if statement is not None:
+            # The statement is the statement of the bundle `of`, or of this bundle with no fault. Thus a fault
+            # of the bundle comes after the signature, as a change by a different party does (SGN-IMP-2).
+            source = statement.get('of', name) if isinstance(statement, dict) else name
+            if source not in self.bundles:
+                raise VectorError(f'{self.vid}: bundle handle {source} is not bound')
+            try:
+                value['statement'] = statement_of(copy.deepcopy(self.bundles[source]), statement)
+            except VectorError as e:
+                raise VectorError(f'{self.vid}: {e}') from None
         if form not in (None, 'raw') or encoder not in (None, 'store') or (encoder and (form != 'raw' or fault)) \
                 or (fault in RAW_FAULTS and form != 'raw'):
             raise VectorError(f'{self.vid}: bundle {name} has a form, an encoder or a fault that the runner does not have')
@@ -193,6 +253,20 @@ class Expander:
             value['roots'] = [revision(desc, schemas)]
         elif fault == 'filter_form':
             value['filter'] = {}  # An empty filter fails the form check (DSC-FLT-8, BUN-FLT-4).
+        elif fault == 'merge':  # the descriptors and the payloads of a second bundle; the roots stay (SGN-IMP-4)
+            if other is None:
+                raise VectorError(f'{self.vid}: the fault merge of bundle {name} needs a second bundle in `with`')
+            more = self.bundles[other]
+            value['descriptors'] += [t for t in more['descriptors'] if t not in value['descriptors']]
+            value['payloads'] = {**more['payloads'], **value['payloads']}
+        elif fault == 'extra_payload':  # bytes that no descriptor of the bundle names (SGN-IMP-4)
+            value['payloads'][digest(EXTRA_PAYLOAD)] = base64.b64encode(EXTRA_PAYLOAD).decode()
+        elif fault == 'withhold_payload':  # the payload with the lowest digest becomes a withheld digest (BUN-IMP-9)
+            if not value.get('payloads'):
+                raise VectorError(f'{self.vid}: bundle {name} has no payload to withhold')
+            lowest = min(value['payloads'])
+            del value['payloads'][lowest]
+            value['withheld'] = sorted([*value.get('withheld', []), lowest])
         elif fault is not None:
             raise VectorError(f'{self.vid}: unknown bundle fault {fault}')
         if form == 'raw':
@@ -213,7 +287,17 @@ class Expander:
                 raise VectorError(f'{self.vid}: context handle {v["$context"]} is not bound')
             return self.contexts[v['$context']]
         if '$bundle' in v:
-            return self.bundle(v['$bundle'], v.get('fault'), v.get('form'), v.get('encoder'))
+            return self.bundle(v['$bundle'], v.get('fault'), v.get('form'), v.get('encoder'), v.get('statement'), v.get('with'))
+        if '$key' in v:  # the public key of a test key (SGN-SIG-3)
+            return base64.b64encode(signer.public_key(signer.seed_of(v['$key']))).decode()
+        if '$signed' in v:  # a signed object, for example a key set document (SGN-KEY-4)
+            body = self.value(v['$signed'], sent)
+            if not isinstance(body, dict) or not isinstance(v.get('key'), str):
+                raise VectorError(f'{self.vid}: a $signed handle needs an object and a key')
+            try:
+                return signed(body, v['key'], v.get('fault'))
+            except VectorError as e:
+                raise VectorError(f'{self.vid}: {e}') from None
         if '$absent' in v:
             return digest(f'aavanam-vector absent {v["$absent"]}'.encode())
         if '$payload' in v:

@@ -4,7 +4,9 @@ from __future__ import annotations
 import contextlib
 import io
 import re
+import sys
 import unittest
+from unittest import mock
 
 from support import ROOT
 
@@ -31,7 +33,8 @@ class OperationDocsTest(unittest.TestCase):
                     with contextlib.redirect_stdout(io.StringIO()):
                         exec(setup, scope)
                     out = io.StringIO()
-                    with contextlib.redirect_stdout(out):
+                    # An example runs from the root of the repository, as its page states.
+                    with contextlib.redirect_stdout(out), contextlib.chdir(ROOT), mock.patch.object(sys, 'path', list(sys.path)):
                         exec(compile(code, page.name, 'exec'), scope)
                     self.assertEqual(out.getvalue(), expected)
 

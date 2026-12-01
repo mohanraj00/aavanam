@@ -134,10 +134,11 @@ If the import is not `ok`, the transaction MUST roll back, and the two files do 
 | The file has no table `context_ends` | It reads the file as a file whose table `context_ends` has no row (DEV-LAY-6) |
 | The device file has no `meta` row `removals` | It reads the count 0 (DEV-RMV-2) |
 | The device file has no `meta` row `active_set` | It reads no active set (DEV-SET-1) |
+| The device file has no `meta` row `statement_root`, `statement_keys` or `statement_compromised` | A store that declares the profile `aavanam/signed-bundle/v1` reads the file as a file with no root key, no key set and no compromise mark (SGN-DEV-1) |
 
 A store of this version MUST open such a file, and document 25 gives the results of its operations (MIG-VER-2).
 
-**DEV-MIG-2.** A file can have no table `context_ends`. A store adds the table in the transaction that adds its first row. This is the transaction of an `open_context` with `life` (DEV-UPD-3). It adds the `meta` row `removals` in the first transaction of DEV-RMV-1 that removes an object or payload bytes (DEV-RMV-2). It adds the `meta` row `active_set` in the first transaction of DEV-SET-2 that writes the row. A store MUST NOT add a table or a `meta` row to a file of an earlier version at a different time, and it MUST NOT change a row that the earlier version wrote, except as DEV-UPD-3 and DEV-RMV-1 permit.
+**DEV-MIG-2.** A file can have no table `context_ends`. A store adds the table in the transaction that adds its first row. This is the transaction of an `open_context` with `life` (DEV-UPD-3). It adds the `meta` row `removals` in the first transaction of DEV-RMV-1 that removes an object or payload bytes (DEV-RMV-2). It adds the `meta` row `active_set` in the first transaction of DEV-SET-2 that writes the row. A store that declares the profile `aavanam/signed-bundle/v1` adds the `meta` rows of SGN-DEV-1 in the transactions that SGN-DEV-2 names. A store MUST NOT add a table or a `meta` row to a file of an earlier version at a different time, and it MUST NOT change a row that the earlier version wrote, except as DEV-UPD-3 and DEV-RMV-1 permit.
 
 **DEV-MIG-3.** (withdrawn) DEV-MIG-4 replaces this clause. This clause did not permit a recovery by SQLite, which can change a byte of the device file. DEV-MIG-4 keeps the other rules of this clause.
 

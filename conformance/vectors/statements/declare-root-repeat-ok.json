@@ -1,0 +1,45 @@
+{
+  "format": "aavanam-vector/v1",
+  "title": "A second declare_statement_root with the same root key is ok and does not change the store",
+  "clauses": [
+    "SGN-KEY-2",
+    "SGN-KEY-3",
+    "SGN-PRF-3"
+  ],
+  "provenance": {
+    "type": "spec",
+    "note": "SGN-KEY-3: the first call makes the key the root key. The second call has the root key of the store, so the result is ok with no items, and the store does not change."
+  },
+  "profile": "aavanam/signed-bundle/v1",
+  "steps": [
+    {
+      "operation": "declare_statement_root",
+      "store": "device",
+      "request": {
+        "root_key": {
+          "$key": "root"
+        }
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": []
+      }
+    },
+    {
+      "operation": "declare_statement_root",
+      "store": "device",
+      "request": {
+        "root_key": {
+          "$key": "root"
+        }
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [],
+        "store_unchanged": true
+      }
+    }
+  ]
+}

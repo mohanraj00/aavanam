@@ -1,0 +1,31 @@
+{
+  "format": "aavanam-vector/v1",
+  "title": "A root key text with an unused bit that is not 0 is not a public key",
+  "clauses": [
+    "SGN-KEY-2",
+    "SGN-SIG-3"
+  ],
+  "provenance": {
+    "type": "spec",
+    "note": "The text is the encoding of the public key of the test key root, with a different last character before the padding. A decoder that ignores the unused bits reads the same 32 bytes, which are a valid public key. The text is not the exact encoding of its bytes (SGN-SIG-3), so SGN-KEY-2 gives failed with field_type."
+  },
+  "profile": "aavanam/signed-bundle/v1",
+  "steps": [
+    {
+      "operation": "declare_statement_root",
+      "store": "device",
+      "request": {
+        "root_key": "BJsLUlQUAtV9Brb1yMYKoKOj+UGviKHzTSxZyMrUkrp="
+      },
+      "expect": {
+        "status": "failed",
+        "reasons": [
+          "field_type"
+        ],
+        "items": [],
+        "store_unchanged": true
+      }
+    }
+  ],
+  "pair": "statements/declare-root-repeat-ok"
+}

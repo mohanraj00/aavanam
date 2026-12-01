@@ -198,6 +198,8 @@ The operation table:
 | `publish_signed` | 16 | `unsupported` |
 | `rotate_root` | 16 | `unsupported` |
 | `mark_compromise` | 16 | `unsupported` |
+| `declare_statement_root` | 16 | `unsupported` |
+| `rotate_statement_keys` | 16 | `unsupported` |
 
 Conflicting evidence is not `ambiguous`. `evidence` returns each conflict as an item with its origin (REL-RET-3).
 

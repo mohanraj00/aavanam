@@ -12,4 +12,6 @@ func Register(r *ops.Registry) {
 	r.Handle("active_set", ActiveSet)
 	r.Handle("execution_inputs", ExecutionInputs)
 	r.Handle("build_inputs", BuildInputs)
+	r.Handle("declare_statement_root", DeclareStatementRoot)
+	r.Handle("rotate_statement_keys", RotateStatementKeys)
 }

@@ -1,0 +1,29 @@
+{
+  "format": "aavanam-vector/v1",
+  "title": "declare_statement_root on a writer store gives unsupported_role before the check of the request",
+  "clauses": [
+    "SGN-PRF-4",
+    "STS-MAL-4"
+  ],
+  "provenance": {
+    "type": "spec",
+    "note": "SGN-PRF-4: only a device store keeps a root key. The store checks the role before the request, so a request with no root_key gives unsupported with unsupported_role, not field_count."
+  },
+  "profile": "aavanam/signed-bundle/v1",
+  "steps": [
+    {
+      "operation": "declare_statement_root",
+      "store": "writer",
+      "request": {},
+      "expect": {
+        "status": "unsupported",
+        "reasons": [
+          "unsupported_role"
+        ],
+        "items": [],
+        "store_unchanged": true
+      }
+    }
+  ],
+  "pair": "statements/declare-root-repeat-ok"
+}
