@@ -8,6 +8,8 @@ The folder [library_hours](library_hours/README.md) has the library example. It 
 
 The folder [browse_page](browse_page/README.md) has a read-only page that browses a store through the read API `aavanam-read/v1`. It needs Go, because one command starts the backend driver with a fixture store in memory. The test [tests/test_browse_page.py](../tests/test_browse_page.py) runs it, and `make check-backend-mem` runs that test.
 
+The folder [write_service](write_service/README.md) has a service in front of the write socket of a store. It gives each writer a permission for a list of collections and writes a job record for each call. It needs Go, because one command starts the backend driver with a write socket and the storage in memory. The test [tests/test_write_service.py](../tests/test_write_service.py) runs it, and `make check-backend-mem` runs that test.
+
 ## Run an example from a clean checkout
 
 You need Python 3.14 or later. The [README](../README.md#try-it) gives the reason. This page describes release 1.0.0.

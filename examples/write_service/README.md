@@ -1,0 +1,119 @@
+# Write service
+
+This example is a service in front of the write socket of a store. It gives each writer process a permission for a list of collections, and it writes a job record for each call. The store code does not change.
+
+The write socket of `aavanam-server` (`--write-socket`, mode `0600`) has no access control of its own. Each process that can open the socket can call each write operation on each collection. The server keeps no record of a call after the call ends. This service adds these two controls, and it is the only client of the write socket.
+
+## How it works
+
+1. The service reads [writers.json](writers.json). The file gives each writer name and the collections that the writer can change. A writer name with no entry has no socket, so it can change no collection.
+2. The service opens one Unix socket for each writer, `<socket-dir>/<writer>.sock`, with mode `0600`. The service knows the writer from the socket of the connection. It ignores a writer name in a request body or in a header.
+3. Each socket has the paths, the request bodies and the result envelopes of the write socket: `POST /v1/op/<operation>`.
+4. The service finds the collection of the call. If the writer has that collection, the service sends the request body to the write socket with no change, and gives the response of the store with no change.
+5. If the writer does not have that collection, the service refuses the call with a typed reason, and it does not call the store.
+6. For each call, permitted or refused, the service appends one job record to the job file before it sends the response.
+
+The service does not decide acceptance, and it does not make an activation record. For a gated collection, the writer sends the activation record in its `publish` request, and the store checks it, as before.
+
+## The collection of a call
+
+| Operation | Collection |
+|---|---|
+| `put` | None. A `put` writes content-addressed objects and changes no collection until a snapshot names them. A writer with one or more collections can call `put` |
+| `create_snapshot` | The field `collection` of the request |
+| `create_candidate` | The collection of the snapshot in the field `snapshot` |
+| `publish` | The collection of the candidate in the field `candidate` |
+
+The service is the only client of the write socket. Thus each snapshot and each candidate of the store came from a job record of the service. The service reads the job file at start, and it gets the collection of each snapshot and each candidate from the records with status `ok`. A snapshot or a candidate that is not in the job file gets the reason `unknown_target`.
+
+The service refuses each other operation with the reason `operation_not_permitted`, because such an operation is not a write of one collection. For example, `gc_collect` and `remove` change the whole store. An operator calls them on the write socket directly.
+
+## Typed reasons of a refusal
+
+A refusal is a JSON object `{"service": "write-service/v1", "refused": <reason>, "writer", "operation", "collection"}`. It is not a result envelope of the store, so a writer cannot read it as a store result.
+
+| Reason | HTTP status | Meaning |
+|---|---|---|
+| `collection_not_permitted` | 403 | The writer does not have the collection of the call, or it has no collection |
+| `operation_not_permitted` | 403 | The operation is not in the table above |
+| `unknown_target` | 403 | The snapshot or the candidate of the call is not in the job file |
+| `collection_absent` | 400 | A `create_snapshot` request has no collection name |
+| `malformed_request` | 400 | The body is not a JSON object, or it has a duplicate key |
+| `unknown_path` | 404 | The path is not `/v1/op/<operation>` |
+| `length_required` | 411 | The request has no `Content-Length` |
+| `body_too_large` | 413 | The body is larger than 16 MiB |
+| `store_unavailable` | 502 | The write socket did not give a response. The store can have the write. Read the store to check |
+
+A duplicate key is refused because two JSON readers can read two different values for it.
+
+## The job record
+
+The job file is in JSON Lines, with one object for each call. The service appends each record and syncs the file to the disk before it sends the response.
+
+| Field | Value |
+|---|---|
+| `job` | A random job ID |
+| `writer` | The writer name of the socket |
+| `operation` | The operation of the path |
+| `collection` | The collection of the call, or null |
+| `request_sha256` | The SHA-256 digest of the request body, in lowercase hex |
+| `status` | The status of the store result. A permitted call has it |
+| `refused` | The reason of a refusal. A refused call has it |
+| `refs` | The snapshot or the candidate that an `ok` result made |
+| `started`, `ended` | The start and the end time, in UTC |
+
+## Run it from a clean checkout
+
+You need Python 3.14 or later and Go 1.27 or later. Run this command from the root of the checkout:
+
+```bash
+python3 -B examples/write_service/run.py
+```
+
+The command does these steps:
+
+1. It builds the backend driver `aavanam-conform` with `go build`. If `AAVANAM_CONFORM_BIN` gives the command of a built driver, it uses that driver.
+2. It starts the driver with the storage in memory and a write socket (`-write-socket`). The write socket has the paths, the request bodies and the result envelopes of the write socket of `aavanam-server`.
+3. It starts the service with [writers.json](writers.json). The writer `catalog-loader` has the collection `sample-catalog`, and the writer `hours-loader` has the collection `sample-hours`.
+4. Each writer puts one note and makes a snapshot of its collection.
+5. A defect in `hours-loader` makes a snapshot of `sample-catalog`. The service refuses the call, and the store does not change.
+6. It prints the job file.
+
+Output:
+
+```text
+catalog-loader create_snapshot sample-catalog: 200 ok
+hours-loader create_snapshot sample-hours: 200 ok
+hours-loader create_snapshot sample-catalog: 403 collection_not_permitted
+catalog-loader put None ok
+catalog-loader put None ok
+catalog-loader put None ok
+catalog-loader create_snapshot sample-catalog ok
+hours-loader put None ok
+hours-loader put None ok
+hours-loader put None ok
+hours-loader create_snapshot sample-hours ok
+hours-loader put None ok
+hours-loader put None ok
+hours-loader put None ok
+hours-loader create_snapshot sample-catalog collection_not_permitted
+```
+
+The puts of the defect are permitted, because a `put` changes no collection. The objects are not in a collection until a snapshot names them, and `gc_collect` can remove them.
+
+## Run it on aavanam-server
+
+Start the server with a write socket in a directory that only the user of the service can open. Then start the service with the same socket:
+
+```bash
+python3 -B examples/write_service/service.py --config examples/write_service/writers.json \
+    --store-socket /srv/aavanam/write.sock --socket-dir /srv/writers --jobs /srv/writers/jobs.jsonl
+```
+
+The first line on stdout gives the socket of each writer. Give each writer process access only to its own socket, for example with the user or the group of the socket directory.
+
+## Limits
+
+- The example is a single process. Its job file is the only record of the snapshots and the candidates that it made. If you lose the file, the service refuses `create_candidate` and `publish` on the earlier snapshots and candidates.
+- A writer that can open the write socket of the store can go around the service. Only the user of the service must have access to that socket.
+- The service does not limit the rate of calls or the size of the job file.

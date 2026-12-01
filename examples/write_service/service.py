@@ -1,0 +1,312 @@
+"""An example write service in front of the write socket of a store.
+
+The service is the only client of the write socket. Each writer process calls the service on its own Unix
+socket, `<socket-dir>/<writer>.sock`, with the paths, the request bodies and the result envelopes of the write
+socket. The service knows the writer from the socket of the connection. It ignores each writer name in a
+request body or a header.
+
+For each call, the service does these steps:
+
+1. It finds the collection of the call from the request body (see `collection_of`).
+2. If the configuration does not give that collection to the writer, it refuses the call with a typed reason
+   and does not call the store.
+3. Otherwise it sends the request body to the write socket with no change, and gives the response of the store
+   with no change. It does not decide acceptance and it does not make an activation record.
+4. It appends one job record to the job file, for a permitted call and for a refused call.
+
+Run it from the root of a checkout:
+
+    python3 -B examples/write_service/service.py --config writers.json --store-socket /path/write.sock \\
+        --socket-dir /path/writers --jobs /path/jobs.jsonl
+
+The first line on stdout is a JSON object with the socket of each writer.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import http.client
+import http.server
+import json
+import os
+import re
+import signal
+import socket
+import socketserver
+import sys
+import threading
+import time
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+
+SERVICE = 'write-service/v1'
+NAME = re.compile(r'[a-z0-9][a-z0-9-]{0,62}')  # a writer name is also the file name of its socket
+PATH = re.compile(r'/v1/op/([a-z_]{1,64})')
+MAX_BODY = 16 << 20  # the default request body limit of the write listener of the driver
+
+# The operations that the service sends to the store. Each other operation is refused, because it is not a
+# write of one collection: for example `gc_collect` and `remove` change the whole store.
+PERMITTED = ('put', 'create_snapshot', 'create_candidate', 'publish')
+
+
+class ConfigError(ValueError):
+    """The configuration file is not valid."""
+
+
+class Refused(Exception):
+    """The service refuses a call. The store does not get it."""
+
+    def __init__(self, code: str, http_status: int = 403):
+        super().__init__(code)
+        self.code, self.http_status = code, http_status
+
+
+def load_config(path: Path) -> dict[str, frozenset[str]]:
+    """Read the writer names and the collections of each writer."""
+    try:
+        value = json.loads(path.read_text(encoding='utf-8'), object_pairs_hook=unique_keys)
+    except (OSError, ValueError) as e:
+        raise ConfigError(f'cannot read {path}: {e}') from e
+    writers = value.get('writers') if isinstance(value, dict) else None
+    if not isinstance(writers, dict) or set(value) != {'writers'}:
+        raise ConfigError('the configuration must be {"writers": {<writer>: [<collection>, ...]}}')
+    out = {}
+    for name, collections in writers.items():
+        if not NAME.fullmatch(name):
+            raise ConfigError(f'the writer name {name!r} must match {NAME.pattern}')
+        if not isinstance(collections, list) or not all(isinstance(c, str) and c for c in collections):
+            raise ConfigError(f'the collections of {name!r} must be a list of names')
+        out[name] = frozenset(collections)
+    return out
+
+
+def unique_keys(pairs: list[tuple[str, object]]) -> dict:
+    """A JSON object hook that refuses a duplicate key. A duplicate key can make two readers see two values."""
+    keys = [k for k, _ in pairs]
+    if len(keys) != len(set(keys)):
+        raise ValueError('duplicate key')
+    return dict(pairs)
+
+
+def now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec='milliseconds').replace('+00:00', 'Z')
+
+
+class Jobs:
+    """The append-only job file, and the collection of each snapshot and candidate that the service made.
+
+    The service is the only client of the write socket. Thus each snapshot and each candidate of the store came
+    from a job record of this file, and the file gives the collection of each one after a restart."""
+
+    def __init__(self, path: Path):
+        self.path, self.lock, self.collections = path, threading.Lock(), {}
+        if path.exists():
+            for line in path.read_text(encoding='utf-8').splitlines():
+                self.learn(json.loads(line))
+        self.file = path.open('a', encoding='utf-8')
+
+    def learn(self, record: dict) -> None:
+        if record.get('status') == 'ok' and record.get('collection'):
+            for ref in record.get('refs', []):
+                self.collections[ref] = record['collection']
+
+    def collection(self, ref: object) -> str | None:
+        with self.lock:
+            return self.collections.get(ref) if isinstance(ref, str) else None
+
+    def append(self, record: dict) -> None:
+        line = json.dumps(record, sort_keys=True, separators=(',', ':'))
+        with self.lock:
+            self.file.write(line + '\n')
+            self.file.flush()
+            os.fsync(self.file.fileno())
+            self.learn(record)
+
+    def close(self) -> None:
+        self.file.close()
+
+
+def collection_of(operation: str, request: dict, jobs: Jobs) -> str | None:
+    """The collection that a call writes, or None for `put`.
+
+    - `put` writes content-addressed objects. It changes no collection until a snapshot names the objects.
+    - `create_snapshot` names its collection in the field `collection`.
+    - `create_candidate` names a snapshot, and `publish` names a candidate. The job file gives their collection.
+    """
+    if operation == 'put':
+        return None
+    if operation == 'create_snapshot':
+        name = request.get('collection')
+        if not isinstance(name, str) or not name:
+            raise Refused('collection_absent', 400)
+        return name
+    ref = request.get('snapshot' if operation == 'create_candidate' else 'candidate')
+    name = jobs.collection(ref)
+    if name is None:
+        raise Refused('unknown_target')  # the snapshot or the candidate did not come from this service
+    return name
+
+
+def result_refs(operation: str, result: dict) -> list[str]:
+    """The snapshot or the candidate that an `ok` result made, so a later call can find its collection."""
+    field = {'create_snapshot': 'ref', 'create_candidate': 'candidate'}.get(operation)
+    items = result.get('items') if isinstance(result, dict) else None
+    if not field or not isinstance(items, list):
+        return []
+    return [i[field] for i in items if isinstance(i, dict) and isinstance(i.get(field), str)]
+
+
+class UnixHTTPConnection(http.client.HTTPConnection):
+    """An HTTP connection to a Unix socket."""
+
+    def __init__(self, path: str, timeout: float):
+        super().__init__('localhost', timeout=timeout)
+        self.socket_path = path
+
+    def connect(self) -> None:
+        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.sock.settimeout(self.timeout)
+        self.sock.connect(self.socket_path)
+
+
+def forward(store_socket: str, path: str, body: bytes) -> tuple[int, str, bytes]:
+    """Send the body to the write socket with no change. Return the HTTP status, the media type and the body."""
+    connection = UnixHTTPConnection(store_socket, timeout=120)
+    try:
+        connection.request('POST', path, body=body, headers={'Content-Type': 'application/json'})
+        response = connection.getresponse()
+        return response.status, response.getheader('Content-Type', 'application/json'), response.read()
+    finally:
+        connection.close()
+
+
+class Handler(http.server.BaseHTTPRequestHandler):
+    server: WriterServer
+    protocol_version = 'HTTP/1.1'
+
+    def log_message(self, format: str, *args) -> None:  # the job file is the record, not stderr
+        pass
+
+    def do_POST(self) -> None:
+        started, body = now(), b''
+        record = {'job': uuid.uuid4().hex, 'writer': self.server.writer, 'operation': None, 'collection': None,
+                  'started': started}
+        try:
+            match = PATH.fullmatch(self.path)
+            if not match:
+                raise Refused('unknown_path', 404)
+            record['operation'] = operation = match.group(1)
+            length = self.headers.get('Content-Length')
+            if self.headers.get('Transfer-Encoding') or length is None or not length.isdigit():
+                raise Refused('length_required', 411)
+            if int(length) > MAX_BODY:
+                raise Refused('body_too_large', 413)
+            body = self.rfile.read(int(length))
+            record['request_sha256'] = hashlib.sha256(body).hexdigest()
+            if operation not in PERMITTED:
+                raise Refused('operation_not_permitted')
+            try:
+                request = json.loads(body, object_pairs_hook=unique_keys)
+            except ValueError:
+                raise Refused('malformed_request', 400) from None
+            if not isinstance(request, dict):
+                raise Refused('malformed_request', 400)
+            record['collection'] = collection = collection_of(operation, request, self.server.jobs)
+            allowed = self.server.collections
+            if not allowed or (collection is not None and collection not in allowed):
+                raise Refused('collection_not_permitted')
+            status, media_type, reply = forward(self.server.store_socket, self.path, body)
+            try:
+                result = json.loads(reply)
+            except ValueError:
+                result = None
+            record['status'] = result.get('status') if isinstance(result, dict) else f'http_{status}'
+            record['refs'] = result_refs(operation, result) if record['status'] == 'ok' else []
+            self.reply(status, media_type, reply, record)
+        except Refused as refused:
+            record['refused'] = refused.code
+            reply = json.dumps({'service': SERVICE, 'refused': refused.code, 'writer': record['writer'],
+                                'operation': record['operation'], 'collection': record['collection']}).encode()
+            self.reply(refused.http_status, 'application/json', reply, record)
+        except OSError:
+            record['refused'] = 'store_unavailable'  # the store may have the write: read the store to check
+            reply = json.dumps({'service': SERVICE, 'refused': 'store_unavailable'}).encode()
+            self.reply(502, 'application/json', reply, record)
+
+    def reply(self, status: int, media_type: str, body: bytes, record: dict) -> None:
+        record['ended'] = now()
+        record.setdefault('request_sha256', hashlib.sha256(b'').hexdigest())
+        self.server.jobs.append(record)  # the record is in the file before the writer gets the response
+        self.send_response(status)
+        self.send_header('Content-Type', media_type)
+        self.send_header('Content-Length', str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self) -> None:
+        self.reply(405, 'application/json', json.dumps({'service': SERVICE, 'refused': 'method_not_allowed'}).encode(),
+                   {'job': uuid.uuid4().hex, 'writer': self.server.writer, 'operation': None, 'collection': None,
+                    'started': now(), 'refused': 'method_not_allowed'})
+
+
+class WriterServer(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
+    """The listener of one writer. The writer name comes from the listener, never from a request."""
+
+    daemon_threads = True
+
+    def __init__(self, path: Path, writer: str, collections: frozenset[str], store_socket: str, jobs: Jobs):
+        self.writer, self.collections, self.store_socket, self.jobs = writer, collections, store_socket, jobs
+        old = os.umask(0o177)  # mode 0600: only the user of the service can open the socket
+        try:
+            super().__init__(str(path), Handler)
+        finally:
+            os.umask(old)
+
+    def get_request(self):  # a Unix socket has no client address, and http.server needs one
+        request, _ = super().get_request()
+        return request, (self.writer, 0)
+
+
+def start(config: dict[str, frozenset[str]], store_socket: str, socket_dir: Path, jobs: Jobs) -> dict[str, WriterServer]:
+    servers = {}
+    for writer, collections in sorted(config.items()):
+        server = WriterServer(socket_dir / f'{writer}.sock', writer, collections, store_socket, jobs)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        servers[writer] = server
+    return servers
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description='A write service with a writer permission for each collection.')
+    parser.add_argument('--config', type=Path, required=True, help='the JSON file of the writers and their collections')
+    parser.add_argument('--store-socket', required=True, help='the write socket of the store')
+    parser.add_argument('--socket-dir', type=Path, required=True, help='the directory of the socket of each writer')
+    parser.add_argument('--jobs', type=Path, required=True, help='the append-only job file, in JSON Lines')
+    args = parser.parse_args(argv)
+    try:
+        config = load_config(args.config)
+    except ConfigError as e:
+        print(f'write service: {e}', file=sys.stderr)
+        return 2
+    signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))  # stop as with Ctrl-C
+    jobs = Jobs(args.jobs)
+    servers = start(config, args.store_socket, args.socket_dir, jobs)
+    print(json.dumps({'service': SERVICE, 'ready': True,
+                      'sockets': {w: s.server_address for w, s in servers.items()}}), flush=True)
+    try:
+        while True:
+            time.sleep(3600)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        for server in servers.values():
+            server.shutdown()
+            server.server_close()
+            os.unlink(server.server_address)
+        jobs.close()
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())
