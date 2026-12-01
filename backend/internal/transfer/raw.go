@@ -25,9 +25,10 @@ func isEntry(v jsontext.Value) bool {
 }
 
 // WriteRaw writes a raw form of a bundle (BUN-RAW-3): the manifest line, then the bytes of each payload in
-// ascending digest order. It reads no store. The bundle has the form of BUN-MAN-1.
+// ascending digest order. It reads no store. The bundle has the form of BUN-MAN-1. It can have a statement,
+// and the manifest then has the statement with no change (SGN-STM-1).
 func WriteRaw(w io.Writer, bundle jsontext.Value) error {
-	if !isBundle(bundle) {
+	if !isBundle(bundle, true) {
 		return errors.New("the value is not a bundle (BUN-MAN-1)")
 	}
 	payloads := field(bundle, "payloads").Obj
@@ -80,7 +81,7 @@ func decodeText(v jsontext.Value) (data []byte, err error) {
 // rawParts checks a raw bundle in the order of BUN-RAW-4. It returns the manifest and the bytes of each
 // entry. It reads the manifest line, then one entry at a time, and it checks the digest of an entry before
 // it reads the next entry. A check that fails stops the operation with one reason.
-func rawParts(raw io.Reader) (jsontext.Value, map[string][]byte) {
+func rawParts(raw io.Reader, signed bool) (jsontext.Value, map[string][]byte) {
 	r := bufio.NewReaderSize(raw, 1<<16)
 	line, err := r.ReadBytes('\n')
 	if err == io.EOF {
@@ -94,7 +95,7 @@ func rawParts(raw io.Reader) (jsontext.Value, map[string][]byte) {
 		ops.Fail(formError.Codes[0])
 	}
 	entries := field(manifest, "payloads")
-	if !isManifest(manifest, rawFormat) || !ops.ListOf(isEntry, true)(entries) { // step 2
+	if !isManifest(manifest, rawFormat, signed) || !ops.ListOf(isEntry, true)(entries) { // step 2
 		ops.Fail("field_type")
 	}
 	withheld := map[string]bool{}

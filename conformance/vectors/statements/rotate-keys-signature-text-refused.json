@@ -1,0 +1,61 @@
+{
+  "format": "aavanam-vector/v1",
+  "title": "A key set whose signature text has an unused bit that is not 0 is not a key set document",
+  "clauses": [
+    "SGN-KEY-4",
+    "SGN-SIG-3",
+    "STS-ENV-4"
+  ],
+  "provenance": {
+    "type": "fault",
+    "note": "Planted fault: the runner changes the last character before the padding of the signature text. The bytes are a valid signature of the root key. The text is not the exact encoding of its bytes (SGN-SIG-3), so SGN-KEY-4 gives failed with field_type."
+  },
+  "profile": "aavanam/signed-bundle/v1",
+  "steps": [
+    {
+      "operation": "declare_statement_root",
+      "store": "device",
+      "request": {
+        "root_key": {
+          "$key": "root"
+        }
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": []
+      }
+    },
+    {
+      "operation": "rotate_statement_keys",
+      "store": "device",
+      "request": {
+        "key_set": {
+          "$signed": {
+            "format": "aavanam-statement-keys/v1",
+            "version": 1,
+            "keys": [
+              {
+                "key_id": "k1",
+                "public_key": {
+                  "$key": "k1"
+                }
+              }
+            ]
+          },
+          "key": "root",
+          "fault": "signature_text"
+        }
+      },
+      "expect": {
+        "status": "failed",
+        "reasons": [
+          "field_type"
+        ],
+        "items": [],
+        "store_unchanged": true
+      }
+    }
+  ],
+  "pair": "statements/rotate-keys-repeat-ok"
+}

@@ -312,6 +312,29 @@ type ImportLog interface {
 	ImportRoots() []string
 }
 
+// The parts of the trust state of a device store (SGN-KEY-1). They are the names of the `meta` rows of
+// SGN-DEV-1 without `statement_`.
+const (
+	TrustRoot        = "root"        // the root key, as base64 text (SGN-SIG-3)
+	TrustKeys        = "keys"        // the RFC 8785 text of the key set document of the store
+	TrustCompromised = "compromised" // the RFC 8785 text of the list of the key IDs with a compromise mark
+)
+
+// TrustState is an optional part of a Reader: the trust state of the signed bundle profile (SGN-KEY-1). The
+// reader of a device store gives the trust state of that store. The reader of a local output store gives the
+// trust state of its device store (SGN-PRF-4). A storage without it has no root key.
+type TrustState interface {
+	// Trust returns the value of one part of the trust state. A part with no value gives false.
+	Trust(part string) (string, bool)
+}
+
+// TrustUpdate is an optional part of a Tx of a device store: a change of the trust state. Only
+// `declare_statement_root` and `rotate_statement_keys` call it (SGN-KEY-1, SGN-DEV-2).
+type TrustUpdate interface {
+	// PutTrust sets the value of one part of the trust state.
+	PutTrust(part, value string)
+}
+
 // OutputView is an optional part of a Tx of a device store: a reader of its local output store that does
 // not change until the update ends. `gc_collect` reads the retained roots of the local output store from
 // it (BUN-RMV-1). Without it, the operation reads the local output store through a session of its own.

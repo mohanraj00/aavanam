@@ -34,6 +34,10 @@ ok
 
 One item for each imported object.
 
+## Signed bundles
+
+A device store with a root key imports only a bundle with a signed root statement in the field `statement` ([document 26](../contracts/26-signed-root-statements.md), SGN-IMP-2). The store checks the signature before it reads a descriptor of the bundle. [`rotate_statement_keys`](rotate_statement_keys.md) has an example. The reasons of these checks are `statement_required`, `trust_root_absent`, `compromised_key`, `unknown_key`, `signature_invalid`, `statement_mismatch` and `unsigned_content`.
+
 ## Typed reasons
 
 - `bundle_incomplete`: The bundle does not have a reference target or payload bytes that the store does not have.

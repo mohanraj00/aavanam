@@ -76,6 +76,8 @@ var Reserved = map[string]string{
 	"publish_signed":             "aavanam/signed-activation/v1",
 	"rotate_root":                "aavanam/signed-activation/v1",
 	"mark_compromise":            "aavanam/signed-activation/v1",
+	"declare_statement_root":     kinds.SignedProfile, // RSV-LST-6
+	"rotate_statement_keys":      kinds.SignedProfile,
 }
 
 // Capabilities has each capability of the capability table and the operations that need it (CTX-PRJ-1).
@@ -93,11 +95,17 @@ type profileRow struct {
 	row
 }
 
-// profileTable has the operation table of each profile (IDX-PRF-4). For a store that declares the profile,
-// the row replaces the row of document 03, so the operation is not a reserved operation (RSV-LST-4).
+// profileTable has the operation table of each profile (IDX-PRF-4, SGN-PRF-3). For a store that declares the
+// profile, the row replaces the row of document 03, so the operation is not a reserved operation (RSV-LST-4,
+// RSV-LST-6).
 var profileTable = map[string]profileRow{
-	"semantic_search": {kinds.IndexProfile, row{"24", true}},
+	"semantic_search":        {kinds.IndexProfile, row{"24", true}},
+	"declare_statement_root": {kinds.SignedProfile, row{"26", false}},
+	"rotate_statement_keys":  {kinds.SignedProfile, row{"26", false}},
 }
+
+// trustOperations has the operations that change the trust state. Only a device store has them (SGN-PRF-4).
+var trustOperations = map[string]bool{"declare_statement_root": true, "rotate_statement_keys": true}
 
 // ProfileCapabilities has the rows that each profile adds to the capability table (IDX-PRF-4).
 var ProfileCapabilities = map[string]map[string][]string{

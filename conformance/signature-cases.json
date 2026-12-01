@@ -1,0 +1,632 @@
+{
+ "keys": [
+  {
+   "name": "the test key a",
+   "public_key": "VOwlh2lu0L6XolUjFST5pTvOgMg+LmVMkauRxM1jF0g=",
+   "valid": true
+  },
+  {
+   "name": "the test key root",
+   "public_key": "BJsLUlQUAtV9Brb1yMYKoKOj+UGviKHzTSxZyMrUkro=",
+   "valid": true
+  },
+  {
+   "name": "RFC 8032, test 1",
+   "public_key": "11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=",
+   "valid": true
+  },
+  {
+   "name": "a key of mixed order: a point of large order plus a point of order 8",
+   "public_key": "CKuP0TuB0EBqh/Wx8bSJGck9UzeW61ghjvcxE9pkMbQ=",
+   "valid": true
+  },
+  {
+   "name": "the point of small order 0",
+   "public_key": "AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+   "valid": false
+  },
+  {
+   "name": "the point of small order 1",
+   "public_key": "xxdqcD1N2E+6PAt2DRBnDyogU/osOczGTsf9d5KsA3o=",
+   "valid": false
+  },
+  {
+   "name": "the point of small order 2",
+   "public_key": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIA=",
+   "valid": false
+  },
+  {
+   "name": "the point of small order 3",
+   "public_key": "JuiVj8KyJ7BFw/SJ8u+Y8NXfrAXTxjM5sTgCiG1T/AU=",
+   "valid": false
+  },
+  {
+   "name": "the point of small order 4",
+   "public_key": "7P///////////////////////////////////////38=",
+   "valid": false
+  },
+  {
+   "name": "the point of small order 5",
+   "public_key": "JuiVj8KyJ7BFw/SJ8u+Y8NXfrAXTxjM5sTgCiG1T/IU=",
+   "valid": false
+  },
+  {
+   "name": "the point of small order 6",
+   "public_key": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+   "valid": false
+  },
+  {
+   "name": "the point of small order 7",
+   "public_key": "xxdqcD1N2E+6PAt2DRBnDyogU/osOczGTsf9d5KsA/o=",
+   "valid": false
+  },
+  {
+   "name": "y equal to p: a second encoding of y = 0",
+   "public_key": "7f///////////////////////////////////////38=",
+   "valid": false
+  },
+  {
+   "name": "y equal to p + 1: a second encoding of the neutral point",
+   "public_key": "7v///////////////////////////////////////38=",
+   "valid": false
+  },
+  {
+   "name": "y equal to p + 3: a second encoding of a point of large order",
+   "public_key": "8P///////////////////////////////////////38=",
+   "valid": false
+  },
+  {
+   "name": "x equal to 0 with the sign bit 1, y = 1",
+   "public_key": "AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIA=",
+   "valid": false
+  },
+  {
+   "name": "x equal to 0 with the sign bit 1, y = p - 1",
+   "public_key": "7P////////////////////////////////////////8=",
+   "valid": false
+  },
+  {
+   "name": "y = 2, which has no x on the curve",
+   "public_key": "AgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+   "valid": false
+  },
+  {
+   "name": "31 bytes",
+   "public_key": "VOwlh2lu0L6XolUjFST5pTvOgMg+LmVMkauRxM1jFw==",
+   "valid": false
+  },
+  {
+   "name": "33 bytes",
+   "public_key": "VOwlh2lu0L6XolUjFST5pTvOgMg+LmVMkauRxM1jF0gA",
+   "valid": false
+  },
+  {
+   "name": "a text with unused bits that are not 0",
+   "public_key": "VOwlh2lu0L6XolUjFST5pTvOgMg+LmVMkauRxM1jF0h=",
+   "valid": false
+  },
+  {
+   "name": "a text with no padding",
+   "public_key": "VOwlh2lu0L6XolUjFST5pTvOgMg+LmVMkauRxM1jF0g",
+   "valid": false
+  },
+  {
+   "name": "a text with a line feed",
+   "public_key": "VOwlh2lu0L6XolUjFST5pTvOgMg+LmVMkauRxM1jF0g=\n",
+   "valid": false
+  },
+  {
+   "name": "no text",
+   "public_key": "",
+   "valid": false
+  }
+ ],
+ "raw": [
+  {
+   "name": "RFC 8032, test 1",
+   "public_key": "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a",
+   "message": "",
+   "signature": "e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e065224901555fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b",
+   "passes": true
+  },
+  {
+   "name": "RFC 8032, test 2",
+   "public_key": "3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c",
+   "message": "72",
+   "signature": "92a009a9f0d4cab8720e820b5f642540a2b27b5416503f8fb3762223ebdb69da085ac1e43e15996e458f3613d0f11d8c387b2eaeb4302aeeb00d291612bb0c00",
+   "passes": true
+  },
+  {
+   "name": "RFC 8032, test 3",
+   "public_key": "fc51cd8e6218a1a38da47ed00230f0580816ed13ba3303ac5deb911548908025",
+   "message": "af82",
+   "signature": "6291d657deec24024827e69c3abe01a30ce548a284743a445e3680d7db5ac3ac18ff9b538d16f290ae67f760984dc6594a7c15e9716ed28dc027beceea1ec40a",
+   "passes": true
+  },
+  {
+   "name": "RFC 8032, test SHA(abc)",
+   "public_key": "ec172b93ad5e563bf4932c70e1245034c35467ef2efd4d64ebf819683467e2bf",
+   "message": "ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f",
+   "signature": "dc2a4459e7369633a52b1bf277839a00201009a3efbf3ecb69bea2186c26b58909351fc9ac90b3ecfdfbc7c66431e0303dca179c138ac17ad9bef1177331a704",
+   "passes": true
+  },
+  {
+   "name": "S plus L",
+   "public_key": "3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c",
+   "message": "72",
+   "signature": "92a009a9f0d4cab8720e820b5f642540a2b27b5416503f8fb3762223ebdb69daf52db7415978abc61b2c2eb6aeebfca0387b2eaeb4302aeeb00d291612bb0c10",
+   "passes": false
+  },
+  {
+   "name": "one changed bit of R",
+   "public_key": "3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c",
+   "message": "72",
+   "signature": "93a009a9f0d4cab8720e820b5f642540a2b27b5416503f8fb3762223ebdb69da085ac1e43e15996e458f3613d0f11d8c387b2eaeb4302aeeb00d291612bb0c00",
+   "passes": false
+  },
+  {
+   "name": "one changed bit of S",
+   "public_key": "3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c",
+   "message": "72",
+   "signature": "92a009a9f0d4cab8720e820b5f642540a2b27b5416503f8fb3762223ebdb69da095ac1e43e15996e458f3613d0f11d8c387b2eaeb4302aeeb00d291612bb0c00",
+   "passes": false
+  },
+  {
+   "name": "one more byte of the message",
+   "public_key": "3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c",
+   "message": "7200",
+   "signature": "92a009a9f0d4cab8720e820b5f642540a2b27b5416503f8fb3762223ebdb69da085ac1e43e15996e458f3613d0f11d8c387b2eaeb4302aeeb00d291612bb0c00",
+   "passes": false
+  },
+  {
+   "name": "no message",
+   "public_key": "3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c",
+   "message": "",
+   "signature": "92a009a9f0d4cab8720e820b5f642540a2b27b5416503f8fb3762223ebdb69da085ac1e43e15996e458f3613d0f11d8c387b2eaeb4302aeeb00d291612bb0c00",
+   "passes": false
+  },
+  {
+   "name": "63 bytes of signature",
+   "public_key": "3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c",
+   "message": "72",
+   "signature": "92a009a9f0d4cab8720e820b5f642540a2b27b5416503f8fb3762223ebdb69da085ac1e43e15996e458f3613d0f11d8c387b2eaeb4302aeeb00d291612bb0c",
+   "passes": false
+  },
+  {
+   "name": "65 bytes of signature",
+   "public_key": "3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c",
+   "message": "72",
+   "signature": "92a009a9f0d4cab8720e820b5f642540a2b27b5416503f8fb3762223ebdb69da085ac1e43e15996e458f3613d0f11d8c387b2eaeb4302aeeb00d291612bb0c0000",
+   "passes": false
+  },
+  {
+   "name": "the key of a different signer",
+   "public_key": "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a",
+   "message": "72",
+   "signature": "92a009a9f0d4cab8720e820b5f642540a2b27b5416503f8fb3762223ebdb69da085ac1e43e15996e458f3613d0f11d8c387b2eaeb4302aeeb00d291612bb0c00",
+   "passes": false
+  },
+  {
+   "name": "31 bytes of key",
+   "public_key": "3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af466",
+   "message": "72",
+   "signature": "92a009a9f0d4cab8720e820b5f642540a2b27b5416503f8fb3762223ebdb69da085ac1e43e15996e458f3613d0f11d8c387b2eaeb4302aeeb00d291612bb0c00",
+   "passes": false
+  },
+  {
+   "name": "the neutral point as the key, with R the neutral point and S = 0",
+   "public_key": "0100000000000000000000000000000000000000000000000000000000000000",
+   "message": "65616368206d657373616765",
+   "signature": "01000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+   "passes": false
+  },
+  {
+   "name": "a second encoding of the neutral point as the key, with R the neutral point and S = 0",
+   "public_key": "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+   "message": "65616368206d657373616765",
+   "signature": "01000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+   "passes": false
+  },
+  {
+   "name": "a key of mixed order, k is a multiple of 8",
+   "public_key": "08ab8fd13b81d0406a87f5b1f1b48919c93d533796eb58218ef73113da6431b4",
+   "message": "6d69786564206f72646572203135",
+   "signature": "5df14c281e11f821953aec8ab88c5932a3046ee271375403793df4ac7be8c31dcb83f0bd24c1b9725547bf0fb28690535538c08422a1ffc74f8b1d2e02ac3203",
+   "passes": true
+  },
+  {
+   "name": "a key of mixed order, k is not a multiple of 8",
+   "public_key": "08ab8fd13b81d0406a87f5b1f1b48919c93d533796eb58218ef73113da6431b4",
+   "message": "6d69786564206f726465722030",
+   "signature": "64efa2e4e3e4a1dcd2bd685096558143e0e5aeb7dbd3f9f00504aadcf96d55f35bcb7659f979ad7fb67666c3865f7b53ac4ebed93d6596a8048009580c5ac300",
+   "passes": false
+  },
+  {
+   "name": "a key of mixed order, S plus L",
+   "public_key": "08ab8fd13b81d0406a87f5b1f1b48919c93d533796eb58218ef73113da6431b4",
+   "message": "6d69786564206f72646572203135",
+   "signature": "5df14c281e11f821953aec8ab88c5932a3046ee271375403793df4ac7be8c31db857e61a3f24ccca2be4b6b290806f685538c08422a1ffc74f8b1d2e02ac3213",
+   "passes": false
+  }
+ ],
+ "documents": [
+  {
+   "name": "a statement",
+   "public_key": "VOwlh2lu0L6XolUjFST5pTvOgMg+LmVMkauRxM1jF0g=",
+   "document": {
+    "format": "aavanam-root-statement/v1",
+    "roots": [
+     "sha256:2b53d21379ba77e920034c3734e7cbea835bb9cfe19db252687bfa0d505139cf"
+    ],
+    "time": "2026-05-01T08:00:00Z",
+    "key_id": "a",
+    "signature": "OoKLtGUlEJ8Ni1eT1P7tuwRs3QvtyfKFyFNFTiItq2xf8N3WVo5V4iQhDid2sj/GjPDhS3H16KaiVVRPHl17BA=="
+   },
+   "passes": true
+  },
+  {
+   "name": "a statement with each optional field",
+   "public_key": "VOwlh2lu0L6XolUjFST5pTvOgMg+LmVMkauRxM1jF0g=",
+   "document": {
+    "format": "aavanam-root-statement/v1",
+    "roots": [
+     "sha256:f4cee9432566e6a4c4311d2919e0bfea2831bd6577e223aa2e64e1b793cbc61b",
+     "sha256:2b53d21379ba77e920034c3734e7cbea835bb9cfe19db252687bfa0d505139cf"
+    ],
+    "time": "2026-05-01T08:00:00Z",
+    "key_id": "clé-α",
+    "base": [
+     "sha256:1e9bcb9dd6c054440819a833b8f779f480d93d07d12c48750331aea1290e5c5d"
+    ],
+    "filter": {
+     "equals": {
+      "region": "β",
+      "ratio": 1.5,
+      "whole": 2.0,
+      "sign": "€"
+     },
+     "precedence": [
+      "region"
+     ]
+    },
+    "withheld": [
+     "sha256:65c79c5e53eab47f999686d6b496ca40fb7592672efa6981dc58bd8e37bd2caa"
+    ],
+    "signature": "12ZpXbALT1yC5/p6uj+Jd9fXLGca+HttMFrOoMA8YTHr4juDURjgi/f9luH/wQLnpUB6Q3E0vl4yfdZfSBgaAQ=="
+   },
+   "passes": true
+  },
+  {
+   "name": "a key set",
+   "public_key": "BJsLUlQUAtV9Brb1yMYKoKOj+UGviKHzTSxZyMrUkro=",
+   "document": {
+    "format": "aavanam-statement-keys/v1",
+    "version": 3,
+    "keys": [
+     {
+      "key_id": "a",
+      "public_key": "VOwlh2lu0L6XolUjFST5pTvOgMg+LmVMkauRxM1jF0g="
+     },
+     {
+      "key_id": "clé-α",
+      "public_key": "D0iKLWTvvzWfKWrMMeRMAhBl/JWK2qvvheDDGeMspBI="
+     }
+    ],
+    "compromised": [
+     "old"
+    ],
+    "root": "BJsLUlQUAtV9Brb1yMYKoKOj+UGviKHzTSxZyMrUkro=",
+    "signature": "yQ8VkLu0xor3UwJVoPVpwG5jEe8GsRHCRKFGGJmYYOK9kKT9MZDEzGNGaoQ7KJpxP2wz9ZGakQ5ieVjGtArUAw=="
+   },
+   "passes": true
+  },
+  {
+   "name": "a key set with only the necessary fields",
+   "public_key": "BJsLUlQUAtV9Brb1yMYKoKOj+UGviKHzTSxZyMrUkro=",
+   "document": {
+    "format": "aavanam-statement-keys/v1",
+    "version": 1,
+    "keys": [],
+    "signature": "ZpcOqsmkiRfLiBQhw7AIOJtIoXM8FTZMiqsmmfMEnetXWuteu9Uol4k00Exp4o94GCzPgUjnowEMWb+xvyfZCw=="
+   },
+   "passes": true
+  },
+  {
+   "name": "a statement, with the key of a different signer",
+   "public_key": "D0iKLWTvvzWfKWrMMeRMAhBl/JWK2qvvheDDGeMspBI=",
+   "document": {
+    "format": "aavanam-root-statement/v1",
+    "roots": [
+     "sha256:2b53d21379ba77e920034c3734e7cbea835bb9cfe19db252687bfa0d505139cf"
+    ],
+    "time": "2026-05-01T08:00:00Z",
+    "key_id": "a",
+    "signature": "OoKLtGUlEJ8Ni1eT1P7tuwRs3QvtyfKFyFNFTiItq2xf8N3WVo5V4iQhDid2sj/GjPDhS3H16KaiVVRPHl17BA=="
+   },
+   "passes": false
+  },
+  {
+   "name": "a statement, with a different root after the signature",
+   "public_key": "VOwlh2lu0L6XolUjFST5pTvOgMg+LmVMkauRxM1jF0g=",
+   "document": {
+    "format": "aavanam-root-statement/v1",
+    "roots": [
+     "sha256:f4cee9432566e6a4c4311d2919e0bfea2831bd6577e223aa2e64e1b793cbc61b"
+    ],
+    "time": "2026-05-01T08:00:00Z",
+    "key_id": "a",
+    "signature": "OoKLtGUlEJ8Ni1eT1P7tuwRs3QvtyfKFyFNFTiItq2xf8N3WVo5V4iQhDid2sj/GjPDhS3H16KaiVVRPHl17BA=="
+   },
+   "passes": false
+  },
+  {
+   "name": "a statement, with a different order of the roots after the signature",
+   "public_key": "VOwlh2lu0L6XolUjFST5pTvOgMg+LmVMkauRxM1jF0g=",
+   "document": {
+    "format": "aavanam-root-statement/v1",
+    "roots": [
+     "sha256:2b53d21379ba77e920034c3734e7cbea835bb9cfe19db252687bfa0d505139cf",
+     "sha256:f4cee9432566e6a4c4311d2919e0bfea2831bd6577e223aa2e64e1b793cbc61b"
+    ],
+    "time": "2026-05-01T08:00:00Z",
+    "key_id": "clé-α",
+    "base": [
+     "sha256:1e9bcb9dd6c054440819a833b8f779f480d93d07d12c48750331aea1290e5c5d"
+    ],
+    "filter": {
+     "equals": {
+      "region": "β",
+      "ratio": 1.5,
+      "whole": 2.0,
+      "sign": "€"
+     },
+     "precedence": [
+      "region"
+     ]
+    },
+    "withheld": [
+     "sha256:65c79c5e53eab47f999686d6b496ca40fb7592672efa6981dc58bd8e37bd2caa"
+    ],
+    "signature": "12ZpXbALT1yC5/p6uj+Jd9fXLGca+HttMFrOoMA8YTHr4juDURjgi/f9luH/wQLnpUB6Q3E0vl4yfdZfSBgaAQ=="
+   },
+   "passes": false
+  },
+  {
+   "name": "a statement, with a different time after the signature",
+   "public_key": "VOwlh2lu0L6XolUjFST5pTvOgMg+LmVMkauRxM1jF0g=",
+   "document": {
+    "format": "aavanam-root-statement/v1",
+    "roots": [
+     "sha256:2b53d21379ba77e920034c3734e7cbea835bb9cfe19db252687bfa0d505139cf"
+    ],
+    "time": "2026-05-01T08:00:01Z",
+    "key_id": "a",
+    "signature": "OoKLtGUlEJ8Ni1eT1P7tuwRs3QvtyfKFyFNFTiItq2xf8N3WVo5V4iQhDid2sj/GjPDhS3H16KaiVVRPHl17BA=="
+   },
+   "passes": false
+  },
+  {
+   "name": "a statement, with one more field after the signature",
+   "public_key": "VOwlh2lu0L6XolUjFST5pTvOgMg+LmVMkauRxM1jF0g=",
+   "document": {
+    "format": "aavanam-root-statement/v1",
+    "roots": [
+     "sha256:2b53d21379ba77e920034c3734e7cbea835bb9cfe19db252687bfa0d505139cf"
+    ],
+    "time": "2026-05-01T08:00:00Z",
+    "key_id": "a",
+    "signature": "OoKLtGUlEJ8Ni1eT1P7tuwRs3QvtyfKFyFNFTiItq2xf8N3WVo5V4iQhDid2sj/GjPDhS3H16KaiVVRPHl17BA==",
+    "note": ""
+   },
+   "passes": false
+  },
+  {
+   "name": "a statement, with no filter after the signature",
+   "public_key": "VOwlh2lu0L6XolUjFST5pTvOgMg+LmVMkauRxM1jF0g=",
+   "document": {
+    "format": "aavanam-root-statement/v1",
+    "roots": [
+     "sha256:f4cee9432566e6a4c4311d2919e0bfea2831bd6577e223aa2e64e1b793cbc61b",
+     "sha256:2b53d21379ba77e920034c3734e7cbea835bb9cfe19db252687bfa0d505139cf"
+    ],
+    "time": "2026-05-01T08:00:00Z",
+    "key_id": "clé-α",
+    "base": [
+     "sha256:1e9bcb9dd6c054440819a833b8f779f480d93d07d12c48750331aea1290e5c5d"
+    ],
+    "withheld": [
+     "sha256:65c79c5e53eab47f999686d6b496ca40fb7592672efa6981dc58bd8e37bd2caa"
+    ],
+    "signature": "12ZpXbALT1yC5/p6uj+Jd9fXLGca+HttMFrOoMA8YTHr4juDURjgi/f9luH/wQLnpUB6Q3E0vl4yfdZfSBgaAQ=="
+   },
+   "passes": false
+  },
+  {
+   "name": "a statement, signed with no format line",
+   "public_key": "VOwlh2lu0L6XolUjFST5pTvOgMg+LmVMkauRxM1jF0g=",
+   "document": {
+    "format": "aavanam-root-statement/v1",
+    "roots": [
+     "sha256:2b53d21379ba77e920034c3734e7cbea835bb9cfe19db252687bfa0d505139cf"
+    ],
+    "time": "2026-05-01T08:00:00Z",
+    "key_id": "a",
+    "signature": "TDGoUPCd6Q6NPbLf9R1OtO1DTBIAq87Ic0Qz7cq12gwmDzVfHbluKIvEzmcE06zwvq57pDkmlWUD7YfotSVGBQ=="
+   },
+   "passes": false
+  },
+  {
+   "name": "a statement, signed with a text that is not the RFC 8785 encoding",
+   "public_key": "VOwlh2lu0L6XolUjFST5pTvOgMg+LmVMkauRxM1jF0g=",
+   "document": {
+    "format": "aavanam-root-statement/v1",
+    "roots": [
+     "sha256:2b53d21379ba77e920034c3734e7cbea835bb9cfe19db252687bfa0d505139cf"
+    ],
+    "time": "2026-05-01T08:00:00Z",
+    "key_id": "a",
+    "signature": "ZmadUX5Jxi32bexrPpbVbEMrtM83ElKf63bq5TeBAjIfepDQsz6Tk174xeSxhz1w6obZ/HR84Z7Vc6CmfTdsAg=="
+   },
+   "passes": false
+  },
+  {
+   "name": "a statement, signed with its signature field",
+   "public_key": "VOwlh2lu0L6XolUjFST5pTvOgMg+LmVMkauRxM1jF0g=",
+   "document": {
+    "format": "aavanam-root-statement/v1",
+    "roots": [
+     "sha256:2b53d21379ba77e920034c3734e7cbea835bb9cfe19db252687bfa0d505139cf"
+    ],
+    "time": "2026-05-01T08:00:00Z",
+    "key_id": "a",
+    "signature": "czMWbzJkKA8ozsaws30SqZT2poPshuai/k9QU2grmmg1EP1+vqlrpCEKxSWBOWlDh+5A40G+Uv0tT2m0jpxgCg=="
+   },
+   "passes": false
+  },
+  {
+   "name": "a key set, signed with the format line of a statement",
+   "public_key": "BJsLUlQUAtV9Brb1yMYKoKOj+UGviKHzTSxZyMrUkro=",
+   "document": {
+    "format": "aavanam-statement-keys/v1",
+    "version": 3,
+    "keys": [
+     {
+      "key_id": "a",
+      "public_key": "VOwlh2lu0L6XolUjFST5pTvOgMg+LmVMkauRxM1jF0g="
+     },
+     {
+      "key_id": "clé-α",
+      "public_key": "D0iKLWTvvzWfKWrMMeRMAhBl/JWK2qvvheDDGeMspBI="
+     }
+    ],
+    "compromised": [
+     "old"
+    ],
+    "root": "BJsLUlQUAtV9Brb1yMYKoKOj+UGviKHzTSxZyMrUkro=",
+    "signature": "+S0g/u5sToldmmCorSYFZcYBR6YnayprbJoZuIz8acNSQA8Ip0HfCQdO8c7yfMC7fRcf/POOUr9C4nBVebPZAQ=="
+   },
+   "passes": false
+  },
+  {
+   "name": "a key set, with a different version after the signature",
+   "public_key": "BJsLUlQUAtV9Brb1yMYKoKOj+UGviKHzTSxZyMrUkro=",
+   "document": {
+    "format": "aavanam-statement-keys/v1",
+    "version": 4,
+    "keys": [
+     {
+      "key_id": "a",
+      "public_key": "VOwlh2lu0L6XolUjFST5pTvOgMg+LmVMkauRxM1jF0g="
+     },
+     {
+      "key_id": "clé-α",
+      "public_key": "D0iKLWTvvzWfKWrMMeRMAhBl/JWK2qvvheDDGeMspBI="
+     }
+    ],
+    "compromised": [
+     "old"
+    ],
+    "root": "BJsLUlQUAtV9Brb1yMYKoKOj+UGviKHzTSxZyMrUkro=",
+    "signature": "yQ8VkLu0xor3UwJVoPVpwG5jEe8GsRHCRKFGGJmYYOK9kKT9MZDEzGNGaoQ7KJpxP2wz9ZGakQ5ieVjGtArUAw=="
+   },
+   "passes": false
+  },
+  {
+   "name": "a statement, S plus L",
+   "public_key": "VOwlh2lu0L6XolUjFST5pTvOgMg+LmVMkauRxM1jF0g=",
+   "document": {
+    "format": "aavanam-root-statement/v1",
+    "roots": [
+     "sha256:2b53d21379ba77e920034c3734e7cbea835bb9cfe19db252687bfa0d505139cf"
+    ],
+    "time": "2026-05-01T08:00:00Z",
+    "key_id": "a",
+    "signature": "OoKLtGUlEJ8Ni1eT1P7tuwRs3QvtyfKFyFNFTiItq2xMxNMzcfFnOvu9BcpUrB7bjPDhS3H16KaiVVRPHl17FA=="
+   },
+   "passes": false
+  },
+  {
+   "name": "a statement, one changed bit of the signature",
+   "public_key": "VOwlh2lu0L6XolUjFST5pTvOgMg+LmVMkauRxM1jF0g=",
+   "document": {
+    "format": "aavanam-root-statement/v1",
+    "roots": [
+     "sha256:2b53d21379ba77e920034c3734e7cbea835bb9cfe19db252687bfa0d505139cf"
+    ],
+    "time": "2026-05-01T08:00:00Z",
+    "key_id": "a",
+    "signature": "OoKLtGUlEJ8Ni1eT1P7tuwRs3QvtyfKFyFNFTiItq2xf8N3WVo5V4iQhDid2sj/GjPDhS3H16KaiVVRPHl17BQ=="
+   },
+   "passes": false
+  },
+  {
+   "name": "a statement, 63 bytes of signature",
+   "public_key": "VOwlh2lu0L6XolUjFST5pTvOgMg+LmVMkauRxM1jF0g=",
+   "document": {
+    "format": "aavanam-root-statement/v1",
+    "roots": [
+     "sha256:2b53d21379ba77e920034c3734e7cbea835bb9cfe19db252687bfa0d505139cf"
+    ],
+    "time": "2026-05-01T08:00:00Z",
+    "key_id": "a",
+    "signature": "OoKLtGUlEJ8Ni1eT1P7tuwRs3QvtyfKFyFNFTiItq2xf8N3WVo5V4iQhDid2sj/GjPDhS3H16KaiVVRPHl17"
+   },
+   "passes": false
+  },
+  {
+   "name": "a statement, a signature text with unused bits that are not 0",
+   "public_key": "VOwlh2lu0L6XolUjFST5pTvOgMg+LmVMkauRxM1jF0g=",
+   "document": {
+    "format": "aavanam-root-statement/v1",
+    "roots": [
+     "sha256:2b53d21379ba77e920034c3734e7cbea835bb9cfe19db252687bfa0d505139cf"
+    ],
+    "time": "2026-05-01T08:00:00Z",
+    "key_id": "a",
+    "signature": "OoKLtGUlEJ8Ni1eT1P7tuwRs3QvtyfKFyFNFTiItq2xf8N3WVo5V4iQhDid2sj/GjPDhS3H16KaiVVRPHl17BB=="
+   },
+   "passes": false
+  },
+  {
+   "name": "a statement, a signature text with no padding",
+   "public_key": "VOwlh2lu0L6XolUjFST5pTvOgMg+LmVMkauRxM1jF0g=",
+   "document": {
+    "format": "aavanam-root-statement/v1",
+    "roots": [
+     "sha256:2b53d21379ba77e920034c3734e7cbea835bb9cfe19db252687bfa0d505139cf"
+    ],
+    "time": "2026-05-01T08:00:00Z",
+    "key_id": "a",
+    "signature": "OoKLtGUlEJ8Ni1eT1P7tuwRs3QvtyfKFyFNFTiItq2xf8N3WVo5V4iQhDid2sj/GjPDhS3H16KaiVVRPHl17BA"
+   },
+   "passes": false
+  },
+  {
+   "name": "a statement, a key text with unused bits that are not 0",
+   "public_key": "VOwlh2lu0L6XolUjFST5pTvOgMg+LmVMkauRxM1jF0h=",
+   "document": {
+    "format": "aavanam-root-statement/v1",
+    "roots": [
+     "sha256:2b53d21379ba77e920034c3734e7cbea835bb9cfe19db252687bfa0d505139cf"
+    ],
+    "time": "2026-05-01T08:00:00Z",
+    "key_id": "a",
+    "signature": "OoKLtGUlEJ8Ni1eT1P7tuwRs3QvtyfKFyFNFTiItq2xf8N3WVo5V4iQhDid2sj/GjPDhS3H16KaiVVRPHl17BA=="
+   },
+   "passes": false
+  },
+  {
+   "name": "a statement, with no signature",
+   "public_key": "VOwlh2lu0L6XolUjFST5pTvOgMg+LmVMkauRxM1jF0g=",
+   "document": {
+    "format": "aavanam-root-statement/v1",
+    "roots": [
+     "sha256:2b53d21379ba77e920034c3734e7cbea835bb9cfe19db252687bfa0d505139cf"
+    ],
+    "time": "2026-05-01T08:00:00Z",
+    "key_id": "a"
+   },
+   "passes": false
+  }
+ ]
+}

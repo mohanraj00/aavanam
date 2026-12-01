@@ -1,0 +1,31 @@
+{
+  "format": "aavanam-vector/v1",
+  "title": "A declare_statement_root request with a different field fails with unknown_field before the check of the key",
+  "clauses": [
+    "SGN-KEY-2"
+  ],
+  "provenance": {
+    "type": "spec",
+    "note": "The request has the field other, and its root_key is not a valid public key. SGN-KEY-2 gives the reasons in the order unknown_field, field_count, field_type, so the result has unknown_field."
+  },
+  "profile": "aavanam/signed-bundle/v1",
+  "steps": [
+    {
+      "operation": "declare_statement_root",
+      "store": "device",
+      "request": {
+        "root_key": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+        "other": 1
+      },
+      "expect": {
+        "status": "failed",
+        "reasons": [
+          "unknown_field"
+        ],
+        "items": [],
+        "store_unchanged": true
+      }
+    }
+  ],
+  "pair": "statements/declare-root-repeat-ok"
+}

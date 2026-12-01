@@ -52,6 +52,7 @@ type state struct {
 	entries    map[logKey][]ops.Entry
 	gone       []ops.RemovalRecord // the removal records of the Evidence section (REL-RMV-5)
 	imports    [][]string          // the roots of each `ok` import of a device store (BUN-RMV-1)
+	trust      map[string]string   // the trust state of a device store, by its part (SGN-KEY-1)
 	tokens     map[string][]uint64 // derived: the different word tokens of a text digest, in ascending order
 	tables     map[string]*table   // derived: the columns and the rows of a table digest
 }
@@ -69,7 +70,7 @@ func newState() *state {
 		heads: map[string]string{}, sections: map[string]string{}, gates: map[string]struct{}{},
 		candidates: map[string]ops.Candidate{}, published: map[string]struct{}{}, contexts: map[string]ops.ContextRecord{},
 		members: map[string]map[string]struct{}{}, producer: map[producerKey][]byte{}, removals: map[string][]ops.Removal{},
-		entries: map[logKey][]ops.Entry{}, tokens: map[string][]uint64{}, tables: map[string]*table{},
+		entries: map[logKey][]ops.Entry{}, tokens: map[string][]uint64{}, tables: map[string]*table{}, trust: map[string]string{},
 	}
 }
 
@@ -178,7 +179,7 @@ func (st *state) clone() *state {
 		candidates: copyMap(st.candidates), published: copyMap(st.published), log: st.log[:len(st.log):len(st.log)],
 		contexts: copyMap(st.contexts), members: copyMap(st.members), producer: copyMap(st.producer),
 		removals: copyMap(st.removals), entries: copyMap(st.entries), tokens: copyMap(st.tokens), tables: copyMap(st.tables),
-		gone: st.gone[:len(st.gone):len(st.gone)], imports: st.imports[:len(st.imports):len(st.imports)],
+		gone: st.gone[:len(st.gone):len(st.gone)], imports: st.imports[:len(st.imports):len(st.imports)], trust: copyMap(st.trust),
 	}
 }
 
@@ -333,6 +334,9 @@ func (t tx) DeleteCandidates(ids []string) {
 }
 
 func (t tx) PutRemoval(r ops.RemovalRecord) { t.st.gone = append(t.st.gone, r) }
+
+// PutTrust sets one part of the trust state (ops.TrustUpdate). Only a device store gets this call (SGN-PRF-4).
+func (t tx) PutTrust(part, value string) { t.st.trust[part] = value }
 
 // PutImport adds the record of one import (ops.ImportLog).
 func (t tx) PutImport(roots []string) {
@@ -655,6 +659,16 @@ func (v view) Candidates() []ops.Candidate {
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
 	return out
+}
+
+// Trust returns one part of the trust state (ops.TrustState). A local output store gives the trust state
+// of its device store (SGN-PRF-4).
+func (v view) Trust(part string) (string, bool) {
+	if device, ok := v.below(); ok {
+		return device.Trust(part)
+	}
+	value, ok := v.st.trust[part]
+	return value, ok
 }
 
 // ImportRoots returns each root of each recorded import (ops.ImportLog).
@@ -1001,8 +1015,8 @@ func (v session) ProducerEntries(producer, log string) []ops.Entry {
 }
 
 // Fingerprint returns a digest of the content, the catalog, the producer records and the removal records of
-// the store. It does not include the read contexts, the gates, the sections or the import records. Two
-// equal stores have equal fingerprints.
+// the store, and of its trust state (SGN-KEY-1). It does not include the read contexts, the gates, the
+// sections or the import records. Two equal stores have equal fingerprints.
 func (s *Store) Fingerprint() string {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -1044,6 +1058,9 @@ func (s *Store) Fingerprint() string {
 	}
 	for _, r := range st.gone {
 		add("removals", r)
+	}
+	for part, value := range st.trust {
+		add("trust", part, value)
 	}
 	sort.Strings(lines)
 	h := sha256.New()

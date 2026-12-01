@@ -295,14 +295,19 @@ func Export(c *ops.Call) envelope.Envelope {
 }
 
 // isManifest checks the fields that a bundle and the manifest of a raw bundle share (BUN-MAN-1, BUN-RAW-1,
-// BUN-FLT-4, BUN-DLT-3). It does not check `payloads`.
-func isManifest(b jsontext.Value, format string) bool {
+// BUN-FLT-4, BUN-DLT-3). It does not check `payloads`. With `signed`, the store declares the signed bundle
+// profile, so the field `statement` is permitted (SGN-STM-1).
+func isManifest(b jsontext.Value, format string, signed bool) bool {
 	if b.Kind != jsontext.Object {
 		return false
 	}
 	for _, mem := range b.Obj {
 		switch mem.Key {
 		case "format", "roots", "descriptors", "payloads", "withheld", "filter", "base":
+		case "statement":
+			if !signed || !isStatement(mem.Val) {
+				return false
+			}
 		default:
 			return false
 		}
@@ -331,8 +336,8 @@ func isManifest(b jsontext.Value, format string) bool {
 }
 
 // isBundle checks the form of a bundle (BUN-IMP-1, BUN-MAN-1).
-func isBundle(b jsontext.Value) bool {
-	if !isManifest(b, bundleFormat) {
+func isBundle(b jsontext.Value, signed bool) bool {
+	if !isManifest(b, bundleFormat, signed) {
 		return false
 	}
 	payloads := field(b, "payloads")
@@ -371,21 +376,25 @@ func revisions(texts []jsontext.Value, declared kinds.Profiles) map[string]bool 
 }
 
 // Import is the operation `import` (BUN-IMP-1 to BUN-IMP-12, BUN-UPD-1 to BUN-UPD-6, BUN-DLT-4, BUN-RAW-4,
-// BUN-RAW-5).
+// BUN-RAW-5). For a store that declares the signed bundle profile, it has the checks of SGN-IMP-1 to SGN-IMP-5.
 func Import(c *ops.Call) envelope.Envelope {
+	signed := declaresSigned(c)
 	batch := write.Batch{Data: map[string][]byte{}, Incomplete: true, Withheld: map[string]bool{}}
 	var bundle jsontext.Value
 	if c.Raw != nil {
-		bundle, batch.Data = rawParts(c.Raw) // BUN-RAW-4; then the import of its bundle (BUN-RAW-5)
+		bundle, batch.Data = rawParts(c.Raw, signed) // BUN-RAW-4; then the import of its bundle (BUN-RAW-5)
 	} else {
 		var ok bool
 		bundle, ok = c.Request.Get("bundle")
-		if len(c.Request.Obj) != 1 || !ok || !isBundle(bundle) {
+		if len(c.Request.Obj) != 1 || !ok || !isBundle(bundle, signed) {
 			ops.Fail("field_type") // BUN-IMP-1, BUN-MAN-1
 		}
 		for _, mem := range field(bundle, "payloads").Obj {
 			batch.Data[mem.Key] = ops.Unb64(mem.Val)
 		}
+	}
+	if signed {
+		statementChecks(c, bundle) // SGN-IMP-2: before the store reads a descriptor (SGN-IMP-3)
 	}
 	for _, digest := range field(bundle, "withheld").Arr { // BUN-IMP-9: the full set for BUN-IMP-11
 		batch.Withheld[digest.Str] = true
@@ -411,6 +420,9 @@ func Import(c *ops.Call) envelope.Envelope {
 			absent = append(absent, envelope.Refused([]string{"bundle_incomplete"}, r))
 		}
 	}
+	if statement, has := bundle.Get("statement"); has && len(absent) == 0 && passed(checked) {
+		signedContent(statement, checked, batch.Data) // SGN-IMP-4: after the checks of BUN-IMP-2
+	}
 	if c.Store.Role == ops.Device { // DEV-UPD-1, DEV-UPD-2: the record is in the update of the import
 		session := c.S
 		c.S = recorded{session, roots}
@@ -421,6 +433,16 @@ func Import(c *ops.Call) envelope.Envelope {
 		return c.Envelope(out.Status, out.Reasons, nil)
 	}
 	return c.Envelope("ok", nil, out.Items)
+}
+
+// passed tells if each descriptor of a batch passed its checks.
+func passed(checked []write.Checked) bool {
+	for _, x := range checked {
+		if x.Refused != nil {
+			return false
+		}
+	}
+	return true
 }
 
 // recorded is the session of an import on a device store. Its update adds the record of the import after
