@@ -177,7 +177,7 @@ func TestStatementForms(t *testing.T) {
 	for _, change := range [][2]string{{"format", `"aavanam-root-statement/v1"`}, {"version", `0`}, {"version", `9007199254740992`},
 		{"version", `1.5`}, {"version", `true`}, {"version", `"1"`}, {"keys", `{}`}, {"keys", `[` + key + `,` + key + `]`},
 		{"keys", `[{"key_id":"a"}]`}, {"keys", `[{"key_id":"a","public_key":` + small + `}]`}, {"keys", `[{"key_id":"","public_key":` + small + `}]`},
-		{"compromised", `[]`}, {"compromised", `["x","x"]`}, {"compromised", `[7]`}, {"compromised", `"x"`}, {"compromised", `["a"]`},
+		{"compromised", `[]`}, {"compromised", `["x","x"]`}, {"compromised", `[7]`}, {"compromised", `"x"`}, {"compromised", `["a"]`}, {"compromised", `null`},
 		{"root", small}, {"root", `7`}, {"signature", `""`}, {"note", `""`}, {"version", ""}, {"keys", ""}, {"signature", ""}} {
 		if isKeySet(with(keySet, change[0], change[1])) {
 			t.Errorf("a key set with %s = %s has the form", change[0], change[1])

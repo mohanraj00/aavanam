@@ -605,6 +605,7 @@ statements/output-import-required-refused
 statements/output-import-signed-ok
 statements/rotate-keys-changed-signature-refused
 statements/rotate-keys-compromised-form-refused
+statements/rotate-keys-compromised-null-refused
 statements/rotate-keys-high-s-refused
 statements/rotate-keys-key-form-refused
 statements/rotate-keys-no-root-refused

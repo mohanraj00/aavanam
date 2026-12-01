@@ -103,7 +103,7 @@ class SignatureTest(unittest.TestCase):
         for field, value in (('format', 'aavanam-root-statement/v1'), ('version', 0), ('version', 2**53), ('version', 1.5), ('version', True),
                              ('version', '1'), ('keys', {}), ('keys', [key, key]), ('keys', [{**key, 'note': ''}]),
                              ('keys', [{'key_id': 'a'}]), ('keys', [{**key, 'public_key': small}]), ('keys', [{**key, 'key_id': ''}]),
-                             ('compromised', []), ('compromised', ['a', 'a']), ('compromised', [7]), ('compromised', 'a'),
+                             ('compromised', []), ('compromised', ['a', 'a']), ('compromised', [7]), ('compromised', 'a'), ('compromised', None),
                              ('root', small), ('root', 7), ('signature', ''), ('note', '')):
             self.assertFalse(store.is_key_set({**good, field: value}), (field, value))
         self.assertTrue(store.is_key_set({**good, 'version': 2**53 - 1}))

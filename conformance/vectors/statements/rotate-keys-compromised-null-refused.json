@@ -1,0 +1,59 @@
+{
+  "format": "aavanam-vector/v1",
+  "title": "A key set with a null compromised field is not a key set document",
+  "clauses": [
+    "SGN-KEY-4"
+  ],
+  "provenance": {
+    "type": "spec",
+    "note": "SGN-KEY-4: if the field compromised is present, it is a list with one or more entries. A null value is a present field that is not a list. The result is failed with field_type."
+  },
+  "profile": "aavanam/signed-bundle/v1",
+  "steps": [
+    {
+      "operation": "declare_statement_root",
+      "store": "device",
+      "request": {
+        "root_key": {
+          "$key": "root"
+        }
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": []
+      }
+    },
+    {
+      "operation": "rotate_statement_keys",
+      "store": "device",
+      "request": {
+        "key_set": {
+          "$signed": {
+            "format": "aavanam-statement-keys/v1",
+            "version": 1,
+            "keys": [
+              {
+                "key_id": "k1",
+                "public_key": {
+                  "$key": "k1"
+                }
+              }
+            ],
+            "compromised": null
+          },
+          "key": "root"
+        }
+      },
+      "expect": {
+        "status": "failed",
+        "reasons": [
+          "field_type"
+        ],
+        "items": [],
+        "store_unchanged": true
+      }
+    }
+  ],
+  "pair": "statements/rotate-keys-repeat-ok"
+}

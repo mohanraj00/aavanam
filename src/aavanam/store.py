@@ -482,15 +482,15 @@ def is_key_set(value) -> bool:
             and isinstance(value['keys'], list) and is_signature(value['signature'])
             and ('root' not in value or is_public_key(value['root']))):
         return False
-    keys, marks = value['keys'], value.get('compromised')
+    keys, marks = value['keys'], value.get('compromised', [])
     if not all(isinstance(k, dict) and set(k) == {'key_id', 'public_key'} and is_key_id(k['key_id']) and is_public_key(k['public_key'])
                for k in keys):
         return False
     ids = [k['key_id'] for k in keys]
     if len(set(ids)) != len(ids):
         return False
-    return marks is None or (isinstance(marks, list) and bool(marks) and all(map(is_key_id, marks))
-                             and len(set(marks)) == len(marks) and not set(marks) & set(ids))
+    return 'compromised' not in value or (isinstance(marks, list) and bool(marks) and all(map(is_key_id, marks))
+                                          and len(set(marks)) == len(marks) and not set(marks) & set(ids))
 
 
 def signed_bytes(value: dict) -> bytes:
