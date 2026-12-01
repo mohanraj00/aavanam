@@ -10,10 +10,12 @@ import hashlib
 import json
 import os
 import re
+import socket
 import stat
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 from support import ROOT
@@ -106,15 +108,18 @@ class WriteServiceTest(unittest.TestCase):
         self.assertEqual((status, out['refused']), (400, 'malformed_request'))
         self.assertEqual(self.fingerprint(), before)
 
-    def test_a_put_of_a_snapshot_descriptor_is_refused(self):
+    def test_a_put_of_a_descriptor_that_names_a_collection_is_refused(self):
         ref = unit(self.hours, 'The river atlas is lost.\n')
         for collection in ('sample-catalog', 'sample-hours'):
             snapshot = {'descriptor_profile': 'aavanam/base/v1', 'kind': 'snapshot', 'collection': collection,
                         'units': [ref]}
-            before = self.fingerprint()
-            status, out = call(self.hours, 'put', {'descriptors': [json.dumps(snapshot)]})
-            self.assertEqual((status, out['refused']), (403, 'snapshot_not_permitted'), collection)
-            self.assertEqual(self.fingerprint(), before)
+            layer = {'descriptor_profile': 'aavanam/layer/v1', 'kind': 'layer', 'base': collection, 'units': [ref]}
+            for descriptors in ([snapshot], [layer], [{'descriptor_profile': 'aavanam/base/v1',
+                                                       'kind': 'binding-set', 'bindings': {}}, layer]):
+                before = self.fingerprint()
+                status, out = call(self.hours, 'put', {'descriptors': [json.dumps(d) for d in descriptors]})
+                self.assertEqual((status, out['refused']), (403, 'descriptor_not_permitted'), descriptors)
+                self.assertEqual(self.fingerprint(), before)
         for descriptors in (['not json'], ['[]'], [{}], 'x'):
             status, out = call(self.hours, 'put', {'descriptors': descriptors})
             self.assertEqual((status, out['refused']), (400, 'malformed_request'), descriptors)
@@ -142,6 +147,39 @@ class WriteServiceTest(unittest.TestCase):
         self.assertEqual((status, out['refused'], out['collection']), (403, 'collection_not_permitted', 'sample-catalog'))
         status, out = call(self.catalog, 'publish', {'candidate': 'sha256:' + '0' * 64, 'receipt': snapshot})
         self.assertEqual((status, out['refused']), (403, 'unknown_target'))
+
+    def test_a_writer_at_its_connection_limit_does_not_block_another_writer(self):
+        self.stack.close()
+        self.folder.cleanup()
+        self.folder = tempfile.TemporaryDirectory(prefix='aavanam-writes-')
+        self.stack = Stack(self.folder.name, DRIVER, service_args=('--connections', '2', '--idle-timeout', '1'))
+        catalog, hours = self.stack.sockets['catalog-loader'], self.stack.sockets['hours-loader']
+        idle = [socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) for _ in range(2)]
+        try:
+            for s in idle:
+                s.connect(hours)
+                s.sendall(b'POST /v1/op/put HTTP/1.1\r\n')  # a request line and no headers
+            time.sleep(0.2)
+            extra = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            extra.settimeout(5)
+            extra.connect(hours)
+            try:
+                extra.sendall(b'POST /v1/op/gc_collect HTTP/1.1\r\nContent-Length: 2\r\n\r\n{}')
+            except OSError:
+                pass  # the service closed the connection before the request
+            self.assertEqual(extra.recv(1), b'')  # no response: the service closed the connection over the limit
+            extra.close()
+            status, _ = self.snapshot(catalog, 'sample-catalog', 'The river atlas is on shelf 4.\n')
+            self.assertEqual(status, 200)  # the other writer works
+            for s in idle:
+                s.settimeout(5)
+                while s.recv(4096):  # the idle timeout closes each idle connection
+                    pass
+        finally:
+            for s in idle:
+                s.close()
+        status, _ = self.snapshot(hours, 'sample-hours', 'The reading room opens at 9.\n')
+        self.assertEqual(status, 200)  # the writer has free connections again
 
     def test_each_socket_has_mode_0600(self):
         for path in self.stack.sockets.values():

@@ -7,7 +7,7 @@ The write socket of `aavanam-server` (`--write-socket`, mode `0600`) has no acce
 ## How it works
 
 1. The service reads [writers.json](writers.json). The file gives each writer name and the collections that the writer can change. A writer name with no entry has no socket, so it can change no collection.
-2. The service opens one Unix socket for each writer, `<socket-dir>/<writer>.sock`, with mode `0600`. The service knows the writer from the socket of the connection. It ignores a writer name in a request body or in a header.
+2. The service opens one Unix socket for each writer, `<socket-dir>/<writer>.sock`, with mode `0600`. The service knows the writer from the socket of the connection. It ignores a writer name in a request body or in a header. Each writer has at most 8 open connections (`--connections`). The service closes a new connection over that limit at once, so one writer cannot use the threads of the other writers. The service waits at most 30 seconds for each read of a request (`--idle-timeout`).
 3. Each socket has the paths, the request bodies and the result envelopes of the write socket: `POST /v1/op/<operation>`.
 4. The service finds the collection of the call. If the writer has that collection, the service sends the request body to the write socket with no change, and gives the response of the store with no change.
 5. If the writer does not have that collection, the service refuses the call with a typed reason, and it does not call the store.
@@ -19,7 +19,7 @@ The service does not decide acceptance, and it does not make an activation recor
 
 | Operation | Collection |
 |---|---|
-| `put` | None. A `put` writes content-addressed objects and changes no collection until a snapshot names them. A writer with one or more collections can call `put`. A `put` of a snapshot descriptor gets the reason `snapshot_not_permitted`, because a snapshot names a collection. A writer makes a snapshot with `create_snapshot` |
+| `put` | None. A `put` writes content-addressed objects and changes no collection until a snapshot names them. A writer with one or more collections can call `put`. A `put` of a snapshot or a layer descriptor gets the reason `descriptor_not_permitted`, because a snapshot names a collection and a layer names its base collection. A writer makes a snapshot with `create_snapshot` |
 | `create_snapshot` | The field `collection` of the request |
 | `create_candidate` | The collection of the snapshot in the field `snapshot` |
 | `publish` | The collection of the candidate in the field `candidate` |
@@ -36,7 +36,7 @@ A refusal is a JSON object `{"service": "write-service/v1", "refused": <reason>,
 |---|---|---|
 | `collection_not_permitted` | 403 | The writer does not have the collection of the call, or it has no collection |
 | `operation_not_permitted` | 403 | The operation is not in the table above |
-| `snapshot_not_permitted` | 403 | A `put` request has a snapshot descriptor |
+| `descriptor_not_permitted` | 403 | A `put` request has a snapshot or a layer descriptor |
 | `unknown_target` | 403 | The snapshot or the candidate of the call is not in the job file |
 | `collection_absent` | 400 | A `create_snapshot` request has no collection name |
 | `malformed_request` | 400 | The body is not a JSON object, or it has a duplicate key. Or a descriptor of a `put` is not a JSON object |
@@ -118,3 +118,4 @@ The first line on stdout gives the socket of each writer. Give each writer proce
 - The example is a single process. Its job file is the only record of the snapshots and the candidates that it made. If you lose the file, the service refuses `create_candidate` and `publish` on the earlier snapshots and candidates.
 - A writer that can open the write socket of the store can go around the service. Only the user of the service must have access to that socket.
 - The service does not limit the rate of calls or the size of the job file.
+- The socket of a writer has mode `0600`, so each process of the user of the service can open each socket. The service does not read the credentials of the peer process. Thus, if two writers must not act as each other, run each writer as a different user, and give each user access to its own socket only, for example with a directory for each writer.

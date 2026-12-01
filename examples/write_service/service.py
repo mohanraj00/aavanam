@@ -44,6 +44,11 @@ SERVICE = 'write-service/v1'
 NAME = re.compile(r'[a-z0-9][a-z0-9-]{0,62}')  # a writer name is also the file name of its socket
 PATH = re.compile(r'/v1/op/([a-z_]{1,64})')
 MAX_BODY = 16 << 20  # the default request body limit of the write listener of the driver
+CONNECTIONS = 8  # the default number of open connections of one writer
+IDLE_TIMEOUT = 30.0  # the default seconds that the service waits for each read of a request
+
+# The descriptor kinds that name a collection, and the field of the collection. A `put` cannot write them.
+COLLECTION_KINDS = {'snapshot': 'collection', 'layer': 'base'}
 
 # The operations that the service sends to the store. Each other operation is refused, because it is not a
 # write of one collection: for example `gc_collect` and `remove` change the whole store.
@@ -131,7 +136,7 @@ def collection_of(operation: str, request: dict, jobs: Jobs) -> str | None:
     """The collection that a call writes, or None for `put`.
 
     - `put` writes content-addressed objects. It changes no collection until a snapshot names the objects. A
-      `put` cannot write a snapshot descriptor (see `put_collection`).
+      `put` cannot write a descriptor that names a collection (see `put_collection`).
     - `create_snapshot` names its collection in the field `collection`.
     - `create_candidate` names a snapshot, and `publish` names a candidate. The job file gives their collection.
     """
@@ -150,11 +155,12 @@ def collection_of(operation: str, request: dict, jobs: Jobs) -> str | None:
 
 
 def put_collection(request: dict) -> None:
-    """Refuse a `put` that writes a snapshot descriptor, and each descriptor that the service cannot read.
+    """Refuse a `put` that writes a descriptor that names a collection, and each descriptor that the service
+    cannot read.
 
-    A snapshot descriptor names its collection, and the store accepts it in a `put`. The job file does not
-    record a snapshot of a `put`, so the service gives no permission to it. A writer makes a snapshot with
-    `create_snapshot`, where the service checks the collection."""
+    A snapshot names its collection and a layer names its base collection, and the store accepts both in a
+    `put`. The job file does not record a descriptor of a `put`, so the service gives no permission to it. A
+    writer makes a snapshot with `create_snapshot`, where the service checks the collection."""
     descriptors = request.get('descriptors', [])
     if not isinstance(descriptors, list) or not all(isinstance(d, str) for d in descriptors):
         raise Refused('malformed_request', 400)
@@ -165,8 +171,8 @@ def put_collection(request: dict) -> None:
             raise Refused('malformed_request', 400) from None
         if not isinstance(descriptor, dict):
             raise Refused('malformed_request', 400)
-        if descriptor.get('kind') == 'snapshot':
-            raise Refused('snapshot_not_permitted')
+        if descriptor.get('kind') in COLLECTION_KINDS:
+            raise Refused('descriptor_not_permitted')
     return None
 
 
@@ -206,6 +212,10 @@ def forward(store_socket: str, path: str, body: bytes) -> tuple[int, str, bytes]
 class Handler(http.server.BaseHTTPRequestHandler):
     server: WriterServer
     protocol_version = 'HTTP/1.1'
+
+    def setup(self) -> None:  # each read of the request waits at most the idle timeout of the server
+        self.timeout = self.server.idle_timeout
+        super().setup()
 
     def log_message(self, format: str, *args) -> None:  # the job file is the record, not stderr
         pass
@@ -273,12 +283,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
 
 class WriterServer(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
-    """The listener of one writer. The writer name comes from the listener, never from a request."""
+    """The listener of one writer. The writer name comes from the listener, never from a request.
+
+    Each writer has its own limit of open connections. When a writer has the limit, the service closes each
+    new connection of that writer at once. Thus one writer cannot use the threads of the other writers."""
 
     daemon_threads = True
 
-    def __init__(self, path: Path, writer: str, collections: frozenset[str], store_socket: str, jobs: Jobs):
+    def __init__(self, path: Path, writer: str, collections: frozenset[str], store_socket: str, jobs: Jobs,
+                 connections: int = CONNECTIONS, idle_timeout: float = IDLE_TIMEOUT):
         self.writer, self.collections, self.store_socket, self.jobs = writer, collections, store_socket, jobs
+        self.slots, self.idle_timeout = threading.BoundedSemaphore(connections), idle_timeout
         old = os.umask(0o177)  # mode 0600: only the user of the service can open the socket
         try:
             super().__init__(str(path), Handler)
@@ -289,11 +304,25 @@ class WriterServer(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
         request, _ = super().get_request()
         return request, (self.writer, 0)
 
+    def process_request(self, request, client_address) -> None:
+        if not self.slots.acquire(blocking=False):
+            self.shutdown_request(request)  # the writer has the limit of open connections
+            return
+        super().process_request(request, client_address)
 
-def start(config: dict[str, frozenset[str]], store_socket: str, socket_dir: Path, jobs: Jobs) -> dict[str, WriterServer]:
+    def process_request_thread(self, request, client_address) -> None:
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self.slots.release()
+
+
+def start(config: dict[str, frozenset[str]], store_socket: str, socket_dir: Path, jobs: Jobs,
+          connections: int = CONNECTIONS, idle_timeout: float = IDLE_TIMEOUT) -> dict[str, WriterServer]:
     servers = {}
     for writer, collections in sorted(config.items()):
-        server = WriterServer(socket_dir / f'{writer}.sock', writer, collections, store_socket, jobs)
+        server = WriterServer(socket_dir / f'{writer}.sock', writer, collections, store_socket, jobs,
+                              connections, idle_timeout)
         threading.Thread(target=server.serve_forever, daemon=True).start()
         servers[writer] = server
     return servers
@@ -305,6 +334,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument('--store-socket', required=True, help='the write socket of the store')
     parser.add_argument('--socket-dir', type=Path, required=True, help='the directory of the socket of each writer')
     parser.add_argument('--jobs', type=Path, required=True, help='the append-only job file, in JSON Lines')
+    parser.add_argument('--connections', type=int, default=CONNECTIONS, help='the open connections of one writer')
+    parser.add_argument('--idle-timeout', type=float, default=IDLE_TIMEOUT,
+                        help='the seconds that the service waits for each read of a request')
     args = parser.parse_args(argv)
     try:
         config = load_config(args.config)
@@ -313,7 +345,10 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))  # stop as with Ctrl-C
     jobs = Jobs(args.jobs)
-    servers = start(config, args.store_socket, args.socket_dir, jobs)
+    if args.connections < 1 or args.idle_timeout <= 0:
+        print('write service: --connections and --idle-timeout must be more than 0', file=sys.stderr)
+        return 2
+    servers = start(config, args.store_socket, args.socket_dir, jobs, args.connections, args.idle_timeout)
     print(json.dumps({'service': SERVICE, 'ready': True,
                       'sockets': {w: s.server_address for w, s in servers.items()}}), flush=True)
     try:

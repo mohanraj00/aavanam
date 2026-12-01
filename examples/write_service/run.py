@@ -60,7 +60,8 @@ def unit(socket_path: str, text: str) -> str:
 class Stack:
     """The driver with a write socket, and the write service in front of it."""
 
-    def __init__(self, folder: str, driver: list[str] | None = None, config: Path = HERE / 'writers.json'):
+    def __init__(self, folder: str, driver: list[str] | None = None, config: Path = HERE / 'writers.json',
+                 service_args: tuple[str, ...] = ()):
         root = Path(folder)
         (root / 'store').mkdir(mode=0o700)
         (root / 'writers').mkdir(mode=0o700)
@@ -68,7 +69,7 @@ class Stack:
         self.socket_dir, self.jobs, self.config = root / 'writers', root / 'jobs.jsonl', config
         argv = driver or command('conform', folder)
         self.driver = Driver(argv + ['-storage', 'mem', '-write-socket', self.store_socket])
-        self.service = None
+        self.service, self.service_args = None, list(service_args)
         try:
             self.start_service()
         except BaseException:
@@ -78,7 +79,7 @@ class Stack:
     def start_service(self) -> None:
         self.service = subprocess.Popen(
             [sys.executable, '-B', str(HERE / 'service.py'), '--config', str(self.config), '--store-socket',
-             self.store_socket, '--socket-dir', str(self.socket_dir), '--jobs', str(self.jobs)],
+             self.store_socket, '--socket-dir', str(self.socket_dir), '--jobs', str(self.jobs), *self.service_args],
             stdout=subprocess.PIPE, text=True)
         ready = json.loads(self.service.stdout.readline() or '{}')
         if ready.get('ready') is not True:
