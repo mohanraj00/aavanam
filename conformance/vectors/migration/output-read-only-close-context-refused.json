@@ -1,0 +1,36 @@
+{
+  "format": "aavanam-vector/v1",
+  "title": "A read-only local output store refuses close_context",
+  "clauses": [
+    "BUN-RO-1",
+    "DEV-RO-1",
+    "BUN-RO-3",
+    "STS-MAL-5",
+    "CTX-LIF-3"
+  ],
+  "provenance": {
+    "type": "spec",
+    "note": "BUN-RO-3 applies before CTX-LIF-3 checks the type of context."
+  },
+  "profile": "aavanam/device-sqlite/v1",
+  "release": "0.6.0",
+  "steps": [
+    {
+      "store": "output",
+      "operation": "close_context",
+      "request": {
+        "context": false
+      },
+      "expect": {
+        "status": "unsupported",
+        "reasons": [
+          "read_only_mode"
+        ],
+        "items": [],
+        "store_unchanged": true
+      }
+    }
+  ],
+  "device_read_only": true,
+  "pair": "migration/output-usual-close-context-ok"
+}

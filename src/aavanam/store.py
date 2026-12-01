@@ -52,7 +52,7 @@ LOG_COLUMNS = ('activation', 'collection', 'previous_head', 'head')
 MEMBER_FIELDS = ('units', 'schemas', 'relation_sets', 'overlay_sets', 'observations', 'native_mappings')
 # The operations that write to a store, refused on a device store (BUN-IMP-6)
 WRITES = ('put', 'create_snapshot', 'create_candidate', 'publish')
-# The other operations that can write a row on a device or local output store (DEV-RO-3).
+# The other operations that can write a row on a device or local output store (BUN-RO-3).
 MODE_WRITES = ('import', 'open_context', 'close_context', 'execution_inputs', 'build_inputs', 'activate_set', 'gc_collect')
 # The operations that read the store and its catalog, not a read context (LIF-ITM-4)
 STORE_READS = ('snapshot_changes', 'item_history')
@@ -490,7 +490,7 @@ def unb64(text) -> bytes:
 class Store:
     """One store with one role (BUN-IMP-5). A device store creates its local output store at `output`, with
     `output_path`. A local output store reads the objects and bytes of its `device` also (BUN-IMP-8).
-    With `read_only=True`, a device store and its output store open existing files (DEV-RO-1)."""
+    With `read_only=True`, a device store and its output store open existing SQLite files (BUN-RO-1)."""
 
     def __init__(self, path: str = ':memory:', debug: bool = False, role: str = 'writer', output_path: str = ':memory:',
                  device: Store | None = None, profiles=PROFILES, *, read_only: bool = False):
@@ -499,7 +499,7 @@ class Store:
         if role == 'output' and (device.role != 'device' or device.output is not None):
             raise ValueError('only a device store creates its local output store (BUN-IMP-5)')
         if role == 'writer' and read_only:
-            raise ValueError('read-only mode applies to a device store and its local output store (DEV-RO-1)')
+            raise ValueError('read-only mode applies to a device store and its local output store (BUN-RO-1)')
         if role == 'device' and path != ':memory:' and os.path.realpath(path) == os.path.realpath(output_path):
             raise ValueError('a device store and its local output store have separate databases (BUN-IMP-7)')
         if set(profiles) - set(PROFILES):
@@ -533,7 +533,7 @@ class Store:
             raise UnsupportedStore(f'the store file has the form version {found}, which this implementation does not know (MIG-STG-7)')
         # MIG-STG-1, MIG-STG-2: the store finds the tables that a file of an earlier release does not have, and
         # it adds each one. A statement adds a table only one time, also if two programs open the file together.
-        if not self._read_only:  # DEV-RO-1: do not add tables or migrate a file in read-only mode
+        if not self._read_only:  # BUN-RO-1: open the existing SQLite file without a write
             self.db.executescript(SCHEMA)
             self.db.execute('PRAGMA secure_delete = ON')  # a removed producer object leaves no bytes in a free page (PRD-RMV-3)
             self.migrate_capabilities()
@@ -733,7 +733,7 @@ class Store:
 
     def removal_epoch(self) -> int:
         """A number that each `remove` and each `gc_collect` that removes content increments."""
-        if not self.has_table('removal_epoch'):  # DEV-RO-2: an earlier read-only file has count zero
+        if not self.has_table('removal_epoch'):  # BUN-RO-2: an earlier read-only file has count zero
             return 0
         return self.db.execute('SELECT epoch FROM removal_epoch').fetchone()[0]
 
@@ -757,7 +757,7 @@ class Store:
         have the object (REL-RMV-7). Only a writer store has removal records (REL-RMV-1)."""
         if self.gone is None:
             self.gone = ({r for (r,) in self.db.execute('SELECT ref FROM removals WHERE ref NOT IN (SELECT ref FROM objects)')}
-                         if self.has_table('removals') else set())  # DEV-RO-2
+                         if self.has_table('removals') else set())  # BUN-RO-2
         return self.gone
 
     def gone_in(self, roots) -> list[str]:
@@ -935,7 +935,7 @@ class Store:
         if operation in ('activate_set', 'active_set') and self.role != 'device':
             raise fail('unsupported_role')  # BUN-SET-1: after STS-MAL-5, before the request
         if self._read_only and (operation in WRITES or operation in MODE_WRITES):
-            raise fail('read_only_mode')  # DEV-RO-3: after the role checks, before request validation
+            raise fail('read_only_mode')  # BUN-RO-3: after the role checks, before request validation
         if not isinstance(request, dict) and not (operation == 'import' and is_raw(request)):  # BUN-RAW-4
             raise fail('field_type')
         return self.marked(detached(method(request)), request)  # a caller cannot change the cached descriptors (CTX-OPN-2)

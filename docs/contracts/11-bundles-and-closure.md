@@ -6,6 +6,8 @@ State: normative. Prefix: `BUN`. Profile: `aavanam/base/v1`.
 
 This document defines capability closure, bundle manifests, export, the filtered export, license and redistribution status, import, the bundle update of a device store, the delta export, the raw bundle form, the removal of content from a device store, excerpt objects and the active set of a device store. A device store takes its content only from `import`. Local outputs stay separate.
 
+This document also defines the optional read-only mode of a device store or its local output store.
+
 ## Topics
 
 | Topic | Subject |
@@ -16,6 +18,7 @@ This document defines capability closure, bundle manifests, export, the filtered
 | `RED` | License and redistribution status in an export |
 | `FLT` | The filtered export |
 | `IMP` | Import, the store roles and integrity |
+| `RO` | Read-only mode |
 | `UPD` | The bundle update of a device store |
 | `DLT` | The delta export and the import of a delta bundle |
 | `RAW` | The raw bundle form |
@@ -136,6 +139,24 @@ On a device store with an `ok` import of B, a read context with the roots of B h
 **BUN-IMP-12.** Before a store uses payload bytes of a descriptor in a read operation, it MUST do each deferred check of that descriptor only. A check of a different descriptor MUST NOT affect this read, even if both descriptors name the same payload digest. A local output store MUST include the deferred checks of the descriptor in its device store and use the bytes of both stores (BUN-IMP-8). This rule applies also if the local output store had the bytes before the device import. If a check fails or still needs absent bytes, the store MUST treat the payload bytes as absent for this descriptor. Thus a read that needs these bytes gives status `not_found` and reason `payload_missing`. Search follows its rule for absent bytes. Before an export includes payload bytes, it MUST apply these checks to each descriptor in the closure of its bundle roots that names the digest (BUN-FLT-3 rule 2 for a filtered export). If any descriptor in this closure fails a check or still needs absent bytes, the export MUST withhold each payload digest of that descriptor (BUN-RED-7). This rule applies also if a descriptor that passes its checks shares the digest. A descriptor outside the closure of the bundle roots MUST NOT affect the export. A read MUST NOT remove a deferred check or change either store.
 
 Note: An `ok` import can keep a descriptor of absent bytes. The local output store can already have those bytes. The checks of the descriptor itself run at import (STS-MAL-3, except the payload bytes step). The deferred checks of that descriptor run before new bytes enter the store (BUN-IMP-10) and before the local output store uses bytes for that descriptor that it already has (BUN-IMP-12). Thus the store never serves bytes for a descriptor before each check of that descriptor passes. A different descriptor with the same digest does not block a read. An export has one payload entry per digest, so it withholds a shared digest if any descriptor in its requested closure cannot use those bytes. The importer can find the deferred digests in the `withheld` field of the bundle that it supplied.
+
+### Read-only mode
+
+**BUN-RO-1.** A device store or a local output store MAY offer read-only mode. If a store offers it, the store MUST let the caller select the mode at the open. The rules of BUN-RO-2 to BUN-RO-4 apply for the life of that open. If the caller does not select the mode, the store opens in the usual mode.
+
+**BUN-RO-2.** In read-only mode, a read MUST NOT add, change or remove a derived row. A read MUST give the same result as in the usual mode on the same content and in the same read context. If derived rows are absent, the store MUST read the objects or payload bytes that it needs (MIG-STG-4).
+
+**BUN-RO-3.** In read-only mode, the store MUST refuse an operation that its role permits and that can write a row other than a derived row. The table lists these operations. The result MUST give status `unsupported` with one reason, `read_only_mode`. This includes status `unsupported` for `close_context` in the operation table of document 03. The result MUST have no items and no lock. The store MUST leave the device store and the local output store unchanged (STS-ENV-4). The store MUST apply this check after the operation and role checks of STS-MAL-5 and before it validates the request. The check also applies to a request that would write no row in the usual mode.
+
+| Store | Operations that give `read_only_mode` |
+|---|---|
+| Device and local output | `import`, `open_context`, `close_context`, `execution_inputs`, `build_inputs` |
+| Device only | `activate_set`, `gc_collect` |
+| Local output only | `put`, `create_snapshot`, `create_candidate`, `publish` |
+
+The usual role refusals apply. For example, `put` on the device store gives `read_only_store` (BUN-IMP-6).
+
+**BUN-RO-4.** For a read that needs a context, the caller MUST give the identity of an open read context that the store already has (CTX-OPN-3). The caller can record the identity when it opens the context in the usual mode. The store MUST apply the usual rules for the life, members and capabilities of that context. When the operation checks the context, an absent or ended context gives `failed` with reason `context_expired` (CTX-LIF-5). An operation that reads without a context, for example `active_set`, uses its usual request.
 
 ### Bundle update
 

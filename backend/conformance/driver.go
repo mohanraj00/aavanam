@@ -88,7 +88,7 @@ type message struct {
 	Bundle json.RawMessage `json:"bundle"`
 	// Path is the stored form of the command `restore`: a file or a folder of a release store.
 	Path string `json:"path"`
-	// ReadOnly selects the device mode of DEV-RO-1 in a restore.
+	// ReadOnly selects the device mode of BUN-RO-1 in a restore.
 	ReadOnly bool `json:"read_only"`
 }
 

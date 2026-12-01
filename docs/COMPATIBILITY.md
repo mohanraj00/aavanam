@@ -97,7 +97,7 @@ The optional `filter` field of `search_text` is a compatible addition for 1.x (C
 
 ### Minor version 20 adds a read-only mode of the device store
 
-Minor version 20 adds the reason `read_only_mode` and permits `unsupported` for `close_context` in read-only mode (DEV-RO-1 to DEV-RO-4). This is a compatible addition. A caller selects the mode at the open, and a store opened in the usual mode keeps each result. "The device layout" gives the details.
+Minor version 20 adds optional read-only mode for the device store and the local output store (BUN-RO-1 to BUN-RO-4). It adds the reason `read_only_mode` and permits `unsupported` for `close_context` in this mode (BUN-RO-3). This is a compatible addition. A caller selects the mode at the open. The usual mode keeps each result. "The device layout" gives the SQLite rules.
 
 ## The bundle forms
 
@@ -129,11 +129,11 @@ Status: stable. Identity: `aavanam/device-sqlite/v1` (document 21).
 The evidence:
 
 - CI runs each vector on the device store of `reference/`, with the vectors of `reference/conformance/passing.txt` (`make check-device`). The vectors of `devices` import bundles into the two files and read them. The vectors `migration/device-delta-import-ok.json` and `migration/device-read-ok.json` open the two files of release 0.6.0 and read them.
-- The vector `migration/device-read-only-refused.json` checks reads and write refusals in read-only mode on the files of release 0.6.0. The Go tests of `reference/device` and `reference/internal/devicetest` also check the tables, the column types and the file bytes.
+- The vector `migration/device-read-only-refused.json` checks reads and the import refusal in read-only mode on the files of release 0.6.0. The other read-only vectors in `migration` check all other refusals in BUN-RO-3 and the check order in STS-MAL-5. The Go tests of `reference/device` and `reference/internal/devicetest` also check the tables, the column types and the file bytes.
 
 Compatible additions: a later version of the layout can add a table or a `meta` row. A store of the later version opens a file of an earlier version (DEV-MIG-1, DEV-MIG-2). A reader of an earlier version reads a file of a later version, as DEV-LAY-6 states for the table `context_ends`.
 
-Read-only mode is a compatible addition for 1.x (DEV-RO-1 to DEV-RO-4). The caller selects the mode explicitly at the open. Existing callers use the usual mode. Existing files and bundles keep their form. Minor version 20 of the base profile adds `read_only_mode` and permits `unsupported` for `close_context` in this mode.
+In the device layout, the mode of BUN-RO-1 applies to both files (DEV-RO-1). The caller selects the mode at the open. Existing callers use the usual mode. Existing files and bundles keep their form.
 
 The Go device store supports `aavanam/device-sqlite/v1` files. This includes files from before `context_ends`. The Python reference store supports its device and output files from release 0.5.0 and later. These files have SQLite `user_version` 0. Python can read files that have no `removal_epoch` or `removals` table. Both implementations need the `capabilities` column of `contexts` to read a saved context.
 

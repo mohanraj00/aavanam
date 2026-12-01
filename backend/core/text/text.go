@@ -267,7 +267,7 @@ func SearchText(c *ops.Call) envelope.Envelope {
 		}
 	}
 	filled := map[string]bool{}
-	fillIndex := indexed && !c.Store.ReadOnly() // DEV-RO-2: scan unindexed bytes without updating the index
+	fillIndex := indexed && !c.Store.ReadOnly() // BUN-RO-2: scan unindexed bytes without updating the index
 	var items []envelope.Item
 	for len(read) > 0 {
 		// One read gives the bytes of a group of members, up to readBytes of declared payload size.

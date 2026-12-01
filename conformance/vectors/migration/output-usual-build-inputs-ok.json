@@ -1,0 +1,97 @@
+{
+  "format": "aavanam-vector/v1",
+  "title": "A local output store in usual mode accepts build_inputs",
+  "clauses": [
+    "BUN-RO-1",
+    "LCK-BLD-3",
+    "KND-DEP-3",
+    "BUN-IMP-8",
+    "CTX-OPN-2"
+  ],
+  "provenance": {
+    "type": "spec",
+    "note": "The release defines the references. LCK-BLD-3 gives the lock and the items of its closure."
+  },
+  "profile": "aavanam/base/v1",
+  "release": "0.6.0",
+  "steps": [
+    {
+      "store": "output",
+      "operation": "open_context",
+      "request": {
+        "roots": [
+          {
+            "$ref": "s1"
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "s1"
+              }
+            }
+          }
+        ]
+      },
+      "as_context": "oc1"
+    },
+    {
+      "store": "output",
+      "operation": "build_inputs",
+      "request": {
+        "context": {
+          "$context": "oc1"
+        },
+        "inputs": [
+          {
+            "$ref": "u1"
+          }
+        ],
+        "consumer": "sample/consumer/v1",
+        "completeness": "aavanam/closure-only/v1"
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "u1"
+              }
+            }
+          },
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "b1"
+              }
+            }
+          },
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "d1"
+              }
+            }
+          }
+        ],
+        "unordered": true
+      },
+      "lock_store": "output"
+    }
+  ]
+}

@@ -180,7 +180,7 @@ class ReleaseFile(unittest.TestCase):
 
 
 class ReadOnlyReleasePair(unittest.TestCase):
-    """DEV-RO-1 to DEV-RO-4: an earlier device store reads its existing context without a write."""
+    """BUN-RO-1 to BUN-RO-4: an earlier device store reads its existing context without a write."""
 
     def copy_pair(self, folder):
         files = [Path(folder) / name for name in ('device.sqlite', 'output.sqlite')]
@@ -222,7 +222,7 @@ class ReadOnlyReleasePair(unittest.TestCase):
                     refusals += [('remove', role, role), ('producer_put', 'producer_section_absent', 'producer_section_absent')]
                     refusals += [(op, 'read_only_store', mode) for op in ('put', 'create_snapshot', 'create_candidate', 'publish')]
                     refusals += [(op, mode, role) for op in ('activate_set', 'gc_collect')]
-                    # STS-MAL-5 and DEV-RO-3: the role and mode checks precede request validation.
+                    # STS-MAL-5 and BUN-RO-3: the role and mode checks precede request validation.
                     for column, store in enumerate((reader, reader.output)):
                         for op, *reasons in refusals:
                             with self.subTest(role=store.role, operation=op):
@@ -238,7 +238,7 @@ class ReadOnlyReleasePair(unittest.TestCase):
             self.assertEqual(digests(), before)
 
     def test_read_only_files_without_removal_tables(self):
-        """DEV-RO-2: an earlier file with no removal tables has no removal count or records."""
+        """BUN-RO-2: an earlier file with no removal tables has no removal count or records."""
         contexts = json.loads((RELEASE / 'reference' / 'contexts.json').read_text())
         root = json.loads((RELEASE / 'bundles' / 'x1.json').read_text())['roots'][0]
         with tempfile.TemporaryDirectory() as folder:
@@ -274,7 +274,7 @@ class ReadOnlyReleasePair(unittest.TestCase):
 
     @unittest.skipIf(os.geteuid() == 0, 'root can write to the directory')
     def test_read_only_wal_in_directory_without_write_permission(self):
-        """DEV-RO-1: WAL needs sidecar files that SQLite cannot create in this directory."""
+        """SQLite: WAL needs sidecar files that SQLite cannot create in this directory."""
         with tempfile.TemporaryDirectory() as folder:
             device, output = self.copy_pair(folder)
             paths = (device, output)

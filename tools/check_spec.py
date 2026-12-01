@@ -393,7 +393,7 @@ def is_entry(value) -> bool:
 
 # The reasons of the whole-operation outcomes that STS-ENV-3 rule 1 names, with STS-MAL-5
 WHOLE_OUTCOMES = {'context_expired', 'deadline_exceeded', 'storage_error', 'unsupported_operation', 'reserved_profile',
-                  'read_only_store'}
+                  'read_only_store', 'read_only_mode'}
 
 
 def check_reduction(where: str, operation: str, status: str, codes: list[str], items: list[dict],
@@ -673,10 +673,13 @@ def check_vectors(clauses: set[str], withdrawn: set[str], root: Path = VECTORS) 
                     errors.append(f'{at}: put needs descriptors, each with one of value or raw, and a string as')
                     entries = []
                 items = expect.get('items') if isinstance(expect, dict) else None
-                refused = isinstance(expect, dict) and expect.get('reasons') == ['read_only_store']
-                if refused and items != []:
+                codes = expect.get('reasons') if isinstance(expect, dict) else None
+                if codes == ['read_only_store'] and items != []:
                     errors.append(f'{at}: a put that gives read_only_store has no items (BUN-IMP-6)')
-                elif not refused and (not isinstance(items, list) or len(items) != len(entries)):
+                elif codes == ['read_only_mode'] and items != []:
+                    errors.append(f'{at}: a put that gives read_only_mode has no items (BUN-RO-3)')
+                elif codes not in (['read_only_store'], ['read_only_mode']) and (
+                        not isinstance(items, list) or len(items) != len(entries)):
                     errors.append(f'{at}: put needs one expected item for each descriptor')
                 if status == 'ok':
                     bound |= {e['as'] for e in entries if 'as' in e}

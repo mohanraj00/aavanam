@@ -920,7 +920,7 @@ def run_vector(adapter, vid: str, vector: dict) -> list[str]:
             if vector.get('device_read_only'):
                 restored = adapter.restore(release, device_read_only=True)
                 if 'device' not in restored or 'output' not in restored:
-                    return ['the adapter did not restore the device and output stores in read-only mode (DEV-RO-1)']
+                    return ['the adapter did not restore the device and output stores in read-only mode (BUN-RO-1, DEV-RO-1)']
             else:
                 restored = adapter.restore(release)
         except Exception as e:  # noqa: BLE001  a stored form that does not open fails this vector only

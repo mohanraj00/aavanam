@@ -1,0 +1,44 @@
+{
+  "format": "aavanam-vector/v1",
+  "title": "A read-only local output store refuses create_candidate",
+  "clauses": [
+    "BUN-RO-1",
+    "DEV-RO-1",
+    "BUN-RO-3",
+    "STS-MAL-5"
+  ],
+  "provenance": {
+    "type": "spec",
+    "note": "BUN-RO-3 gives the refusal for this operation and role. The store leaves both stores unchanged."
+  },
+  "profile": "aavanam/device-sqlite/v1",
+  "release": "0.6.0",
+  "steps": [
+    {
+      "store": "output",
+      "operation": "create_candidate",
+      "request": {
+        "snapshot": {
+          "$ref": "s1"
+        },
+        "checks": [
+          {
+            "$ref": "chk"
+          }
+        ],
+        "policy": "example/review-board/v1",
+        "expected_head": null
+      },
+      "expect": {
+        "status": "unsupported",
+        "reasons": [
+          "read_only_mode"
+        ],
+        "items": [],
+        "store_unchanged": true
+      }
+    }
+  ],
+  "device_read_only": true,
+  "pair": "migration/writer-usual-create-candidate-ok"
+}

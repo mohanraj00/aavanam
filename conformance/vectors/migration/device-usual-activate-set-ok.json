@@ -1,0 +1,44 @@
+{
+  "format": "aavanam-vector/v1",
+  "title": "A device store in usual mode writes an active set",
+  "clauses": [
+    "BUN-RO-1",
+    "BUN-SET-3",
+    "BUN-SET-4"
+  ],
+  "provenance": {
+    "type": "spec",
+    "note": "The release supplies the imported root. BUN-SET-4 gives one item for that root."
+  },
+  "profile": "aavanam/base/v1",
+  "release": "0.6.0",
+  "steps": [
+    {
+      "store": "device",
+      "operation": "activate_set",
+      "request": {
+        "set_id": "2026-12-01",
+        "roots": [
+          {
+            "$ref": "s1"
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "s1"
+              }
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

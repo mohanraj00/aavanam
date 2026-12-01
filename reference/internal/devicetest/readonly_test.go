@@ -118,13 +118,13 @@ func compareReads(t *testing.T, dir string, usual, readOnly *ops.Store, before [
 				t.Errorf("read-only result = %s\nusual result = %s", got.JSON(), want.JSON())
 			}
 			if after := fileDigests(t, dir); after != before {
-				t.Errorf("%s changed a database file (DEV-RO-2)", test.op)
+				t.Errorf("%s changed a database file (BUN-RO-2)", test.op)
 			}
 		})
 	}
 }
 
-// DEV-RO-1, DEV-RO-2 and DEV-RO-4: the reads use the context that release 0.6.0 saved.
+// DEV-RO-1, BUN-RO-2 and BUN-RO-4: the reads use the context that release 0.6.0 saved.
 func TestReadOnlyReleaseReads(t *testing.T) {
 	var contexts map[string]map[string]string
 	var bundle struct {
@@ -193,7 +193,7 @@ func TestReadOnlyReleaseReads(t *testing.T) {
 	}
 }
 
-// DEV-RO-2: reads parse an uncached table on either store. A semantic search can read in an
+// BUN-RO-2: reads parse an uncached table on either store. A semantic search can read in an
 // existing context of the retrieval index profile.
 func TestReadOnlyTableAndIndex(t *testing.T) {
 	dir := copyReleaseDevice(t)
@@ -231,11 +231,11 @@ func TestReadOnlyTableAndIndex(t *testing.T) {
 	}
 	closeReadOnly()
 	if fileDigests(t, dir) != before {
-		t.Error("a read or close changed a database file (DEV-RO-1, DEV-RO-2)")
+		t.Error("a read or close changed a database file (DEV-RO-1, BUN-RO-2)")
 	}
 }
 
-// DEV-RO-3 and DEV-RO-4: role refusals take priority. Each potential write is refused
+// BUN-RO-3 and BUN-RO-4: role refusals take priority. Each potential write is refused
 // before request validation. A read with no stored context gives context_expired.
 func TestReadOnlyRefusals(t *testing.T) {
 	dir := copyReleaseDevice(t)
@@ -270,6 +270,6 @@ func TestReadOnlyRefusals(t *testing.T) {
 	}
 	closePair()
 	if fileDigests(t, dir) != before {
-		t.Error("a refusal changed a database file (DEV-RO-3)")
+		t.Error("a refusal changed a database file (BUN-RO-3)")
 	}
 }

@@ -39,7 +39,7 @@ var Sections = []string{"serving", "evidence"}
 // writes has the operations that a device store refuses (BUN-IMP-6).
 var writes = map[string]bool{"put": true, "create_snapshot": true, "create_candidate": true, "publish": true}
 
-// modeWrites has the additional operations that can write to the device or output file (DEV-RO-3).
+// modeWrites has the additional operations that can write to the device or output file (BUN-RO-3).
 var modeWrites = map[string]bool{"import": true, "open_context": true, "close_context": true,
 	"execution_inputs": true, "build_inputs": true, "activate_set": true, "gc_collect": true}
 
@@ -187,7 +187,7 @@ func New(role Role, storage Storage, registry *Registry) *Store {
 		cache: map[string]jsontext.Value{}, memo: map[memoKey]any{}}
 }
 
-// ReadOnly reports whether the backing store opened in read-only mode (DEV-RO-1).
+// ReadOnly reports whether the backing store opened in read-only mode (BUN-RO-1).
 func (s *Store) ReadOnly() bool {
 	mode, ok := s.Storage.(interface{ ReadOnly() bool })
 	return ok && mode.ReadOnly()
@@ -484,7 +484,7 @@ func (s *Store) once(ctx context.Context, name string, operation jsontext.Value,
 	case handler == nil:
 		Fail("unsupported_operation") // a store that does not have each operation of the base profile
 	case (writes[name] || modeWrites[name]) && s.ReadOnly():
-		Fail("read_only_mode") // DEV-RO-3: after the role checks, before request validation
+		Fail("read_only_mode") // BUN-RO-3: after the role checks, before request validation
 	}
 	if formError != nil {
 		Fail(formError.Codes...) // NET-TRN-2

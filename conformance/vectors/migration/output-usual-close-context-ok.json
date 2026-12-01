@@ -1,0 +1,59 @@
+{
+  "format": "aavanam-vector/v1",
+  "title": "A local output store in usual mode closes an open context",
+  "clauses": [
+    "BUN-RO-1",
+    "CTX-LIF-3",
+    "CTX-OPN-2",
+    "BUN-IMP-8"
+  ],
+  "provenance": {
+    "type": "spec",
+    "note": "CTX-LIF-3 gives ok with no items for an open context."
+  },
+  "profile": "aavanam/base/v1",
+  "release": "0.6.0",
+  "steps": [
+    {
+      "store": "output",
+      "operation": "open_context",
+      "request": {
+        "roots": [
+          {
+            "$ref": "s1"
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "s1"
+              }
+            }
+          }
+        ]
+      },
+      "as_context": "oc1"
+    },
+    {
+      "store": "output",
+      "operation": "close_context",
+      "request": {
+        "context": {
+          "$context": "oc1"
+        }
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": []
+      }
+    }
+  ]
+}

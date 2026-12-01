@@ -2,16 +2,18 @@
   "format": "aavanam-vector/v1",
   "title": "A read-only device store reads an existing context and refuses writes",
   "clauses": [
+    "BUN-RO-1",
     "DEV-RO-1",
-    "DEV-RO-2",
-    "DEV-RO-3",
-    "DEV-RO-4",
+    "BUN-RO-2",
+    "BUN-RO-3",
+    "BUN-RO-4",
+    "STS-MAL-5",
     "MIG-STG-4",
     "CRD-TXT-4"
   ],
   "provenance": {
     "type": "spec",
-    "note": "The release store definition gives the content and the open context. DEV-RO-2 gives the usual read results. DEV-RO-3 gives the write refusals."
+    "note": "The release store definition gives the content and the open context. BUN-RO-2 gives the usual read results. BUN-RO-3 gives the import refusal."
   },
   "profile": "aavanam/device-sqlite/v1",
   "release": "0.6.0",

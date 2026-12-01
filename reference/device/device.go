@@ -155,7 +155,7 @@ func Open(dir string) (device, output *Store, err error) {
 }
 
 // OpenReadOnly opens both existing files without write access (DEV-RO-1).
-// For an operation that needs a context, use the identity of an existing open context (DEV-RO-4).
+// For an operation that needs a context, use the identity of an existing open context (BUN-RO-4).
 func OpenReadOnly(dir string) (device, output *Store, err error) {
 	return openStores(dir, true)
 }
@@ -580,7 +580,7 @@ const members = `SELECT DISTINCT c.member FROM main.contexts x, json_each(x.root
 	JOIN main.closures c ON c.root = unhex(substr(r.value, 8)) WHERE x.id = ?1`
 
 // uncachedRoots selects the context roots whose closures the store must walk
-// (DEV-LAY-4, DEV-RO-2 and MIG-STG-4).
+// (DEV-LAY-4, BUN-RO-2 and MIG-STG-4).
 const uncachedRoots = `SELECT r.value FROM main.contexts x, json_each(x.roots) r WHERE x.id = ?1
 	AND NOT EXISTS (SELECT 1 FROM main.closures c WHERE c.root = unhex(substr(r.value, 8)))`
 

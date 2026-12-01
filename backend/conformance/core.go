@@ -45,7 +45,7 @@ type Core struct {
 	// Stored makes the storage of each store from a stored form that an earlier release wrote (MIG-VER-1).
 	// A driver whose storage has no stored form leaves it nil.
 	Stored func(path string) (map[string]Backing, error)
-	// StoredReadOnly opens the stored form of a device store in read-only mode (DEV-RO-1).
+	// StoredReadOnly opens the stored form of a device store in read-only mode (BUN-RO-1).
 	StoredReadOnly func(path string) (map[string]Backing, error)
 	// Debug lets a defect of an operation stop the driver, in place of `storage_error`.
 	Debug bool
@@ -97,7 +97,7 @@ func (c *Core) Restore(path string) (bool, error) {
 	return c.restore(path, c.Stored)
 }
 
-// RestoreReadOnly makes each store from the stored form at path in read-only mode (DEV-RO-1).
+// RestoreReadOnly makes each store from the stored form at path in read-only mode (BUN-RO-1).
 func (c *Core) RestoreReadOnly(path string) (bool, error) {
 	return c.restore(path, c.StoredReadOnly)
 }

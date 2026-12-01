@@ -6,7 +6,7 @@ State: normative. Prefix: `DEV`. Profile: `aavanam/device-sqlite/v1`.
 
 This document defines a storage layout for a device store and its local output store (BUN-IMP-5): two SQLite database files, their tables, the FTS5 index for `search_text`, the transaction of an import and the record of the active set. The layout has the profile `aavanam/device-sqlite/v1`. Its clauses are not part of the base profile.
 
-Documents 11 and 20 give the behavior of a device store. DEV-RO-3 adds the reason `read_only_mode` for read-only mode. It also permits status `unsupported` for `close_context` in that mode. A device store with a different storage does not declare this layout profile, and the base profile still applies to it.
+This document adds no operation, no status and no reason. Documents 11 and 20 give the behavior of a device store. A device store with a different storage does not declare this layout profile, and the base profile still applies to it.
 
 ## Topics
 
@@ -146,18 +146,6 @@ A store of this version MUST open such a file, and document 25 gives the results
 
 ### Read-only mode
 
-**DEV-RO-1.** A store of this layout MUST let the caller select read-only mode at the open. The mode applies to the device store and its local output store for the life of that open. In this mode, the store MUST open both existing database files with no write access. It MUST NOT create either database file or change its bytes at the open, in a call or at the close. If SQLite cannot read a file without write access, the open MUST fail. The usual mode applies when the caller does not select read-only mode.
+**DEV-RO-1.** If the caller selects read-only mode (BUN-RO-1), a store of this layout MUST open both existing database files with no write access. The mode applies to both files for the life of the open. The store MUST NOT create either database file or change its bytes at the open, in a call or at the close. The permission to write derived rows in DEV-LAY-4 applies only in the usual mode (BUN-RO-2). BUN-RO-3 and BUN-RO-4 give the rules for calls in read-only mode.
 
-**DEV-RO-2.** In read-only mode, a read MUST NOT add, change or remove a derived row. It MUST give the same result as the usual mode on the same content and in the same read context. It reads the objects and payload bytes if derived rows are absent (MIG-STG-4). For example, it scans the payload bytes for a text match if the index has no record of the digest. This rule limits the permission to write derived data in DEV-LAY-4 and MIG-STG-4.
-
-**DEV-RO-3.** In read-only mode, an operation that the role permits and that can write a row other than a derived row MUST give status `unsupported` with one reason, `read_only_mode`. The result MUST have no items and no lock. The store applies this check after the operation and role checks of STS-MAL-5 and before it validates the request. It applies also to a request that would write no row in the usual mode.
-
-| Store | Operations that give `read_only_mode` |
-|---|---|
-| Device and local output | `import`, `open_context`, `close_context`, `execution_inputs`, `build_inputs` |
-| Device only | `activate_set`, `gc_collect` |
-| Local output only | `put`, `create_snapshot`, `create_candidate`, `publish` |
-
-The usual role refusals still apply. For example, `put` on the device store gives `read_only_store` (BUN-IMP-6).
-
-**DEV-RO-4.** For a read that needs a context, the caller MUST give the identity of an open read context that the store already has (CTX-OPN-3). The caller can record that identity when it opens the context in the usual mode. The store MUST apply the usual rules for the life, members and capabilities of that context. When the operation checks the context, an absent or ended context gives `failed` with reason `context_expired` (CTX-LIF-5). An operation that reads without a context, for example `active_set`, still uses its usual request.
+SQLite MAY create the `-wal` and `-shm` sidecar files if the folder permits it. In a folder with no write permission, the open MUST fail if SQLite needs sidecar files that it cannot use or create. The open MUST also fail if SQLite cannot read either database file without write access.
