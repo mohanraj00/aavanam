@@ -1,0 +1,31 @@
+{
+  "format": "aavanam-vector/v1",
+  "title": "active_set with a request field gives unknown_field",
+  "clauses": [
+    "BUN-SET-5"
+  ],
+  "provenance": {
+    "type": "spec",
+    "note": "Derived from the cited clauses and the planted data."
+  },
+  "profile": "aavanam/base/v1",
+  "payloads": {},
+  "steps": [
+    {
+      "operation": "active_set",
+      "store": "device",
+      "request": {
+        "set_id": "2026-12-01"
+      },
+      "expect": {
+        "status": "failed",
+        "reasons": [
+          "unknown_field"
+        ],
+        "items": [],
+        "store_unchanged": true
+      }
+    }
+  ],
+  "pair": "devices/active-set-ok"
+}

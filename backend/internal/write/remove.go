@@ -152,8 +152,8 @@ func payloadsOf(r ops.Reader, refs []string, into set) {
 	}
 }
 
-// retainedRoots returns the retained roots of `gc_collect`: LIF-GC-2 for a writer store, and rules 1 and 3
-// of BUN-RMV-1 for a device store. `own` has the objects that the store keeps.
+// retainedRoots returns the retained roots of `gc_collect`: LIF-GC-2 for a writer store, and rules 1, 3
+// and 4 of BUN-RMV-1 for a device store. `own` has the objects that the store keeps.
 func retainedRoots(c *ops.Call, tx ops.Tx, own map[string]string) []string {
 	requested, named := c.Request.Get("roots")
 	roots := ops.Strings(requested)
@@ -165,6 +165,10 @@ func retainedRoots(c *ops.Call, tx ops.Tx, own map[string]string) []string {
 					roots = append(roots, root)
 				}
 			}
+		}
+		if record, has := tx.(ops.ActiveSetReader); has {
+			_, active, _ := record.ActiveSet()
+			roots = append(roots, active...) // rule 4 (BUN-SET-6)
 		}
 		return roots
 	}

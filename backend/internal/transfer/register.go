@@ -8,6 +8,8 @@ import "github.com/mohanraj00/aavanam/backend/core/ops"
 func Register(r *ops.Registry) {
 	r.Handle("export", Export)
 	r.Handle("import", Import)
+	r.Handle("activate_set", ActivateSet)
+	r.Handle("active_set", ActiveSet)
 	r.Handle("execution_inputs", ExecutionInputs)
 	r.Handle("build_inputs", BuildInputs)
 }

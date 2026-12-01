@@ -116,6 +116,7 @@ A changed byte is a new object, so a new table means a new snapshot. A context t
 ## Next docs
 
 - [docs/operations/](docs/operations/README.md): one page for each operation, with an example that runs.
+- [docs/how-to/update-a-device.md](docs/how-to/update-a-device.md): update a device with more than one bundle, and read the last complete set after a restart.
 - [SPEC.md](SPEC.md): the specification and its 25 contract documents.
 - [examples/](examples/README.md): complete examples, from a clean install of the package.
 - [docs/STATUS.md](docs/STATUS.md): the status and the vector result of each implementation.
@@ -128,9 +129,9 @@ Version 1.0.0 is the current version, and it is the first stable release. In ver
 
 | Fact | Value |
 |---|---|
-| Contract clauses | 548, in 25 documents under `docs/contracts/`. Eleven clauses are withdrawn |
-| Conformance vectors | 852. The reference implementation passes all of them |
-| Null implementation | Passes 1 vector and fails 851. The runner exits with 1 |
+| Contract clauses | 558, in 25 documents under `docs/contracts/`. Eleven clauses are withdrawn |
+| Conformance vectors | 868. The reference implementation passes all of them |
+| Null implementation | Passes 1 vector and fails 867. The runner exits with 1 |
 | End-to-end acceptance | 9 vectors. Four consumers on two neutral collections, through an export, a device import and a read on the device, plus 1 composed context |
 | Reference implementation | Python over SQLite. The standard library only |
 
