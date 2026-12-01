@@ -1241,7 +1241,7 @@
   "tests/test_store.py": "683775012e2b01f7216ec5744bc6d9c89d5690bb5b4523be903093d100bb2cd2",
   "tests/test_tables.py": "d52856f0f609206aa5ff552e9102f54ab96c1a6fd2bf50f4d03643e93672b8f8",
   "tests/test_withheld.py": "9da1506841a2b248f93bb78a92a976fddb08f711f4278c7b18c4a47b66d1dba0",
-  "tests/test_write_service.py": "3b328cdeae1ac9e7497e3ec5b6e9a419bf39f752d479fea80686ba020c37c8d1",
+  "tests/test_write_service.py": "d23d6cc0cccae13b5507e3858695882167580d25e11280d52d8b5eb0ec0e7447",
   "tests/vectors/admitted-export.json": "3cbce6ad8533d096b0edabd7e163a41a9b864638631808655f31defb39193496",
   "tools/check_project.py": "55a08b5bee68f95ff8532a4d281da454eca4fbccdd3248189aa056bab8f911c8",
   "tools/check_spec.py": "2dd76e1fdf1f9a39162e62649f0ce528d0c2e7425091b1a42daab623e0df3f16",
