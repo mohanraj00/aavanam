@@ -98,7 +98,7 @@ The capability table of the profile:
 |---|---|
 | `offset` | An integer of 0 or more. The default is 0 |
 | `limit` | An integer of 1 or more. If it is absent, the request has no bound |
-| `filter` | A filter (DSC-FLT-1) |
+| `filter` | A filter (DSC-FLT-8) |
 
 The store checks the request in this order, and stops at the first check that fails. In each case, the result has no items (STS-ENV-3 rule 1).
 
@@ -128,7 +128,7 @@ The store checks the request in this order, and stops at the first check that fa
 
 **IDX-SRC-4.** If the bytes of a text of an item are not in the store, the item has no score. It gives one item with status `not_found` and reason `payload_missing`. The `refs` of the reason name the item. The store does not skip it, and it does not give it a score from its other texts.
 
-**IDX-SRC-5.** If the request has `filter`, the store checks each candidate against the filter (DSC-FLT-7), with the overlays of the read context. A candidate that matches gives the item of IDX-SRC-3. A candidate that does not match gives no item. A candidate with a failed check gives one item with the status and the reasons of DSC-FLT-7, and no other field (DSC-FLT-5). The filter does not change a score.
+**IDX-SRC-5.** If the request has `filter`, the store checks each candidate against the filter (DSC-FLT-9), with the overlays of the read context. A candidate that matches gives the item of IDX-SRC-3. A candidate that does not match gives no item. A candidate with a failed check gives one item with the status and the reasons of DSC-FLT-9, and no other field (DSC-FLT-5). The filter does not change a score.
 
 **IDX-SRC-6.** The candidates are in this order: first the score, highest first. In one score, first the candidates with a logical ID, in ascending string order of the logical ID. Then the reference, in ascending string order. The item of a candidate has the position of the candidate, also if the item is not `ok` (IDX-SRC-5). The items of IDX-SRC-4 come after these items, in ascending string order of the reference of the item. The items start at the position `offset` in this list. If the request has `limit`, the result has `limit` items or fewer. If more items occur after `offset` than `limit`, a declared bound stopped the operation. STS-ENV-3 gives the envelope status.
 

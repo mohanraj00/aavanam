@@ -1,0 +1,37 @@
+{
+  "format": "aavanam-vector/v1",
+  "title": "A membership request list must have an entry",
+  "clauses": [
+    "DSC-LST-1",
+    "DSC-FLT-8"
+  ],
+  "provenance": {
+    "type": "spec",
+    "note": "DSC-FLT-8 requires a nonempty request list. DSC-LST-1 checks the filter before it uses the context."
+  },
+  "profile": "aavanam/base/v1",
+  "steps": [
+    {
+      "operation": "list_items",
+      "request": {
+        "context": "absent",
+        "kinds": [
+          "knowledge-unit"
+        ],
+        "filter": {
+          "contains_any": {
+            "branches": []
+          }
+        }
+      },
+      "expect": {
+        "status": "failed",
+        "reasons": [
+          "field_type"
+        ],
+        "items": []
+      }
+    }
+  ],
+  "pair": "filters/export-contains-any-ok"
+}

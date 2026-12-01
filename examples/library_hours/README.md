@@ -12,7 +12,7 @@ The consumer resolves its typed references. The store then checks the activation
    names the exact manifest bytes. The consumer checks and resolves the record, then writes the activation.
    A publish with this activation moves the head (PUB-ACT-3).
 5. A filtered read for the north branch on 2026-02-10 gives one fact. The filter uses an exact `branch` match
-   and a `contains` range match on `valid_from` and `valid_until` (DSC-FLT-1 to DSC-FLT-5, DAT-RNG-2).
+   and a `contains` range match on `valid_from` and `valid_until` (DSC-FLT-5, DSC-FLT-8 to DSC-FLT-10, DAT-RNG-2).
 
 The test [tests/test_library_example.py](../../tests/test_library_example.py) compares the output with this file.
 
@@ -76,7 +76,7 @@ The guard test requires each descriptor value to come from `resolve`.
 
 ## Applicability is declared metadata
 
-The facts of the adapter have no branch and no dates. The application owns the applicability policy, so it declares the values in the table `APPLICABILITY` of `library_hours.py`. The example writes them as overlays about each fact, in an overlay set of the candidate snapshot. The store compares the values, and does not interpret them (DSC-FLT-4). The lock of the activation covers this overlay set, so the activation confirms the values (DSC-FLT-2).
+The facts of the adapter have no branch and no dates. The application owns the applicability policy, so it declares the values in the table `APPLICABILITY` of `library_hours.py`. The example writes them as overlays about each fact, in an overlay set of the candidate snapshot. The store uses exact comparison (DSC-FLT-10). The lock of the activation covers this overlay set, so the activation confirms the values (DSC-FLT-2).
 
 The filter reads `list_items` items. Each fact is one data resource, so the filter selects one fact. A filtered `export` selects knowledge units (BUN-FLT-1). The adapter writes one knowledge unit for each export, so a filtered export cannot select one fact of this source.
 

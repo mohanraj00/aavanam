@@ -4,8 +4,8 @@
   "clauses": [
     "IDX-SRC-5",
     "IDX-SRC-6",
-    "DSC-FLT-1",
-    "DSC-FLT-4"
+    "DSC-FLT-8",
+    "DSC-FLT-10"
   ],
   "provenance": {
     "type": "spec",

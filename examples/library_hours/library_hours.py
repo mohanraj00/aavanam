@@ -11,7 +11,7 @@ The example does the steps of issue #83:
    branch and the dates of each fact in overlays (DSC-FLT-2), and makes the candidate snapshot.
 3. A publish to the gated collection with no activation is refused (PUB-GAT-3). The head does not move.
 4. The activation record approves the update. The publish with the activation moves the head (PUB-ACT-3).
-5. A filtered read of the head for one branch and one date (DSC-FLT-1 to DSC-FLT-5, DAT-RNG-2) gives one fact.
+5. A filtered read of the head for one branch and one date (DSC-FLT-5, DSC-FLT-8 to DSC-FLT-10, DAT-RNG-2) gives one fact.
 
 The activation record comes from entelos v1.0.0 (first_signed.json). The shared `activation_mapping.py`
 checks record rules 1 to 8, checks the manifest and resolves the record.
@@ -58,7 +58,7 @@ CANDIDATES = [
      'evidence': {'text': 'South branch, summer season, 2026-06-01 to 2026-09-01: open 10:00 to 20:00'}},
 ]
 # The applicability of each fact. The application owns these values. The store compares them, and does not
-# interpret them (DSC-FLT-4). The intervals are half-open (DAT-RNG-2).
+# interpret them (DSC-FLT-10). The intervals are half-open (DAT-RNG-2).
 APPLICABILITY = {
     'north_winter': {'branch': 'north', 'valid_from': '2026-01-01', 'valid_until': '2026-04-01'},
     'south_summer': {'branch': 'south', 'valid_from': '2026-06-01', 'valid_until': '2026-09-01'},

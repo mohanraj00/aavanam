@@ -61,7 +61,7 @@ The operation table of the profile:
 | `format` | `aavanam-root-statement/v1` |
 | `roots` | A list of one or more references, in the form of the `roots` of BUN-MAN-1 |
 | `base` | Optional. A list of one or more references, in the form of the `base` of BUN-MAN-1 |
-| `filter` | Optional. A filter (DSC-FLT-1) |
+| `filter` | Optional. A filter (DSC-FLT-8) |
 | `withheld` | Optional. A list of one or more payload digests with no duplicate, in the form of the `withheld` of BUN-MAN-1 |
 | `time` | The UTC time of the export, a string in the form `YYYY-MM-DDTHH:MM:SSZ` (RFC 3339). It is a valid date and time, with a year from `0001` to `9999` and a second from `00` to `59` |
 | `key_id` | The key ID of the signing key (SGN-KEY-1) |

@@ -129,7 +129,7 @@ A reference is the digest of the canonical form of a descriptor (IDN-CAN-2). It 
 | `{"$bundle": "x", "fault": "withheld_excerpt_range"}` | That bundle with the end of the last range of its root excerpt plus 1; the excerpt payload is withheld |
 | `{"$bundle": "x", "fault": "format"}` | That bundle with a different `format` |
 | `{"$bundle": "x", "fault": "format_major"}` | That bundle with the `format` `aavanam-bundle/v2`, a different major version (MIG-MAJ-2) |
-| `{"$bundle": "x", "fault": "filter_form"}` | That bundle with an empty object as its `filter`, which is not a filter (DSC-FLT-1) |
+| `{"$bundle": "x", "fault": "filter_form"}` | That bundle with an empty object as its `filter` (DSC-FLT-8) |
 | `{"$bundle": "x", "form": "raw"}` | A raw form of that bundle (BUN-RAW-3), as a byte sequence. The runner writes it from the clauses, with the entries in ascending digest order. A fault of the rows above applies before the runner writes the raw form |
 | `{"$bundle": "x", "form": "raw", "encoder": "store"}` | The raw form that the implementation of the step store makes, from the adapter method `raw_bundle`. Before the call, the runner checks that it is a raw bundle whose bundle is that bundle (BUN-RAW-1 to BUN-RAW-3). If it is not, the step fails. This handle has no fault |
 | `{"$bundle": "x", "form": "raw", "fault": "raw_digest"}` | That raw form with one changed bit in the first byte of its payload section |

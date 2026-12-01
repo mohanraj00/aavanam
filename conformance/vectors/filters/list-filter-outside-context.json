@@ -3,10 +3,10 @@
   "title": "An overlay that is in the store and not in the read context gives no filter value",
   "clauses": [
     "DSC-LST-1",
-    "DSC-FLT-1",
+    "DSC-FLT-8",
     "DSC-FLT-2",
-    "DSC-FLT-7",
-    "DSC-FLT-4",
+    "DSC-FLT-9",
+    "DSC-FLT-10",
     "DSC-FLT-5",
     "BND-OVL-2",
     "STS-ENV-3"

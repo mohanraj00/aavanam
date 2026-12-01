@@ -81,12 +81,12 @@ The license value is the `license` of the statements for rule 5, and null for th
 
 ### Filtered export
 
-**BUN-FLT-1.** The field `filter` of an `export` request is a filter (DSC-FLT-1). If the value does not agree with DSC-FLT-1, the result has status `failed` and reason `field_type`, and it has no items and no `bundle`. The store checks the form of the request first, then the roots (BUN-EXP-1), then the candidates. The candidates of a filtered export are the objects of kind `knowledge-unit` in the closure of the request roots (KND-DEP-3). The store checks each candidate against the filter (DSC-FLT-7), with the overlays of the read context of the request (DSC-FLT-2).
+**BUN-FLT-1.** The field `filter` of an `export` request is a filter (DSC-FLT-8). If the value does not agree with DSC-FLT-8, the result has status `failed` and reason `field_type`, and it has no items and no `bundle`. The store checks the form of the request first, then the roots (BUN-EXP-1), then the candidates. The candidates of a filtered export are the objects of kind `knowledge-unit` in the closure of the request roots (KND-DEP-3). The store checks each candidate against the filter (DSC-FLT-9), with the overlays of the read context of the request (DSC-FLT-2).
 
 **BUN-FLT-2.** `export` is a complete operation (STS-ENV-4). Thus a filtered export gives a bundle only if the store can tell for each candidate if it matches.
 
-1. If a check of DSC-FLT-7 fails for one or more candidates, the result has no items and no `bundle`. The status is the first status of these outcomes in the order of STS-ENV-3 rule 6, and the reasons are the reasons of the outcomes that have that status.
-2. If not, and no candidate matches the filter (DSC-FLT-4), the result has status `unresolved` and reason `no_match`, and it has no items and no `bundle`. The `refs` of the reason name the request roots. This applies also if the closure of the roots has no candidate.
+1. If a check of DSC-FLT-9 fails for one or more candidates, the result has no items and no `bundle`. The status is the first status of these outcomes in the order of STS-ENV-3 rule 6, and the reasons are the reasons of the outcomes that have that status.
+2. If not, and no candidate matches the filter (DSC-FLT-10), the result has status `unresolved` and reason `no_match`, and it has no items and no `bundle`. The `refs` of the reason name the request roots. This applies also if the closure of the roots has no candidate.
 3. If not, and the closure of the candidates that match has a candidate that does not match, the result has status `incompatible` and reason `unmatched_dependency`, and it has no items and no `bundle`. The result has one reason for each such candidate, with the candidate in `refs`. A bundle has the closure of its roots (BUN-CLS-1), so the store cannot leave out this candidate. For example, a unit that matches can have an OverlaySet with an overlay about a unit that does not match.
 
 **BUN-FLT-3.** If no rule of BUN-FLT-2 applies, the result has status `ok`, and the envelope field `bundle` is a bundle (BUN-MAN-1).
@@ -97,7 +97,7 @@ The license value is the `license` of the statements for rule 5, and null for th
 
 An overlay that gives a filter value is in the bundle only if it is in the closure of a matched candidate (BUN-CLS-2). An overlay refers to its subject (BND-OVL-1), so the closure of a `knowledge-unit` does not have the overlays about that unit. Thus the store applies the filter on the writer store, and a device store with the bundle has the content that matched.
 
-**BUN-FLT-4.** The field `filter` of a bundle records the filter of the export. A filtered export writes the `filter` of the request into this field, with no change. A bundle of an export with no filter has no field `filter`. At `import`, a `filter` that does not agree with DSC-FLT-1 gives status `failed` and reason `field_type` (BUN-IMP-1). The import does not apply the filter, and it does not check the roots of the bundle against it. The field is a record of the selection, not a proof of it.
+**BUN-FLT-4.** The field `filter` of a bundle records the filter of the export. A filtered export writes the `filter` of the request into this field, with no change. A bundle of an export with no filter has no field `filter`. At `import`, a `filter` that does not agree with DSC-FLT-8 gives status `failed` and reason `field_type` (BUN-IMP-1). The import does not apply the filter, and it does not check the roots of the bundle against it. The field is a record of the selection, not a proof of it.
 
 **BUN-FLT-5.** A filtered listing and a filtered export give the same content. In one read context, a `list_items` request with the `kinds` value `knowledge-unit` and a filter gives the items L. An `export` request with the same filter, and with roots whose closure has the same objects of kind `knowledge-unit`, gives the bundle B.
 
