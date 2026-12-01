@@ -3,10 +3,10 @@
   "title": "The filter compares exact values: a different text, a part of a text and a list do not match",
   "clauses": [
     "DSC-LST-1",
-    "DSC-FLT-1",
+    "DSC-FLT-8",
     "DSC-FLT-2",
-    "DSC-FLT-7",
-    "DSC-FLT-4",
+    "DSC-FLT-9",
+    "DSC-FLT-10",
     "DSC-FLT-5",
     "DAT-TBL-2"
   ],

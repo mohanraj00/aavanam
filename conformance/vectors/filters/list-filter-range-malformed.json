@@ -3,7 +3,7 @@
   "title": "A filter with a range value that is not a calendar date gives field_type",
   "clauses": [
     "DSC-LST-1",
-    "DSC-FLT-1",
+    "DSC-FLT-8",
     "STS-ENV-3",
     "DAT-RNG-1",
     "DAT-DAY-1"

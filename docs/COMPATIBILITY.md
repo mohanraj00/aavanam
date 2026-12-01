@@ -76,6 +76,10 @@ Minor version 15 adds the no-bound value `{"no_bound": true}` for the `lower` or
 
 A store of release 1.0.0 opens a stored form and imports a bundle that has the no-bound value. It gives `incompatible` with `value_type` for each range that has the value. It does not read the value as a bound with no limit.
 
+### Minor version 16 adds filter membership
+
+The optional filter field `contains_any` is a compatible addition for 1.x (DSC-FLT-8 to DSC-FLT-10). Existing filters keep their results. An earlier 1.x store gives `failed` with `field_type` for a request or bundle that has this filter field. A store at minor version 16 still imports bundles from earlier 1.x releases.
+
 ## The bundle forms
 
 Status: stable. Identities: `aavanam-bundle/v1` for the full form and the delta form, and `aavanam-bundle-raw/v1` for the raw form (document 11).
