@@ -210,6 +210,27 @@ func TestStorageContract(t *testing.T) {
 	storagetest.Removal(t, func(*testing.T) storagetest.Backing { return New() }, true)
 }
 
+// SGN-IMP-1: the session of a device store, and the session of its local output store, read the trust state
+// that an update wrote (ops.TrustState). The import checks read the trust state through the session.
+func TestSessionReadsTheTrustState(t *testing.T) {
+	s := New()
+	for name, storage := range map[string]*Store{"device": s, "output": s.Output()} {
+		reader, ok := storage.Session(context.Background()).(ops.TrustState)
+		if !ok {
+			t.Fatalf("the session of the %s store has no Trust method", name)
+		}
+		if _, has := reader.Trust(ops.TrustRoot); has {
+			t.Fatalf("a new %s store has a root key", name)
+		}
+	}
+	update(s, func(tx ops.Tx) { tx.(ops.TrustUpdate).PutTrust(ops.TrustRoot, "key") })
+	for name, storage := range map[string]*Store{"device": s, "output": s.Output()} {
+		if root, has := storage.Session(context.Background()).(ops.TrustState).Trust(ops.TrustRoot); !has || root != "key" {
+			t.Errorf("the session of the %s store reads the root key %q %v", name, root, has)
+		}
+	}
+}
+
 // BUN-SET-5: the session of a device store reads the active set that an update wrote (ops.ActiveSetReader).
 func TestSessionReadsTheActiveSet(t *testing.T) {
 	s := New()

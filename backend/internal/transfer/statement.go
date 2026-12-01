@@ -304,6 +304,11 @@ func isStatementOf(statement, bundle jsontext.Value) bool {
 // statementChecks does the checks of SGN-IMP-2, in their order. The first check that fails stops the
 // import. It uses the trust state at the start of the call (SGN-IMP-1).
 func statementChecks(c *ops.Call, bundle jsontext.Value) {
+	// A writer store has no trust state (SGN-PRF-4). A device store or a local output store that cannot read
+	// its trust state does no import, because rule 1 would accept each bundle with no statement.
+	if _, reads := c.S.(ops.TrustState); !reads && c.Store.Role != ops.Writer {
+		ops.Raise(errNoTrust)
+	}
 	statement, has := bundle.Get("statement")
 	_, hasRoot := trustOf(c.S, ops.TrustRoot)
 	switch {

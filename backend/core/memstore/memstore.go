@@ -969,6 +969,14 @@ func (v session) ActiveSet() (string, []string, bool) {
 	return r.ActiveSet()
 }
 
+// Trust returns one part of the trust state (ops.TrustState). The import checks read it through the session
+// (SGN-IMP-1).
+func (v session) Trust(part string) (string, bool) {
+	r, done := v.read()
+	defer done()
+	return r.Trust(part)
+}
+
 func (v session) AllHeads() map[string]string {
 	r, done := v.read()
 	defer done()
