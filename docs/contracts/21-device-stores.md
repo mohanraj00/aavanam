@@ -4,7 +4,7 @@ State: normative. Prefix: `DEV`. Profile: `aavanam/device-sqlite/v1`.
 
 ## Scope
 
-This document defines a storage layout for a device store and its local output store (BUN-IMP-5): two SQLite database files, their tables, the FTS5 index for `search_text` and the transaction of an import. The layout has the profile `aavanam/device-sqlite/v1`. Its clauses are not part of the base profile.
+This document defines a storage layout for a device store and its local output store (BUN-IMP-5): two SQLite database files, their tables, the FTS5 index for `search_text`, the transaction of an import and the record of the active set. The layout has the profile `aavanam/device-sqlite/v1`. Its clauses are not part of the base profile.
 
 This document adds no operation, no status and no reason. Documents 11 and 20 give the behavior of a device store. A device store with a different storage does not declare this layout profile, and the base profile still applies to it.
 
@@ -18,6 +18,7 @@ This document adds no operation, no status and no reason. Documents 11 and 20 gi
 | `OUT` | The output file |
 | `UPD` | The transaction of an import |
 | `RMV` | The transaction of a removal |
+| `SET` | The record of the active set |
 | `MIG` | A file of an earlier version of the layout |
 
 ## Clauses
@@ -43,7 +44,7 @@ This document adds no operation, no status and no reason. Documents 11 and 20 gi
 
 | Table | Columns | A row is |
 |---|---|---|
-| `meta` | `key`, `value` | DEV-PRF-2 |
+| `meta` | `key`, `value` | DEV-PRF-2, DEV-RMV-2, DEV-SET-1 |
 | `objects` | `ref` (key), `kind`, `logical_id`, `collection`, `canonical` | One descriptor of the store. `logical_id` and `collection` are null if the descriptor does not have the field |
 | `edges` | `src`, `dst`, `field` | One reference of KND-DEP-1: the descriptor `src` refers to `dst` in the field `field`. The key is the three columns |
 | `payloads` | `digest` (key), `size`, `data` | The bytes of one digest, one time (IDN-DIG-2) |
@@ -116,6 +117,14 @@ If the import is not `ok`, the transaction MUST roll back, and the two files do 
 
 **DEV-RMV-2.** The device file can have a `meta` row with the key `removals`. Its value is a decimal integer of 1 or more: the number of transactions of DEV-RMV-1 that removed an object or payload bytes. A file with no such row has the count 0. Each transaction of DEV-RMV-1 that removes an object or payload bytes MUST add 1 to the count in that transaction. More than one program can have the two files open at the same time. A store that keeps a descriptor, a table head or other content of the device file in memory MUST read the count at the start of each call, and it MUST drop that content if the count changed. An update of the device file or of the output file that follows a check of content MUST read the count after it has the write lock of its file. If the count is not the count at the start of the call, the update MUST NOT write, and the store applies the checks of the call again. A reader of an earlier version of this layout does not read the row. That reader does not have this protection.
 
+### Active set
+
+**DEV-SET-1.** The device file can have a `meta` row with the key `active_set`. Its value is the RFC 8785 text of a JSON object with two members: `set_id`, the set ID of the active set, and `roots`, the list of its roots in the order of the active set (BUN-SET-4). Each root is a reference in the text form `sha256:` and 64 lowercase hexadecimal digits. A file with no such row has no active set. The output file has no such row.
+
+**DEV-SET-2.** Each `activate_set` on the device store is one `BEGIN IMMEDIATE` transaction on the device file. The checks of BUN-SET-3 read the two files in this transaction. If each check passes and the row of DEV-SET-1 does not have the new value, the transaction adds or replaces that row, and it changes no other row. If a check fails, or if the row already has the new value, the transaction writes no row, and the two files do not change (DEV-MIG-4). The call MUST NOT write to the output file. `activate_set` removes no content, so it does not change the count of DEV-RMV-2.
+
+**DEV-SET-3.** Only the transaction of DEV-SET-2 adds or changes the row of DEV-SET-1. The transactions of DEV-UPD-1 and DEV-RMV-1 MUST NOT change it. The transaction of DEV-RMV-1 reads the row in its own transaction, and it keeps the closure of each root of the active set (BUN-RMV-1 rule 4). If the device stops during an import, the recovery of SQLite (MIG-STG-6) gives the row of the last committed `activate_set`. `active_set` reads the row and writes no row. A reader of an earlier version of this layout does not read the row, so its `gc_collect` does not keep the active set.
+
 ### A file of an earlier version
 
 **DEV-MIG-1.** A file of an earlier version of this layout has the `meta` rows of DEV-PRF-2, with the layout identity `aavanam/device-sqlite/v1`. It can be different from a file of this version only in these points:
@@ -124,10 +133,11 @@ If the import is not `ok`, the transaction MUST roll back, and the two files do 
 |---|---|
 | The file has no table `context_ends` | It reads the file as a file whose table `context_ends` has no row (DEV-LAY-6) |
 | The device file has no `meta` row `removals` | It reads the count 0 (DEV-RMV-2) |
+| The device file has no `meta` row `active_set` | It reads no active set (DEV-SET-1) |
 
 A store of this version MUST open such a file, and document 25 gives the results of its operations (MIG-VER-2).
 
-**DEV-MIG-2.** A file can have no table `context_ends`. A store adds the table in the transaction that adds its first row. This is the transaction of an `open_context` with `life` (DEV-UPD-3). It adds the `meta` row `removals` in the first transaction of DEV-RMV-1 that removes an object or payload bytes (DEV-RMV-2). A store MUST NOT add a table or a `meta` row to a file of an earlier version at a different time, and it MUST NOT change a row that the earlier version wrote, except as DEV-UPD-3 and DEV-RMV-1 permit.
+**DEV-MIG-2.** A file can have no table `context_ends`. A store adds the table in the transaction that adds its first row. This is the transaction of an `open_context` with `life` (DEV-UPD-3). It adds the `meta` row `removals` in the first transaction of DEV-RMV-1 that removes an object or payload bytes (DEV-RMV-2). It adds the `meta` row `active_set` in the first transaction of DEV-SET-2 that writes the row. A store MUST NOT add a table or a `meta` row to a file of an earlier version at a different time, and it MUST NOT change a row that the earlier version wrote, except as DEV-UPD-3 and DEV-RMV-1 permit.
 
 **DEV-MIG-3.** (withdrawn) DEV-MIG-4 replaces this clause. This clause did not permit a recovery by SQLite, which can change a byte of the device file. DEV-MIG-4 keeps the other rules of this clause.
 

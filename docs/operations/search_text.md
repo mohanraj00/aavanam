@@ -1,6 +1,6 @@
 # `search_text`
 
-This page describes release 1.0.0. It also describes the new filter in base profile minor version 17. CRD-TXT-8 and CRD-TXT-9 give the request and filter rules. [Document 20](../contracts/20-content-reads-and-text-search.md)
+This page describes release 1.0.0. It also describes the new filter in base profile minor version 18. CRD-TXT-8 and CRD-TXT-9 give the request and filter rules. [Document 20](../contracts/20-content-reads-and-text-search.md)
 
 Find the words of the query, in the same order, in the text artifacts of a read context. The match ignores the separators between words and folds ASCII case. Each match gives a byte selector that `read` accepts. Evidence material is not a candidate.
 

@@ -80,7 +80,18 @@ A store of release 1.0.0 opens a stored form and imports a bundle that has the n
 
 The optional filter field `contains_any` is a compatible addition for 1.x (DSC-FLT-8 to DSC-FLT-10). Existing filters keep their results. An earlier 1.x store gives `failed` with `field_type` for a request or bundle that has this filter field. A store at minor version 16 still imports bundles from earlier 1.x releases.
 
-### Minor version 17 adds a text search filter
+### Minor version 17: the active set of a device store
+
+Minor version 17 adds the operations `activate_set` and `active_set` (BUN-SET-1 to BUN-SET-7). This is a compatible addition, a new operation. These are the reasons:
+
+- An earlier 1.x release gives `unsupported` with `unsupported_operation` for the two operations (STS-MAL-4). It does not give a different result for an operation that it has.
+- A device store with no active set gives the results of minor version 16 for each operation. Rule 4 of BUN-RMV-1 adds a retained root of `gc_collect` only if the store has an active set.
+- The request forms of the other operations, the statuses, the reasons, the canonical form and the bundle forms do not change. The device layout adds one optional `meta` row (DEV-SET-1), as "The device layout" permits.
+- Each vector outcome of 1.0.0 stays.
+
+A device store of release 1.0.0 opens a device file that has the `meta` row `active_set`, and it does not read the row. Its `gc_collect` does not keep the roots of the active set, unless they are retained roots of BUN-RMV-1 rules 1 to 3.
+
+### Minor version 18 adds a text search filter
 
 The optional `filter` field of `search_text` is a compatible addition for 1.x (CRD-TXT-8 and CRD-TXT-9). Requests without `filter` keep their results. An earlier 1.x store gives `failed` with `unknown_field` for a request with `filter`. The HTTP read binding reports support through `profile_minor` in `/v1/about`. The store and bundle formats stay the same.
 

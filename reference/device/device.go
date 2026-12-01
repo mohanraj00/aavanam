@@ -1130,6 +1130,31 @@ func (t deviceTx) Output() (ops.Reader, bool) {
 	return view{s: out, ctx: t.ctx, q: held}, true
 }
 
+// ActiveSet reads the `meta` row `active_set` (ops.ActiveSetReader, DEV-SET-1). A file with no such row has
+// no active set (DEV-MIG-1).
+func (v view) ActiveSet() (string, []string, bool) {
+	var text string
+	if !v.one(`SELECT value FROM main.meta WHERE key = 'active_set'`, &text) {
+		return "", nil, false
+	}
+	value, err := jsontext.Parse([]byte(text), jsontext.Strict)
+	id, _ := value.Get("set_id")
+	roots, _ := value.Get("roots")
+	if err != nil || id.Kind != jsontext.String || roots.Kind != jsontext.Array {
+		ops.Raise(errors.New("the meta row active_set is not a record of DEV-SET-1"))
+	}
+	return id.Str, ops.Strings(roots), true
+}
+
+// PutActiveSet adds or replaces the `meta` row `active_set` in the transaction of `activate_set`, and
+// changes no other row (ops.ActiveSetWriter, DEV-SET-2). The first such transaction adds the row to a
+// file of an earlier version (DEV-MIG-2).
+func (t deviceTx) PutActiveSet(id string, roots []string) {
+	record := canon.Canonical(jsontext.O(jsontext.M("set_id", jsontext.S(id)), jsontext.M("roots", jsontext.Strings(roots))))
+	t.exec(`INSERT INTO main.meta (key, value) VALUES ('active_set', ?)
+		ON CONFLICT(key) DO UPDATE SET value = excluded.value`, string(record))
+}
+
 // PutImport adds the `imports` row of an `ok` import (DEV-UPD-2).
 func (t deviceTx) PutImport(roots []string) {
 	t.exec(`INSERT INTO main.imports (seq, roots) VALUES ((SELECT count(*) + 1 FROM main.imports), ?)`, list(roots))
