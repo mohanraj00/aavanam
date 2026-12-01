@@ -12,6 +12,7 @@ The write socket of `aavanam-server` (`--write-socket`, mode `0600`) has no acce
 4. The service finds the collection of the call. If the writer has that collection, the service sends the request body to the write socket with no change, and gives the response of the store with no change.
 5. If the writer does not have that collection, the service refuses the call with a typed reason, and it does not call the store.
 6. For each call, permitted or refused, the service appends one job record to the job file before it sends the response.
+7. At SIGTERM or Ctrl-C, the service takes no new call. It waits until each active call has its job record in the file, and then it closes the file.
 
 The service does not decide acceptance, and it does not make an activation record. For a gated collection, the writer sends the activation record in its `publish` request, and the store checks it, as before.
 
@@ -42,6 +43,7 @@ A refusal is a JSON object `{"service": "write-service/v1", "refused": <reason>,
 | `malformed_request` | 400 | The body is not a JSON object, or it has a duplicate key. Or a descriptor of a `put` is not a JSON object |
 | `unknown_path` | 404 | The path is not `/v1/op/<operation>` |
 | `length_required` | 411 | The request has no `Content-Length` |
+| `request_timeout` | 408 | The body did not arrive in the idle timeout |
 | `body_too_large` | 413 | The body is larger than 16 MiB |
 | `store_unavailable` | 502 | The write socket did not give a response. The store can have the write. Read the store to check |
 

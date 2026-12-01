@@ -7,14 +7,19 @@ there. In other runs, the test skips unless AAVANAM_CONFORM_BIN gives a built dr
 from __future__ import annotations
 
 import hashlib
+import http.server
 import json
 import os
+import pathlib
 import re
+import signal
 import socket
+import socketserver
 import stat
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 
@@ -190,6 +195,22 @@ class WriteServiceTest(unittest.TestCase):
         status, _ = self.snapshot(hours, 'sample-hours', 'The reading room opens at 9.\n')
         self.assertEqual(status, 200)  # the writer has free connections again
 
+    def test_a_writer_that_disconnects_gets_one_record(self):
+        before = len(self.records())
+        body = json.dumps({'descriptors': [json.dumps({'descriptor_profile': 'aavanam/base/v1', 'kind': 'binding-set',
+                                                       'bindings': {}})]}).encode()
+        connection = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        connection.connect(self.catalog)
+        connection.sendall(b'POST /v1/op/put HTTP/1.1\r\nContent-Length: %d\r\n\r\n' % len(body) + body)
+        connection.close()  # before the response
+        deadline = time.monotonic() + 10
+        while len(self.records()) == before and time.monotonic() < deadline:
+            time.sleep(0.05)
+        time.sleep(0.5)  # a second record of the same call comes at once, if it comes
+        records = self.records()[before:]
+        self.assertEqual(len(records), 1, records)
+        self.assertEqual((records[0]['status'], 'refused' in records[0]), ('ok', False))
+
     def test_each_socket_has_mode_0600(self):
         for path in self.stack.sockets.values():
             self.assertEqual(stat.S_IMODE(os.stat(path).st_mode), 0o600, path)
@@ -207,6 +228,65 @@ class WriteServiceTest(unittest.TestCase):
             self.assertLessEqual(record['started'], record['ended'])
             jobs.add(record['job'])
         self.assertEqual(len(jobs), len(self.records()))
+
+
+class SlowStore(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
+    """A write socket that answers each call with `ok` after a delay."""
+
+    daemon_threads = True
+
+    def __init__(self, path: str, delay: float):
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_POST(handler):
+                handler.rfile.read(int(handler.headers['Content-Length']))
+                time.sleep(delay)
+                body = b'{"status": "ok", "items": []}'
+                handler.send_response(200)
+                handler.send_header('Content-Type', 'application/json')
+                handler.send_header('Content-Length', str(len(body)))
+                handler.end_headers()
+                handler.wfile.write(body)
+
+            def log_message(handler, *args):
+                pass
+
+        super().__init__(path, Handler)
+
+
+class StopTest(unittest.TestCase):
+    """The service runs in front of a slow write socket, with no store driver."""
+
+    def test_a_stop_waits_for_the_record_of_an_active_call(self):
+        with tempfile.TemporaryDirectory(prefix='aavanam-stop-') as folder:
+            root = pathlib.Path(folder)
+            (root / 'writers').mkdir()
+            store = SlowStore(str(root / 'write.sock'), delay=1.0)
+            threading.Thread(target=store.serve_forever, daemon=True).start()
+            jobs = root / 'jobs.jsonl'
+            service = subprocess.Popen(
+                [sys.executable, '-B', str(EXAMPLE / 'service.py'), '--config', str(EXAMPLE / 'writers.json'),
+                 '--store-socket', str(root / 'write.sock'), '--socket-dir', str(root / 'writers'), '--jobs', str(jobs)],
+                stdout=subprocess.PIPE, text=True)
+            try:
+                ready = json.loads(service.stdout.readline())
+                connection = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+                connection.settimeout(10)
+                connection.connect(ready['sockets']['catalog-loader'])
+                body = b'{"descriptors": []}'
+                connection.sendall(b'POST /v1/op/put HTTP/1.1\r\nContent-Length: %d\r\n\r\n' % len(body) + body)
+                time.sleep(0.3)  # the service waits for the store
+                service.send_signal(signal.SIGTERM)
+                self.assertEqual(service.wait(timeout=30), 0)
+                self.assertTrue(connection.recv(64).startswith(b'HTTP/1.1 200'))
+                connection.close()
+            finally:
+                if service.poll() is None:
+                    service.kill()
+                service.stdout.close()
+                store.shutdown()
+                store.server_close()
+            [record] = [json.loads(line) for line in jobs.read_text(encoding='utf-8').splitlines()]
+            self.assertEqual((record['writer'], record['operation'], record['status']), ('catalog-loader', 'put', 'ok'))
 
 
 @unittest.skipUnless(CAN_RUN, 'set AAVANAM_CONFORM_BIN or AAVANAM_WRITE_EXAMPLE=1 to run the write service example')

@@ -46,6 +46,7 @@ PATH = re.compile(r'/v1/op/([a-z_]{1,64})')
 MAX_BODY = 16 << 20  # the default request body limit of the write listener of the driver
 CONNECTIONS = 8  # the default number of open connections of one writer
 IDLE_TIMEOUT = 30.0  # the default seconds that the service waits for each read of a request
+STORE_TIMEOUT = 120.0  # the seconds that the service waits for the store
 
 # The descriptor kinds that name a collection, and the field of the collection. A `put` cannot write them.
 COLLECTION_KINDS = {'snapshot': 'collection', 'layer': 'base'}
@@ -106,6 +107,7 @@ class Jobs:
 
     def __init__(self, path: Path):
         self.path, self.lock, self.collections = path, threading.Lock(), {}
+        self.calls, self.stopping, self.idle = 0, False, threading.Condition(self.lock)
         if path.exists():
             for line in path.read_text(encoding='utf-8').splitlines():
                 self.learn(json.loads(line))
@@ -127,6 +129,25 @@ class Jobs:
             self.file.flush()
             os.fsync(self.file.fileno())
             self.learn(record)
+
+    def begin(self) -> bool:
+        """Start a call. False after `drain`: the service stops and takes no new call."""
+        with self.lock:
+            if self.stopping:
+                return False
+            self.calls += 1
+            return True
+
+    def end(self) -> None:
+        with self.lock:
+            self.calls -= 1
+            self.idle.notify_all()
+
+    def drain(self, timeout: float) -> None:
+        """Take no new call, and wait until each active call has its record in the file."""
+        with self.lock:
+            self.stopping = True
+            self.idle.wait_for(lambda: self.calls == 0, timeout)
 
     def close(self) -> None:
         self.file.close()
@@ -200,7 +221,7 @@ class UnixHTTPConnection(http.client.HTTPConnection):
 
 def forward(store_socket: str, path: str, body: bytes) -> tuple[int, str, bytes]:
     """Send the body to the write socket with no change. Return the HTTP status, the media type and the body."""
-    connection = UnixHTTPConnection(store_socket, timeout=120)
+    connection = UnixHTTPConnection(store_socket, timeout=STORE_TIMEOUT)
     try:
         connection.request('POST', path, body=body, headers={'Content-Type': 'application/json'})
         response = connection.getresponse()
@@ -221,6 +242,26 @@ class Handler(http.server.BaseHTTPRequestHandler):
         pass
 
     def do_POST(self) -> None:
+        self.call(self.post)
+
+    def do_GET(self) -> None:
+        self.call(lambda: self.reply(
+            405, 'application/json', json.dumps({'service': SERVICE, 'refused': 'method_not_allowed'}).encode(),
+            {'job': uuid.uuid4().hex, 'writer': self.server.writer, 'operation': None, 'collection': None,
+             'started': now(), 'refused': 'method_not_allowed'}))
+
+    def call(self, handle) -> None:
+        """Run one call. A stop of the service waits for the record of each call that started."""
+        if not self.server.jobs.begin():
+            self.close_connection = True
+            self.send_error(503, 'the service stops')  # no record: the service did not call the store
+            return
+        try:
+            handle()
+        finally:
+            self.server.jobs.end()
+
+    def post(self) -> None:
         started, body = now(), b''
         record = {'job': uuid.uuid4().hex, 'writer': self.server.writer, 'operation': None, 'collection': None,
                   'started': started}
@@ -234,7 +275,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 raise Refused('length_required', 411)
             if int(length) > MAX_BODY:
                 raise Refused('body_too_large', 413)
-            body = self.rfile.read(int(length))
+            try:
+                body = self.rfile.read(int(length))
+            except TimeoutError:
+                raise Refused('request_timeout', 408) from None
             record['request_sha256'] = hashlib.sha256(body).hexdigest()
             if operation not in PERMITTED:
                 raise Refused('operation_not_permitted')
@@ -248,7 +292,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             allowed = self.server.collections
             if not allowed or (collection is not None and collection not in allowed):
                 raise Refused('collection_not_permitted')
-            status, media_type, reply = forward(self.server.store_socket, self.path, body)
+            try:
+                status, media_type, reply = forward(self.server.store_socket, self.path, body)
+            except OSError:
+                raise Refused('store_unavailable', 502) from None  # the store can have the write
             try:
                 result = json.loads(reply)
             except ValueError:
@@ -261,25 +308,19 @@ class Handler(http.server.BaseHTTPRequestHandler):
             reply = json.dumps({'service': SERVICE, 'refused': refused.code, 'writer': record['writer'],
                                 'operation': record['operation'], 'collection': record['collection']}).encode()
             self.reply(refused.http_status, 'application/json', reply, record)
-        except OSError:
-            record['refused'] = 'store_unavailable'  # the store may have the write: read the store to check
-            reply = json.dumps({'service': SERVICE, 'refused': 'store_unavailable'}).encode()
-            self.reply(502, 'application/json', reply, record)
 
     def reply(self, status: int, media_type: str, body: bytes, record: dict) -> None:
         record['ended'] = now()
         record.setdefault('request_sha256', hashlib.sha256(b'').hexdigest())
         self.server.jobs.append(record)  # the record is in the file before the writer gets the response
-        self.send_response(status)
-        self.send_header('Content-Type', media_type)
-        self.send_header('Content-Length', str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
-
-    def do_GET(self) -> None:
-        self.reply(405, 'application/json', json.dumps({'service': SERVICE, 'refused': 'method_not_allowed'}).encode(),
-                   {'job': uuid.uuid4().hex, 'writer': self.server.writer, 'operation': None, 'collection': None,
-                    'started': now(), 'refused': 'method_not_allowed'})
+        try:
+            self.send_response(status)
+            self.send_header('Content-Type', media_type)
+            self.send_header('Content-Length', str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+        except OSError:
+            self.close_connection = True  # the writer closed the connection: the record stays as it is
 
 
 class WriterServer(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
@@ -358,7 +399,9 @@ def main(argv: list[str] | None = None) -> int:
         pass
     finally:
         for server in servers.values():
-            server.shutdown()
+            server.shutdown()  # no new connection
+        jobs.drain(STORE_TIMEOUT + 10)  # each active call appends its record before the file closes
+        for server in servers.values():
             server.server_close()
             os.unlink(server.server_address)
         jobs.close()
