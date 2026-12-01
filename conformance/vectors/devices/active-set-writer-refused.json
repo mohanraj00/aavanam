@@ -3,7 +3,7 @@
   "title": "activate_set on a writer store gives unsupported_role and does not read the request",
   "clauses": [
     "BUN-SET-1",
-    "STS-MAL-4"
+    "STS-MAL-5"
   ],
   "provenance": {
     "type": "spec",

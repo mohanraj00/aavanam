@@ -63,6 +63,43 @@ func TestReadOnlyConnections(t *testing.T) {
 	}
 }
 
+// DEV-RO-1: the open fails if SQLite needs to create WAL sidecar files and cannot create them.
+func TestReadOnlyWALInDirectoryWithoutWritePermission(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root can write to the directory")
+	}
+	dir := t.TempDir()
+	if err := Create(dir); err != nil {
+		t.Fatal(err)
+	}
+	checkFiles := func() {
+		t.Helper()
+		entries, err := os.ReadDir(dir)
+		if err != nil || len(entries) != 2 || entries[0].Name() != DeviceFile || entries[1].Name() != OutputFile {
+			t.Fatalf("want only the two database files, got %v, %v", entries, err)
+		}
+	}
+	checkFiles()
+	before := fileDigests(t, dir)
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := os.Chmod(dir, 0o700); err != nil {
+			t.Error(err)
+		}
+	})
+	if dev, out, err := OpenReadOnly(dir); err == nil {
+		dev.Close()
+		out.Close()
+		t.Fatal("the WAL files opened without sidecars or permission to create them")
+	}
+	checkFiles()
+	if fileDigests(t, dir) != before {
+		t.Error("the refused open changed a database file")
+	}
+}
+
 // A file with a different `meta` row is not a store of the layout (DEV-PRF-2).
 func TestOpenChecksMeta(t *testing.T) {
 	dir := t.TempDir()

@@ -3,7 +3,7 @@
   "title": "A producer_removals on a device store is unsupported",
   "clauses": [
     "PRD-SEC-1",
-    "STS-MAL-4"
+    "STS-MAL-5"
   ],
   "provenance": {
     "type": "spec",

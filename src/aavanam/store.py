@@ -733,6 +733,8 @@ class Store:
 
     def removal_epoch(self) -> int:
         """A number that each `remove` and each `gc_collect` that removes content increments."""
+        if not self.has_table('removal_epoch'):  # DEV-RO-2: an earlier read-only file has count zero
+            return 0
         return self.db.execute('SELECT epoch FROM removal_epoch').fetchone()[0]
 
     def begin(self, strict: bool = False) -> None:
@@ -754,8 +756,8 @@ class Store:
         """The references that name a removed object: a removal record has the reference, and the store does not
         have the object (REL-RMV-7). Only a writer store has removal records (REL-RMV-1)."""
         if self.gone is None:
-            self.gone = {r for (r,) in self.db.execute(
-                'SELECT ref FROM removals WHERE ref NOT IN (SELECT ref FROM objects)')}
+            self.gone = ({r for (r,) in self.db.execute('SELECT ref FROM removals WHERE ref NOT IN (SELECT ref FROM objects)')}
+                         if self.has_table('removals') else set())  # DEV-RO-2
         return self.gone
 
     def gone_in(self, roots) -> list[str]:
@@ -782,7 +784,7 @@ class Store:
                            ('producer_removals', "producer || ' ' || sequence || ' ' || key || ' ' || time || ' ' || reason"),
                            ('removals', "sequence || ' ' || ref || ' ' || kind || ' ' || time || ' ' || reason"),
                            ('active_set', "set_id || ' ' || roots")):
-            if table == 'active_set' and not self.has_table(table):
+            if table in ('active_set', 'removals') and not self.has_table(table):
                 continue
             for (value,) in self.db.execute(f'SELECT {key} FROM {table} ORDER BY {key}'):
                 h.update(f'{table}:{value}\n'.encode())
@@ -881,7 +883,7 @@ class Store:
         """Return the envelope of one call. No raw exception crosses the API (STS-MAL-1)."""
         if not isinstance(operation, str):
             return self.envelope(None, 'unsupported', [reason('unsupported_operation')])
-        if operation in RESERVED and RESERVED[operation] not in self.profiles:  # STS-MAL-4, RSV-RSP-1, RSV-LST-4
+        if operation in RESERVED and RESERVED[operation] not in self.profiles:  # STS-MAL-5, RSV-RSP-1, RSV-LST-4
             return self.envelope(operation, 'unsupported', [reason('reserved_profile', (), [RESERVED[operation]])])
         method = getattr(self, 'op_' + operation, None)
         if method is None:
@@ -925,13 +927,13 @@ class Store:
         if self.device:  # the store reads the descriptors of its device store (BUN-IMP-8), also from its cache
             self.device.fresh()
         if self.role == 'device' and operation in WRITES:  # an import is permitted, also a second one (BUN-UPD-1)
-            raise fail('read_only_store')  # BUN-IMP-6: after STS-MAL-4, before the request
+            raise fail('read_only_store')  # BUN-IMP-6: after STS-MAL-5, before the request
         if operation.startswith('producer_') and self.role != 'writer':
-            raise fail('producer_section_absent')  # PRD-SEC-1: after STS-MAL-4, before the request
+            raise fail('producer_section_absent')  # PRD-SEC-1: after STS-MAL-5, before the request
         if (operation in ('remove', 'removals') and self.role != 'writer') or (operation == 'gc_collect' and self.role == 'output'):
-            raise fail('unsupported_role')  # REL-RMV-1, LIF-GC-1: after STS-MAL-4, before the request
+            raise fail('unsupported_role')  # REL-RMV-1, LIF-GC-1: after STS-MAL-5, before the request
         if operation in ('activate_set', 'active_set') and self.role != 'device':
-            raise fail('unsupported_role')  # BUN-SET-1: after STS-MAL-4, before the request
+            raise fail('unsupported_role')  # BUN-SET-1: after STS-MAL-5, before the request
         if self._read_only and (operation in WRITES or operation in MODE_WRITES):
             raise fail('read_only_mode')  # DEV-RO-3: after the role checks, before request validation
         if not isinstance(request, dict) and not (operation == 'import' and is_raw(request)):  # BUN-RAW-4

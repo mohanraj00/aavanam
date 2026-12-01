@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/mohanraj00/aavanam/backend/conformance"
@@ -61,6 +62,43 @@ func clearDerived(t *testing.T, dir string) {
 		}
 		if closeErr != nil {
 			t.Fatal(closeErr)
+		}
+	}
+}
+
+// DEV-LAY-4: a usual-mode read follows the references of a context root with no closure rows.
+func TestUsualReadsWithoutClosureRows(t *testing.T) {
+	dir := t.TempDir()
+	if err := device.Create(dir); err != nil {
+		t.Fatal(err)
+	}
+	writer := ops.New(ops.Writer, memstore.New(), conformance.Registry())
+	artifact := put(t, writer, fields{"kind": "artifact", "artifact_type": "sample/catalog-entry/v1"}, []byte("entry"))
+	binding := put(t, writer, fields{"kind": "binding-set", "bindings": fields{"entry": artifact}}, nil)
+	unit := put(t, writer, fields{"kind": "knowledge-unit", "binding_set": binding}, nil)
+	reader, closePair := openPair(t, dir, false)
+	call(t, reader, "import", fields{"bundle": exportBundle(t, writer, unit)}, "ok")
+	contextID := openContext(t, reader, unit)
+	closePair()
+	clearDerived(t, dir)
+
+	reader, closePair = openPair(t, dir, false)
+	defer closePair()
+	want := []string{artifact, binding, unit}
+	slices.Sort(want)
+	for _, test := range []readCase{
+		{"get", "ok", fields{"context": contextID, "refs": want}},
+		{"list_items", "ok", fields{"context": contextID}},
+	} {
+		result := call(t, reader, test.op, test.request, test.status)
+		var got []string
+		for _, item := range result.Items {
+			ref, _ := item.Value().Get("ref")
+			got = append(got, ref.Str)
+		}
+		slices.Sort(got)
+		if !slices.Equal(got, want) {
+			t.Errorf("%s got members %v, want %v", test.op, got, want)
 		}
 	}
 }

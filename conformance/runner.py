@@ -615,7 +615,7 @@ STORE_READS = {'snapshot_changes', 'item_history'}  # the operations that read n
 def context_problems(operation: str, step: dict, request: dict, expect: dict, actual: dict) -> list[str]:
     """Return the problems of the envelope field `context` (CTX-OPN-2, CTX-OPN-3)."""
     if NOT_READ & set(expect['reasons']):
-        return []  # STS-MAL-4: the store does not read the input.
+        return []  # STS-MAL-5: the store does not read the input.
     context = actual.get('context')
     if operation == 'open_context':
         if expect['status'] == 'ok' and not isinstance(context, str):

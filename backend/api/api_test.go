@@ -128,7 +128,7 @@ func TestCallGivesTheEnvelopeOfTheStore(t *testing.T) {
 	}
 }
 
-// NET-SCP-2: a name with no row gives the envelope of STS-MAL-4, and the server does not check the body.
+// NET-SCP-2: a name with no row gives the envelope of STS-MAL-5, and the server does not check the body.
 func TestNameThatIsNotInTheBinding(t *testing.T) {
 	s := start(t, nil, api.Config{MaxBodyBytes: 8})
 	for name, reason := range map[string]string{"sample_operation": "unsupported_operation", "lease_acquire": "reserved_profile",

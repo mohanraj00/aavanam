@@ -124,7 +124,7 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	store := h.Store()
 	if !store.Supports(name) {
-		// NET-SCP-2: the envelope of STS-MAL-4. The server does not check the body. An operation of a
+		// NET-SCP-2: the envelope of STS-MAL-5. The server does not check the body. An operation of a
 		// profile that the store declares has a row with more than `unsupported` (IDX-PRF-4), so
 		// NET-SCP-3 applies to it.
 		send(w, store.Call(r.Context(), jsontext.S(name), nil).JSON())

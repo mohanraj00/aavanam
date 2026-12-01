@@ -24,7 +24,7 @@ The producer section is not the workspace of the reserved profile `aavanam/works
 
 ### The section and its requests
 
-**PRD-SEC-1.** A writer store has one producer section (BUN-IMP-5). The section needs no declaration, and it is not a section of PUB-SEC-1. A device store and a local output store have no producer section. On these stores each operation of this document MUST give status `unsupported` with one reason, `producer_section_absent`. The store checks the role after the operation (STS-MAL-4) and before the request. The result has no items, and the store does not change. BUN-IMP-6 does not apply to the operations of this document.
+**PRD-SEC-1.** A writer store has one producer section (BUN-IMP-5). The section needs no declaration, and it is not a section of PUB-SEC-1. A device store and a local output store have no producer section. On these stores each operation of this document MUST give status `unsupported` with one reason, `producer_section_absent`. The store checks the role after the operation (STS-MAL-5) and before the request. The result has no items, and the store does not change. BUN-IMP-6 does not apply to the operations of this document.
 
 **PRD-SEC-2.** Each request of this document has the field `producer`, a name of 1 to 256 characters. Each producer has its own objects, logs and removal records. An operation reads and changes only the data of the producer in its request. A producer name is not authentication, and the store does not check that the caller is the producer.
 

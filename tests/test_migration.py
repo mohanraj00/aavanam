@@ -3,6 +3,7 @@ context of that release after a later put, and a store file with a form that thi
 import contextlib
 import hashlib
 import json
+import os
 import shutil
 import sqlite3
 import tempfile
@@ -181,6 +182,12 @@ class ReleaseFile(unittest.TestCase):
 class ReadOnlyReleasePair(unittest.TestCase):
     """DEV-RO-1 to DEV-RO-4: an earlier device store reads its existing context without a write."""
 
+    def copy_pair(self, folder):
+        files = [Path(folder) / name for name in ('device.sqlite', 'output.sqlite')]
+        for path in files:
+            shutil.copyfile(RELEASE / 'reference' / path.name, path)
+        return files
+
     def test_reads_and_refusals_preserve_both_files(self):
         source = RELEASE / 'reference'
         context = json.loads((source / 'contexts.json').read_text())['device']['dc1']
@@ -195,35 +202,97 @@ class ReadOnlyReleasePair(unittest.TestCase):
                  ('active_set', {}),
                  ('get', {'context': 'absent', 'refs': [root]})]
         with tempfile.TemporaryDirectory() as usual_dir, tempfile.TemporaryDirectory() as read_only_dir:
-            names = ('device.sqlite', 'output.sqlite')
-            for folder in (usual_dir, read_only_dir):
-                for name in names:
-                    shutil.copyfile(source / name, Path(folder) / name)
-            device, output = (Path(read_only_dir) / name for name in names)
+            usual_device, usual_output = self.copy_pair(usual_dir)
+            device, output = self.copy_pair(read_only_dir)
 
             def digests():
                 return [hashlib.sha256(path.read_bytes()).digest() for path in (device, output)]
 
             before = digests()
-            with contextlib.closing(Store(str(Path(usual_dir) / names[0]), role='device',
-                                          output_path=str(Path(usual_dir) / names[1]))) as usual:
+            with contextlib.closing(Store(str(usual_device), role='device', output_path=str(usual_output))) as usual:
                 with contextlib.closing(Store(str(device), role='device', output_path=str(output),
                                               read_only=True, debug=True)) as reader:
                     for op, request in reads:
                         with self.subTest(operation=op):
                             self.assertEqual(reader.call(op, request), usual.call(op, request))
                             self.assertEqual(digests(), before)
-                    self.assertEqual(codes(reader.call('get', reads[-1][1])), ('failed', ['context_expired']))
-                    for store in (reader, reader.output):
-                        for op in ('open_context', 'close_context', 'import', 'execution_inputs', 'build_inputs'):
-                            result = store.call(op, None)
-                            self.assertEqual(codes(result), ('unsupported', ['read_only_mode']))
-                            self.assertEqual(result['items'], [])
-                            self.assertNotIn('lock', result)
+                    mode, role = 'read_only_mode', 'unsupported_role'
+                    refusals = [(op, mode, mode) for op in ('open_context', 'close_context', 'import',
+                                                          'execution_inputs', 'build_inputs')]
+                    refusals += [('remove', role, role), ('producer_put', 'producer_section_absent', 'producer_section_absent')]
+                    refusals += [(op, 'read_only_store', mode) for op in ('put', 'create_snapshot', 'create_candidate', 'publish')]
+                    refusals += [(op, mode, role) for op in ('activate_set', 'gc_collect')]
+                    # STS-MAL-5 and DEV-RO-3: the role and mode checks precede request validation.
+                    for column, store in enumerate((reader, reader.output)):
+                        for op, *reasons in refusals:
+                            with self.subTest(role=store.role, operation=op):
+                                result = store.call(op, None)
+                                self.assertEqual(codes(result), ('unsupported', [reasons[column]]))
+                                self.assertEqual(result['items'], [])
+                                self.assertNotIn('lock', result)
+                        self.assertEqual(codes(store.call('get', None)), ('failed', ['field_type']))
+                        self.assertEqual(codes(store.call('get', reads[-1][1])), ('failed', ['context_expired']))
                         with self.assertRaises(sqlite3.OperationalError) as raised:
                             store.db.execute('CREATE TABLE sample_test (x)')
                         self.assertEqual(raised.exception.sqlite_errorcode, sqlite3.SQLITE_READONLY)
             self.assertEqual(digests(), before)
+
+    def test_read_only_files_without_removal_tables(self):
+        """DEV-RO-2: an earlier file with no removal tables has no removal count or records."""
+        contexts = json.loads((RELEASE / 'reference' / 'contexts.json').read_text())
+        root = json.loads((RELEASE / 'bundles' / 'x1.json').read_text())['roots'][0]
+        with tempfile.TemporaryDirectory() as folder:
+            device, output = self.copy_pair(folder)
+            with contextlib.closing(Store(str(device), role='device', output_path=str(output))) as usual:
+                opened = usual.output.call('open_context', {'roots': [root]})
+                self.assertEqual(codes(opened), ('ok', []))
+                saved = [contexts['device']['dc1'], opened['context']]
+                fingerprints = [store.fingerprint() for store in (usual, usual.output)]
+            for path in (device, output):
+                with contextlib.closing(sqlite3.connect(path)) as db:
+                    db.executescript('DROP TABLE removal_epoch; DROP TABLE removals;')
+            before = [path.read_bytes() for path in (device, output)]
+            with contextlib.closing(Store(str(device), role='device', output_path=str(output),
+                                          read_only=True, debug=True)) as reader:
+                for store, context, fingerprint in zip((reader, reader.output), saved, fingerprints):
+                    with self.subTest(role=store.role):
+                        result = store.call('export', {'context': context, 'roots': [root]})
+                        self.assertEqual(codes(result), ('ok', []))
+                        self.assertEqual(result['bundle']['roots'], [root])
+                        self.assertEqual(store.fingerprint(), fingerprint)
+            self.assertEqual([path.read_bytes() for path in (device, output)], before)
+
+    def test_read_only_context_requires_capabilities(self):
+        """DEV-LAY-3: the open succeeds, but a context read requires the stored capabilities."""
+        context = json.loads((RELEASE / 'reference' / 'contexts.json').read_text())['device']['dc1']
+        with tempfile.TemporaryDirectory() as folder:
+            device, output = self.copy_pair(folder)
+            with contextlib.closing(sqlite3.connect(device)) as db:
+                db.execute('ALTER TABLE contexts DROP COLUMN capabilities')
+            with contextlib.closing(Store(str(device), role='device', output_path=str(output), read_only=True)) as reader:
+                self.assertEqual(codes(reader.call('list_items', {'context': context})), ('failed', ['storage_error']))
+
+    @unittest.skipIf(os.geteuid() == 0, 'root can write to the directory')
+    def test_read_only_wal_in_directory_without_write_permission(self):
+        """DEV-RO-1: WAL needs sidecar files that SQLite cannot create in this directory."""
+        with tempfile.TemporaryDirectory() as folder:
+            device, output = self.copy_pair(folder)
+            paths = (device, output)
+            for path in paths:
+                with contextlib.closing(sqlite3.connect(path)) as db:
+                    self.assertEqual(db.execute('PRAGMA journal_mode = WAL').fetchone(), ('wal',))
+            directory = Path(folder)
+            self.assertEqual(set(directory.iterdir()), set(paths))
+            before = [path.read_bytes() for path in paths]
+            directory.chmod(0o500)
+            try:
+                with self.assertRaises(sqlite3.OperationalError), contextlib.closing(
+                        Store(str(device), role='device', output_path=str(output), read_only=True)):
+                    pass
+                self.assertEqual(set(directory.iterdir()), set(paths))
+                self.assertEqual([path.read_bytes() for path in paths], before)
+            finally:
+                directory.chmod(0o700)
 
     def test_open_does_not_create_a_file(self):
         with tempfile.TemporaryDirectory() as folder:

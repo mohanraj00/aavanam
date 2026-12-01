@@ -40,6 +40,6 @@ The reserved profile table:
 
 ### Unsupported responses
 
-**RSV-RSP-1.** A call to a reserved operation MUST return status `unsupported` with one reason, `reserved_profile` (STS-MAL-4). The `capabilities` of the reason MUST be a list with only the profile of the operation in the reserved profile table. Its `refs` MUST be an empty list. The store does not read the input, and the store MUST NOT change.
+**RSV-RSP-1.** A call to a reserved operation MUST return status `unsupported` with one reason, `reserved_profile` (STS-MAL-5). The `capabilities` of the reason MUST be a list with only the profile of the operation in the reserved profile table. Its `refs` MUST be an empty list. The store does not read the input, and the store MUST NOT change.
 
 **RSV-RSP-2.** A consumer MUST treat `reserved_profile` as not success (STS-SET-2). The consumer MUST NOT replace a reserved operation with a base operation and use the result as the result of the feature. For example, a lexical `search` is not a semantic search, and a context of one catalog is not a cross-catalog context.

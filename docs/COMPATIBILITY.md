@@ -135,7 +135,9 @@ Compatible additions: a later version of the layout can add a table or a `meta` 
 
 Read-only mode is a compatible addition for 1.x (DEV-RO-1 to DEV-RO-4). The caller selects the mode explicitly at the open. Existing callers use the usual mode. Existing files and bundles keep their form. Minor version 20 of the base profile adds `read_only_mode` and permits `unsupported` for `close_context` in this mode.
 
-SQLite can need access to its log and shared-memory files for a database in write-ahead log mode. The read-only open can fail if these files are absent and SQLite cannot create them in the directory.
+The Go device store supports `aavanam/device-sqlite/v1` files. This includes files from before `context_ends`. The Python reference store supports its device and output files from release 0.5.0 and later. These files have SQLite `user_version` 0. Python can read files that have no `removal_epoch` or `removals` table. Both implementations need the `capabilities` column of `contexts` to read a saved context.
+
+SQLite can create `-wal` and `-shm` files when it opens a write-ahead log database in a writable directory. DEV-RO-1 permits these files during a read-only open. The open fails if SQLite needs these files and cannot use or create them. A read-only open preserves the bytes of both database files.
 
 An incompatible change of the layout makes a new identity, for example `aavanam/device-sqlite/v2` (DEV-PRF-1).
 

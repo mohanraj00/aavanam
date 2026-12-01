@@ -399,7 +399,7 @@ func empty(operation string) []jsontext.Member {
 const attempts = 4
 
 // Call returns the envelope of one call. The operation is the JSON value that names it. The request is
-// JSON text that no decoder changed (NET-TRN-2). The order of the checks is the order of STS-MAL-4.
+// JSON text that no decoder changed (NET-TRN-2). The order of the checks is the order of STS-MAL-5.
 func (s *Store) Call(ctx context.Context, operation jsontext.Value, request []byte) envelope.Envelope {
 	return s.run(ctx, operation, request, nil)
 }
@@ -475,12 +475,12 @@ func (s *Store) once(ctx context.Context, name string, operation jsontext.Value,
 	}()
 	switch {
 	case s.Role == Device && writes[name]:
-		Fail("read_only_store") // BUN-IMP-6: after STS-MAL-4, before the request
+		Fail("read_only_store") // BUN-IMP-6: after STS-MAL-5, before the request
 	case strings.HasPrefix(name, "producer_") && s.Role != Writer:
-		Fail("producer_section_absent") // PRD-SEC-1: after STS-MAL-4, before the request
+		Fail("producer_section_absent") // PRD-SEC-1: after STS-MAL-5, before the request
 	case (name == "remove" || name == "removals") && s.Role != Writer, name == "gc_collect" && s.Role == Output,
 		(name == "activate_set" || name == "active_set") && s.Role != Device:
-		Fail("unsupported_role") // REL-RMV-1, LIF-GC-1, BUN-SET-1: after STS-MAL-4, before the request
+		Fail("unsupported_role") // REL-RMV-1, LIF-GC-1, BUN-SET-1: after STS-MAL-5, before the request
 	case handler == nil:
 		Fail("unsupported_operation") // a store that does not have each operation of the base profile
 	case (writes[name] || modeWrites[name]) && s.ReadOnly():

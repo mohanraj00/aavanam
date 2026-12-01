@@ -6,7 +6,7 @@ State: normative. Prefix: `DEV`. Profile: `aavanam/device-sqlite/v1`.
 
 This document defines a storage layout for a device store and its local output store (BUN-IMP-5): two SQLite database files, their tables, the FTS5 index for `search_text`, the transaction of an import and the record of the active set. The layout has the profile `aavanam/device-sqlite/v1`. Its clauses are not part of the base profile.
 
-This document adds no operation, no status and no reason. Documents 11 and 20 give the behavior of a device store. A device store with a different storage does not declare this layout profile, and the base profile still applies to it.
+Documents 11 and 20 give the behavior of a device store. DEV-RO-3 adds the reason `read_only_mode` for read-only mode. It also permits status `unsupported` for `close_context` in that mode. A device store with a different storage does not declare this layout profile, and the base profile still applies to it.
 
 ## Topics
 
@@ -150,7 +150,7 @@ A store of this version MUST open such a file, and document 25 gives the results
 
 **DEV-RO-2.** In read-only mode, a read MUST NOT add, change or remove a derived row. It MUST give the same result as the usual mode on the same content and in the same read context. It reads the objects and payload bytes if derived rows are absent (MIG-STG-4). For example, it scans the payload bytes for a text match if the index has no record of the digest. This rule limits the permission to write derived data in DEV-LAY-4 and MIG-STG-4.
 
-**DEV-RO-3.** In read-only mode, an operation that the role permits and that can write a row other than a derived row MUST give status `unsupported` with one reason, `read_only_mode`. The result MUST have no items and no lock. The store applies this check after the operation and role checks of STS-MAL-4 and before it validates the request. It applies also to a request that would write no row in the usual mode.
+**DEV-RO-3.** In read-only mode, an operation that the role permits and that can write a row other than a derived row MUST give status `unsupported` with one reason, `read_only_mode`. The result MUST have no items and no lock. The store applies this check after the operation and role checks of STS-MAL-5 and before it validates the request. It applies also to a request that would write no row in the usual mode.
 
 | Store | Operations that give `read_only_mode` |
 |---|---|

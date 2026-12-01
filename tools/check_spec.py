@@ -391,7 +391,7 @@ def is_entry(value) -> bool:
     return isinstance(value, dict) and isinstance(value.get('status'), str) and is_codes(value.get('reasons'))
 
 
-# The reasons of the whole-operation outcomes that STS-ENV-3 rule 1 names, with STS-MAL-4
+# The reasons of the whole-operation outcomes that STS-ENV-3 rule 1 names, with STS-MAL-5
 WHOLE_OUTCOMES = {'context_expired', 'deadline_exceeded', 'storage_error', 'unsupported_operation', 'reserved_profile',
                   'read_only_store'}
 
@@ -488,7 +488,7 @@ def check_expect(where: str, expect, ops: dict[str, set[str]], reasons: dict[str
         if status not in ops[operation]:
             errors.append(f'{where}: {operation} cannot return {status} (STS-SET-3)')
         elif ops[operation] == {'unsupported'} and expect['reasons'] != ['reserved_profile']:
-            errors.append(f'{where}: {operation} is reserved, so its reason is reserved_profile (STS-MAL-4)')
+            errors.append(f'{where}: {operation} is reserved, so its reason is reserved_profile (STS-MAL-5)')
     elif (status, expect['reasons']) != ('unsupported', ['unsupported_operation']):
         errors.append(f'{where}: operation {operation} has no row, so it is unsupported (STS-SET-3)')
     if valid and items is not None:

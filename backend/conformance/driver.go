@@ -289,7 +289,7 @@ func handle(s Store, line []byte, validate Validate) ([][]byte, error) {
 	return nil, fmt.Errorf("unknown cmd %q", m.Cmd)
 }
 
-// Unsupported returns the envelope of an operation that the store does not have (STS-MAL-4).
+// Unsupported returns the envelope of an operation that the store does not have (STS-MAL-5).
 // `operation` is the raw JSON value of the operation name.
 func Unsupported(operation json.RawMessage) json.RawMessage {
 	var b bytes.Buffer
