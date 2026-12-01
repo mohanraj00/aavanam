@@ -1,0 +1,140 @@
+{
+  "format": "aavanam-vector/v1",
+  "title": "A device store of release 0.6.0 opens with no active set, and activate_set then makes a root of that release the active set",
+  "clauses": [
+    "MIG-VER-1",
+    "MIG-VER-3",
+    "BUN-SET-4",
+    "BUN-SET-5"
+  ],
+  "provenance": {
+    "type": "spec",
+    "note": "Derived from the cited clauses and the planted data."
+  },
+  "profile": "aavanam/base/v1",
+  "release": "0.6.0",
+  "steps": [
+    {
+      "operation": "active_set",
+      "store": "device",
+      "request": {},
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [],
+        "fields": {
+          "set_id": null
+        },
+        "store_unchanged": true
+      }
+    },
+    {
+      "operation": "activate_set",
+      "store": "device",
+      "request": {
+        "set_id": "2026-12-01",
+        "roots": [
+          {
+            "$ref": "s1"
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "s1"
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "operation": "active_set",
+      "store": "device",
+      "request": {},
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "s1"
+              }
+            }
+          }
+        ],
+        "fields": {
+          "set_id": "2026-12-01"
+        },
+        "store_unchanged": true
+      }
+    },
+    {
+      "operation": "open_context",
+      "store": "device",
+      "as_context": "dc",
+      "request": {
+        "roots": [
+          {
+            "$ref": "s1"
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "s1"
+              },
+              "removed": []
+            }
+          }
+        ]
+      }
+    },
+    {
+      "operation": "get",
+      "store": "device",
+      "request": {
+        "context": {
+          "$context": "dc"
+        },
+        "refs": [
+          {
+            "$ref": "s1"
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "s1"
+              }
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

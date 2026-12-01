@@ -44,7 +44,8 @@ func fileDigests(t *testing.T, dir string) [2][sha256.Size]byte {
 
 // MIG-VER-1, MIG-VER-2, MIG-VER-4 and DEV-MIG-4: the reader of this version opens the two files that
 // release 0.6.0 wrote. The reads through the read context of that release give the content of the release.
-// The open, the reads and the close do not change a byte of the two files.
+// The files have no active set (DEV-MIG-1). The open, the reads and the close do not change a byte of the
+// two files.
 func TestRelease060ReadsDoNotChangeTheFiles(t *testing.T) {
 	var contexts map[string]map[string]string
 	var bundle struct {
@@ -88,6 +89,9 @@ func TestRelease060ReadsDoNotChangeTheFiles(t *testing.T) {
 	readEntry(t, reader, contextID, artifact, "Check the pump seal every week.\n")
 	if found := call(t, reader, "search_text", fields{"context": contextID, "query": "seal"}, "ok"); len(found.Items) != 1 {
 		t.Errorf("search_text gave %s", found.JSON())
+	}
+	if id, roots := activeSetOf(t, reader); id != "" || len(roots) != 0 {
+		t.Errorf("the release store has no active set (DEV-MIG-1), but active_set gave %q %v", id, roots)
 	}
 	if fileDigests(t, dir) != before {
 		t.Error("the open and the reads changed a file of release 0.6.0 (DEV-MIG-4)")

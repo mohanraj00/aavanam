@@ -190,9 +190,10 @@ def put_collection(request: dict) -> None:
             descriptor = json.loads(text, object_pairs_hook=unique_keys)
         except ValueError:
             raise Refused('malformed_request', 400) from None
-        if not isinstance(descriptor, dict):
+        kind = descriptor.get('kind', '') if isinstance(descriptor, dict) else None
+        if not isinstance(kind, str):
             raise Refused('malformed_request', 400)
-        if descriptor.get('kind') in COLLECTION_KINDS:
+        if kind in COLLECTION_KINDS:
             raise Refused('descriptor_not_permitted')
     return None
 

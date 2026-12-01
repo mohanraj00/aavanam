@@ -7,8 +7,9 @@ import (
 	"sort"
 )
 
-// Fingerprint returns a digest of the content of the file of the store: the objects, the bytes and the
-// deferred checks. The read contexts, the import records and the derived tables have no effect on it.
+// Fingerprint returns a digest of the content of the file of the store: the objects, the bytes, the
+// deferred checks and the `meta` row of the active set (DEV-SET-1). The read contexts, the import records
+// and the derived tables have no effect on it.
 // If the store cannot read the file, the text tells the error, and it is not a digest.
 func (s *Store) Fingerprint() string {
 	var lines []string
@@ -16,6 +17,7 @@ func (s *Store) Fingerprint() string {
 		{"objects", `SELECT ref, kind, canonical FROM main.objects`},
 		{"payloads", `SELECT digest, size, data FROM main.payloads`},
 		{"deferred", `SELECT digest, ref, x'' FROM main.deferred`},
+		{"active_set", `SELECT key, x'', CAST(value AS BLOB) FROM main.meta WHERE key = 'active_set'`},
 	}
 	for _, q := range queries {
 		rows, err := s.db.Query(q.query)

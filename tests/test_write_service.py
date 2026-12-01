@@ -134,9 +134,12 @@ class WriteServiceTest(unittest.TestCase):
                 status, out = call(self.hours, 'put', {'descriptors': [json.dumps(d) for d in descriptors]})
                 self.assertEqual((status, out['refused']), (403, 'descriptor_not_permitted'), descriptors)
                 self.assertEqual(self.fingerprint(), before)
-        for descriptors in (['not json'], ['[]'], [{}], 'x'):
+        for descriptors in (['not json'], ['[]'], [{}], 'x', ['{"kind": []}'], ['{"kind": {}}'], ['{"kind": null}']):
+            before = self.fingerprint()
             status, out = call(self.hours, 'put', {'descriptors': descriptors})
             self.assertEqual((status, out['refused']), (400, 'malformed_request'), descriptors)
+            self.assertEqual(self.records()[-1]['refused'], 'malformed_request', descriptors)
+            self.assertEqual(self.fingerprint(), before)
 
     def test_a_store_wide_operation_is_refused(self):
         before = self.fingerprint()
