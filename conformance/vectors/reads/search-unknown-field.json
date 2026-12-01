@@ -1,8 +1,8 @@
 {
   "format": "aavanam-vector/v1",
-  "title": "A field that is not in CRD-TXT-1 gives unknown_field",
+  "title": "A field that is not in CRD-TXT-8 gives unknown_field",
   "clauses": [
-    "CRD-TXT-1",
+    "CRD-TXT-8",
     "STS-MAL-1"
   ],
   "provenance": {

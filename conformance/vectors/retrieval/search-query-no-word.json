@@ -3,7 +3,7 @@
   "title": "A query with no word gives field_type",
   "clauses": [
     "IDX-SRC-1",
-    "CRD-TXT-1"
+    "CRD-TXT-8"
   ],
   "provenance": {
     "type": "spec",

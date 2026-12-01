@@ -391,6 +391,11 @@ reads/search-check-order
 reads/search-device-ok
 reads/search-evidence-root-ok
 reads/search-expired
+reads/search-filter-device-check
+reads/search-filter-malformed
+reads/search-filter-no-unit
+reads/search-filter-ok
+reads/search-filter-shared-units
 reads/search-high-byte-ok
 reads/search-limit-zero
 reads/search-media-type-ok

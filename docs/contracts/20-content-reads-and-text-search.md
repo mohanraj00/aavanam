@@ -73,14 +73,17 @@ For `aavanam/row/v1`, `index` is an integer of 0 or more. A selector of this pro
 
 ### Text search
 
-**CRD-TXT-1.** The request of `search_text` has the fields `context` (CTX-OPN-3) and `query`, a string of 1 to 1024 Unicode scalar values. It can also have these fields:
+**CRD-TXT-1.** (withdrawn) CRD-TXT-8 adds the optional field `filter`. The query check of step 3 stays the same.
+
+**CRD-TXT-8.** The request of `search_text` MUST have the fields `context` (CTX-OPN-3) and `query`, a string of 1 to 1024 Unicode scalar values. It MAY also have these fields. It MUST NOT have other fields.
 
 | Field | Value |
 |---|---|
 | `offset` | An integer of 0 or more. The default is 0 |
 | `limit` | An integer of 1 or more. If it is absent, the request has no bound |
+| `filter` | A filter (DSC-FLT-8) |
 
-The store checks the request in this order, and stops at the first check that fails. In each case, the result has no items (STS-ENV-3 rule 1).
+The store MUST check the request in this order and stop at the first check that fails. In each case, the result MUST have no items (STS-ENV-3 rule 1).
 
 1. If the request has a field that is not in this clause, the result has status `failed` and reason `unknown_field`.
 2. If the request does not have `context` or `query`, the result has status `failed` and reason `field_count`.
@@ -118,6 +121,15 @@ A backend can use an index to select the payloads that it scans. The index MUST 
 An item of CRD-TXT-5 has no field other than `status` and `reasons`.
 
 **CRD-TXT-7.** A word comparison is a byte comparison. It is not a parse, an interpretation or a decode of the payload in the sense of KND-OPQ-1 and KND-OPQ-2. The store does not use the format of an `artifact` payload, for example its markup or its syntax. `search_text` does not change the store.
+
+**CRD-TXT-9.** If the request has `filter`, the store MUST first find the text matches and the items of CRD-TXT-5 with the rules of CRD-TXT-2 to CRD-TXT-6. It MUST apply the filter only to artifacts with a text match. The filter units of an artifact are the members of the read context of kind `knowledge-unit` (CTX-VIW-1, CTX-OPN-2) whose closure has the artifact (KND-DEP-3, BND-UNT-1). The store MUST check the filter units with DSC-FLT-9 and use DSC-FLT-10 on each unit that passes the check. It MUST use the overlays of the read context (DSC-FLT-2).
+
+1. If at least one filter unit matches, the store MUST keep one item for each text match (CRD-TXT-6).
+2. Otherwise, if at least one filter unit has a failed check, the store MUST give one item for the artifact. It MUST use the status and reasons of the first failed check in ascending string order of the logical IDs of the units. It MUST put units with no logical ID after units with a logical ID (LIF-ITM-3). For units with the same logical ID or no logical ID, it MUST use ascending string order of their references. The `refs` of each reason MUST name that unit (DSC-FLT-9).
+3. Otherwise, if the artifact has no filter unit, the store MUST give one item with status `unresolved` and reason `no_metadata`. The `refs` of the reason MUST name the artifact.
+4. Otherwise, the store MUST give no item for the artifact.
+
+An item of rule 2 or rule 3 MUST have only `status` and `reasons`. The store MUST use the artifact reference to put this item in the order of CRD-ORD-1. The store MUST apply `offset` and `limit` after the filter (CRD-ORD-2). A request without `filter` MUST use CRD-TXT-2 to CRD-TXT-6 without filter checks.
 
 ### Order and pages
 

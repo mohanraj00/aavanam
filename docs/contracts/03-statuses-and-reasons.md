@@ -67,7 +67,7 @@ The reason table:
 | `unbound_role` | `unresolved` | A declared role has no binding in the BindingSet |
 | `no_head` | `unresolved` | A logical ID has no head in the read context, or a collection has no head in the catalog (CTX-VIW-2) |
 | `unknown_column` | `unresolved` | A column in the request is not a column of the table (QRY-DAT-2) |
-| `no_metadata` | `unresolved` | No overlay in the read context gives a value for a requested metadata key (QRY-DAT-2, DSC-FLT-9) |
+| `no_metadata` | `unresolved` | No overlay in the read context gives a value for a requested metadata key (QRY-DAT-2, DSC-FLT-9), or a text match has no filter unit (CRD-TXT-9) |
 | `missing_value` | `unresolved` | A value that a range clause or a filter compares is missing (DAT-MIS-3, DSC-FLT-9) |
 | `no_match` | `unresolved` | No candidate of a filtered export matches the filter (BUN-FLT-2) |
 | `multiple_heads` | `ambiguous` | A logical ID has more than one head in the read context |
@@ -176,7 +176,7 @@ The operation table:
 | `gc_collect` | 17 | `ok`, `not_found`, `unsupported`, `failed` |
 | `list_items` | 18 | `ok`, `partial`, `unresolved`, `ambiguous`, `incompatible`, `unsupported`, `failed` |
 | `read` | 20 | `ok`, `not_found`, `unsupported`, `failed` |
-| `search_text` | 20 | `ok`, `partial`, `not_found`, `unsupported`, `failed` |
+| `search_text` | 20 | `ok`, `partial`, `not_found`, `unresolved`, `ambiguous`, `incompatible`, `unsupported`, `failed` |
 | `producer_put` | 19 | `ok`, `incompatible`, `unsupported`, `failed` |
 | `producer_get` | 19 | `ok`, `not_found`, `unsupported`, `failed` |
 | `producer_forget` | 19 | `ok`, `not_found`, `unsupported`, `failed` |

@@ -1,6 +1,6 @@
 # `search_text`
 
-This page describes release 0.6.0. Contract: [document 20](../contracts/20-content-reads-and-text-search.md), CRD-TXT-1.
+This page describes release 1.0.0. It also describes the new filter in base profile minor version 17. CRD-TXT-8 and CRD-TXT-9 give the request and filter rules. [Document 20](../contracts/20-content-reads-and-text-search.md)
 
 Find the words of the query, in the same order, in the text artifacts of a read context. The match ignores the separators between words and folds ASCII case. Each match gives a byte selector that `read` accepts. Evidence material is not a candidate.
 
@@ -10,6 +10,7 @@ Find the words of the query, in the same order, in the text artifacts of a read 
 |---|---|
 | `context` | The identity of the context. |
 | `query` | The words to find, in order. |
+| `filter` | Optional. A filter on the metadata of the knowledge units of a text match (DSC-FLT-8, CRD-TXT-9). |
 | `limit`, `offset` | Optional. The page of the result. |
 
 ## Example
@@ -35,6 +36,8 @@ ok True {'end': 23, 'start': 10, 'selector_profile': 'aavanam/bytes/v1'}
 ## Result
 
 One item for each match, with the fields `ref`, `selector` and `snapshots`.
+
+The store finds text matches before it applies the filter. If a knowledge unit has the artifact in its closure and matches the filter, the store keeps each text match of the artifact. If no such unit matches, the store reports the first failed check in logical ID order. If the artifact has no filter unit, the store gives `unresolved` with `no_metadata`. If all filter units pass the checks and none matches, the store gives no item. The store applies `offset` and `limit` after the filter.
 
 ## Typed reasons
 
