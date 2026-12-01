@@ -32,6 +32,15 @@ DRIVER: list[str] = []
 BUILD = tempfile.TemporaryDirectory(prefix='aavanam-conform-')
 
 
+def closed_read(connection: socket.socket, size: int = 1) -> bytes:
+    """Read from a connection. A reset is a close: Linux resets a connection that the peer closed with
+    unread data, and macOS ends it."""
+    try:
+        return connection.recv(size)
+    except ConnectionResetError:
+        return b''
+
+
 def setUpModule():
     if CAN_RUN:
         DRIVER[:] = command('conform', BUILD.name)  # one build for each test
@@ -167,13 +176,13 @@ class WriteServiceTest(unittest.TestCase):
                 extra.sendall(b'POST /v1/op/gc_collect HTTP/1.1\r\nContent-Length: 2\r\n\r\n{}')
             except OSError:
                 pass  # the service closed the connection before the request
-            self.assertEqual(extra.recv(1), b'')  # no response: the service closed the connection over the limit
+            self.assertEqual(closed_read(extra), b'')  # no response: the service closed the connection over the limit
             extra.close()
             status, _ = self.snapshot(catalog, 'sample-catalog', 'The river atlas is on shelf 4.\n')
             self.assertEqual(status, 200)  # the other writer works
             for s in idle:
                 s.settimeout(5)
-                while s.recv(4096):  # the idle timeout closes each idle connection
+                while closed_read(s, 4096):  # the idle timeout closes each idle connection
                     pass
         finally:
             for s in idle:

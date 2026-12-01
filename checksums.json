@@ -1209,7 +1209,7 @@
   "tests/test_store.py": "683775012e2b01f7216ec5744bc6d9c89d5690bb5b4523be903093d100bb2cd2",
   "tests/test_tables.py": "d52856f0f609206aa5ff552e9102f54ab96c1a6fd2bf50f4d03643e93672b8f8",
   "tests/test_withheld.py": "9da1506841a2b248f93bb78a92a976fddb08f711f4278c7b18c4a47b66d1dba0",
-  "tests/test_write_service.py": "a9e14fce840d47784f679c6190c786c83c38d7a839845500453e454c555e3399",
+  "tests/test_write_service.py": "1d0b8edc8a953730c3f96b467480d2cc2210b9b3e6c5b4a5436c1d2cf7ba65ea",
   "tests/vectors/admitted-export.json": "3cbce6ad8533d096b0edabd7e163a41a9b864638631808655f31defb39193496",
   "tools/check_project.py": "55a08b5bee68f95ff8532a4d281da454eca4fbccdd3248189aa056bab8f911c8",
   "tools/check_spec.py": "2dd76e1fdf1f9a39162e62649f0ce528d0c2e7425091b1a42daab623e0df3f16",
