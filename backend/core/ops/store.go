@@ -468,8 +468,9 @@ func (s *Store) once(ctx context.Context, name string, operation jsontext.Value,
 		Fail("read_only_store") // BUN-IMP-6: after STS-MAL-4, before the request
 	case strings.HasPrefix(name, "producer_") && s.Role != Writer:
 		Fail("producer_section_absent") // PRD-SEC-1: after STS-MAL-4, before the request
-	case (name == "remove" || name == "removals") && s.Role != Writer, name == "gc_collect" && s.Role == Output:
-		Fail("unsupported_role") // REL-RMV-1, LIF-GC-1: after STS-MAL-4, before the request
+	case (name == "remove" || name == "removals") && s.Role != Writer, name == "gc_collect" && s.Role == Output,
+		(name == "activate_set" || name == "active_set") && s.Role != Device:
+		Fail("unsupported_role") // REL-RMV-1, LIF-GC-1, BUN-SET-1: after STS-MAL-4, before the request
 	case handler == nil:
 		Fail("unsupported_operation") // a store that does not have each operation of the base profile
 	}

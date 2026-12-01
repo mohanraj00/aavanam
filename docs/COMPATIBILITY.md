@@ -76,6 +76,17 @@ Minor version 15 adds the no-bound value `{"no_bound": true}` for the `lower` or
 
 A store of release 1.0.0 opens a stored form and imports a bundle that has the no-bound value. It gives `incompatible` with `value_type` for each range that has the value. It does not read the value as a bound with no limit.
 
+### Minor version 16: the active set of a device store
+
+Minor version 16 adds the operations `activate_set` and `active_set` (BUN-SET-1 to BUN-SET-7). This is a compatible addition, a new operation. These are the reasons:
+
+- An earlier 1.x release gives `unsupported` with `unsupported_operation` for the two operations (STS-MAL-4). It does not give a different result for an operation that it has.
+- A device store with no active set gives the results of minor version 15 for each operation. Rule 4 of BUN-RMV-1 adds a retained root of `gc_collect` only if the store has an active set.
+- The request forms of the other operations, the statuses, the reasons, the canonical form and the bundle forms do not change. The device layout adds one optional `meta` row (DEV-SET-1), as "The device layout" permits.
+- Each vector outcome of 1.0.0 stays.
+
+A device store of release 1.0.0 opens a device file that has the `meta` row `active_set`, and it does not read the row. Its `gc_collect` does not keep the roots of the active set, unless they are retained roots of BUN-RMV-1 rules 1 to 3.
+
 ## The bundle forms
 
 Status: stable. Identities: `aavanam-bundle/v1` for the full form and the delta form, and `aavanam-bundle-raw/v1` for the raw form (document 11).

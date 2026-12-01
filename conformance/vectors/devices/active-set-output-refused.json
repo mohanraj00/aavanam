@@ -1,0 +1,32 @@
+{
+  "format": "aavanam-vector/v1",
+  "title": "active_set on a local output store gives unsupported_role and does not read the request",
+  "clauses": [
+    "BUN-SET-1",
+    "STS-MAL-4"
+  ],
+  "provenance": {
+    "type": "spec",
+    "note": "Derived from the cited clauses and the planted data."
+  },
+  "profile": "aavanam/base/v1",
+  "payloads": {},
+  "steps": [
+    {
+      "operation": "active_set",
+      "store": "output",
+      "request": {
+        "other": 1
+      },
+      "expect": {
+        "status": "unsupported",
+        "reasons": [
+          "unsupported_role"
+        ],
+        "items": [],
+        "store_unchanged": true
+      }
+    }
+  ],
+  "pair": "devices/active-set-ok"
+}

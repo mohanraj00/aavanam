@@ -4,7 +4,7 @@ State: normative. Prefix: `BUN`. Profile: `aavanam/base/v1`.
 
 ## Scope
 
-This document defines capability closure, bundle manifests, export, the filtered export, license and redistribution status, import, the bundle update of a device store, the delta export, the raw bundle form, the removal of content from a device store and excerpt objects. A device store takes its content only from `import`. Local outputs stay separate.
+This document defines capability closure, bundle manifests, export, the filtered export, license and redistribution status, import, the bundle update of a device store, the delta export, the raw bundle form, the removal of content from a device store, excerpt objects and the active set of a device store. A device store takes its content only from `import`. Local outputs stay separate.
 
 ## Topics
 
@@ -21,6 +21,7 @@ This document defines capability closure, bundle manifests, export, the filtered
 | `RAW` | The raw bundle form |
 | `RMV` | The removal of content from a device store |
 | `EXC` | Excerpt objects and parent validation |
+| `SET` | The active set of a device store |
 
 ## Clauses
 
@@ -212,9 +213,32 @@ In each of these cases, the result has one reason and no items, and the store do
 1. Each value of `roots`. If the request has no `roots`, each imported root.
 2. Each object that the local output store keeps, for example a lock (BUN-IMP-7). Thus each dependency that a lock records is in the retained set.
 3. Each member of each open read context of the device store and of its local output store (CTX-LIF-6).
+4. Each root of the active set of the device store (BUN-SET-6).
 
 Thus the content of an earlier import stays until the application names the roots that it keeps, and until the read contexts on that content end.
 
 **BUN-RMV-2.** `gc_collect` on a device store applies LIF-GC-4 to LIF-GC-7 to the objects and the bytes that the device store keeps. A value of `roots` MUST be an object that the device store keeps. If it is not, it gives the outcome of LIF-GC-4. The call MUST NOT remove or change an object, bytes or a read context of the local output store. A device store has no candidate, so the list `candidates` of the result is empty. The call MUST keep the bytes of each payload digest that an object of the local output store names. After the call, each target of an object in the local output store is in one of the two stores (BUN-IMP-8), and a lock in the local output store reads each dependency that it records.
 
 **BUN-RMV-3.** The record of an import stays after `gc_collect` removes one of its roots. That root is not an imported root after the call (BUN-RMV-1). A later bundle update can add the removed content again (BUN-UPD-2). `remove` is not an operation of a device store (REL-RMV-1). A removal on the writer store does not reach a device store. The application imports a bundle with the new roots, and then calls `gc_collect` with these roots.
+
+### Active set
+
+**BUN-SET-1.** A device store has no active set or one active set. An active set is a set ID and a list of roots, for example the roots of each bundle of one update. `activate_set` writes the active set, and `active_set` reads it. Only a device store supports the two operations. On a writer store and on a local output store, they MUST give status `unsupported` with one reason, `unsupported_role`. The store checks the role after the operation (STS-MAL-4) and before the request. The result has no items, and the store does not change.
+
+**BUN-SET-2.** The request of `activate_set` has two fields. `set_id` is a string with one or more characters. `roots` is a list of one or more references. A value MUST NOT occur two times in `roots`. If the request has a different field, the result is `failed` with `unknown_field`. If a field is absent, if `roots` has no value, or if a value occurs again in `roots`, the result is `failed` with `field_count`. If `set_id` is not a string with one or more characters, or if `roots` is not a list of references, the result is `failed` with `field_type`. The store checks these in this order, as in PUB-CND-1. The result has no items, and the store does not change.
+
+**BUN-SET-3.** If the request form is correct, the store checks each root in the order of `roots`. The first check that fails gives the outcome of the root:
+
+1. If the store does not have the object, the outcome is `not_found` with `unknown_ref`.
+2. If the object has a kind that CTX-OPN-1 does not permit for a root of `open_context`, the outcome is `unsupported` with `unsupported_target_kind`.
+3. If an object of the closure of the root (KND-DEP-3) names a payload digest whose bytes a read of that object cannot use (BUN-IMP-12), the outcome is `not_found` with `payload_missing`. For example, an import withheld the bytes (BUN-IMP-9), or a deferred check still needs absent bytes (BUN-IMP-10).
+
+If a root fails a check, the store applies rule 6 of STS-ENV-3 to the outcomes of the roots, as if each root were an item. The `refs` of each reason name the root. The result has no items, and the store and its active set do not change. Thus an application can activate a set only if a read context with its roots reads each object and the bytes of each object.
+
+**BUN-SET-4.** If each root passes its checks, the store makes the set ID and the roots of the request the active set, in the order of `roots`. The checks and the write MUST be one transaction, so a `gc_collect` or an `import` at the same time cannot make a check incorrect. The result is `ok`, with one item for each root, in the order of `roots`. Each item has status `ok` and the field `ref`. If the active set already has the same set ID and the same roots in the same order, the store does not change.
+
+**BUN-SET-5.** The request of `active_set` has no field. If it has a field, the result is `failed` with `unknown_field`. The result is `ok`, and it has the envelope field `set_id`: the set ID of the active set, or null if the store has no active set. The result has one item for each root of the active set, in its order, and no item if the store has no active set. Each item has status `ok` and the field `ref`. `active_set` does not change the store.
+
+**BUN-SET-6.** Only an `ok` `activate_set` changes the active set. An `import`, a `gc_collect` and each other operation MUST NOT change it, also if they are not `ok`. Each root of the active set is a retained root of `gc_collect` on the device store (BUN-RMV-1 rule 4), so each object and the bytes of its closure stay in the store. The active set MUST stay after a restart of the application. If the application or the device stops during an `import`, the active set is the set of the last `ok` `activate_set`. The active set is not content of the store in the sense of BUN-UPD-2, and an export does not have it.
+
+**BUN-SET-7.** The active set does not change a read context. To read the active set, the application calls `active_set`, and then `open_context` with its roots. The members of the read context do not change after a later `activate_set` (CTX-OPN-2). Thus the read context has the roots of one set, also if a different program activates a new set between the two calls.

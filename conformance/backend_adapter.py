@@ -36,12 +36,12 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 
-# The operations that write or remove content, the operations of the producer section and `removals`. The
-# network read binding does not have them (NET-SCP-3). Each other operation name goes to the read binding,
+# The operations that write or remove content, the operations of the producer section, `removals` and the two
+# operations of the active set of a device store (BUN-SET-1). The network read binding does not have them (NET-SCP-3). Each other operation name goes to the read binding,
 # also a name with no row in the operation table (NET-SCP-2).
 WRITES = frozenset({'put', 'create_snapshot', 'create_candidate', 'publish', 'import', 'execution_inputs', 'build_inputs',
                     'producer_put', 'producer_get', 'producer_forget', 'producer_removals', 'producer_append', 'producer_read',
-                    'remove', 'removals', 'gc_collect'})
+                    'remove', 'removals', 'gc_collect', 'activate_set', 'active_set'})
 # The operations that a declared profile adds and that the read binding does not have (NET-SCP-1). The read
 # listener gives HTTP 404 for such an operation (NET-SCP-3), so the call goes over the line protocol.
 PROFILE_OPERATIONS = {'aavanam/semantic-index/v1': frozenset({'semantic_search'})}
