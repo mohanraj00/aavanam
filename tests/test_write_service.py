@@ -1,0 +1,343 @@
+"""The write service example of examples/write_service (issue #210).
+
+The test starts the backend driver with the storage in memory and a write socket, then the write service in front
+of it. `make check-backend-mem` sets AAVANAM_WRITE_EXAMPLE=1, so a driver that does not build or start fails
+there. In other runs, the test skips unless AAVANAM_CONFORM_BIN gives a built driver.
+"""
+from __future__ import annotations
+
+import hashlib
+import http.server
+import json
+import os
+import pathlib
+import re
+import signal
+import socket
+import socketserver
+import stat
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import unittest
+
+from support import ROOT
+
+EXAMPLE = ROOT / 'examples' / 'write_service'
+REQUIRED = os.environ.get('AAVANAM_WRITE_EXAMPLE') == '1'
+CAN_RUN = REQUIRED or bool(os.environ.get('AAVANAM_CONFORM_BIN'))
+
+if CAN_RUN:
+    sys.path.insert(0, str(EXAMPLE))
+    from run import Stack, call, command, unit  # noqa: E402
+
+DRIVER: list[str] = []
+BUILD = tempfile.TemporaryDirectory(prefix='aavanam-conform-')
+
+
+def closed_read(connection: socket.socket, size: int = 1) -> bytes:
+    """Read from a connection. A reset is a close: Linux resets a connection that the peer closed with
+    unread data, and macOS ends it."""
+    try:
+        return connection.recv(size)
+    except ConnectionResetError:
+        return b''
+
+
+def setUpModule():
+    if CAN_RUN:
+        DRIVER[:] = command('conform', BUILD.name)  # one build for each test
+
+
+def tearDownModule():
+    BUILD.cleanup()
+
+
+@unittest.skipUnless(CAN_RUN, 'set AAVANAM_CONFORM_BIN or AAVANAM_WRITE_EXAMPLE=1 to run the write service example')
+class WriteServiceTest(unittest.TestCase):
+    def setUp(self):
+        self.folder = tempfile.TemporaryDirectory(prefix='aavanam-writes-')
+        self.stack = Stack(self.folder.name, DRIVER)
+        self.catalog = self.stack.sockets['catalog-loader']
+        self.hours = self.stack.sockets['hours-loader']
+
+    def tearDown(self):
+        self.stack.close()
+        self.folder.cleanup()
+
+    def fingerprint(self) -> str:
+        return self.stack.driver.request({'cmd': 'fingerprint', 'store': 'writer'})['fingerprint']
+
+    def records(self) -> list[dict]:
+        return self.stack.records()
+
+    def snapshot(self, socket_path: str, collection: str, text: str) -> tuple[int, dict]:
+        return call(socket_path, 'create_snapshot', {'collection': collection, 'units': [unit(socket_path, text)]})
+
+    def test_a_permitted_put_changes_the_store_and_has_one_record(self):
+        before = self.fingerprint()
+        body = json.dumps({'descriptors': [json.dumps({'descriptor_profile': 'aavanam/base/v1', 'kind': 'binding-set',
+                                                       'bindings': {}})]}).encode()
+        status, out = call(self.catalog, 'put', {}, body)
+        self.assertEqual((status, out['status']), (200, 'ok'))
+        self.assertNotEqual(self.fingerprint(), before)
+        [record] = self.records()
+        self.assertEqual((record['writer'], record['operation'], record['collection'], record['status']),
+                         ('catalog-loader', 'put', None, 'ok'))
+        self.assertEqual(record['request_sha256'], hashlib.sha256(body).hexdigest())
+        self.assertNotIn('refused', record)
+
+    def test_a_call_outside_the_collections_of_its_writer_is_refused(self):
+        status, _ = self.snapshot(self.hours, 'sample-hours', 'The reading room opens at 9.\n')
+        self.assertEqual(status, 200)
+        ref = unit(self.hours, 'The river atlas is lost.\n')
+        before, count = self.fingerprint(), len(self.records())
+        body = json.dumps({'collection': 'sample-catalog', 'units': [ref]}).encode()
+        status, out = call(self.hours, 'create_snapshot', {}, body)
+        self.assertEqual((status, out['refused'], out['writer']), (403, 'collection_not_permitted', 'hours-loader'))
+        self.assertEqual(self.fingerprint(), before)  # the service did not call the store
+        records = self.records()
+        self.assertEqual(len(records), count + 1)
+        self.assertEqual((records[-1]['writer'], records[-1]['collection'], records[-1]['refused']),
+                         ('hours-loader', 'sample-catalog', 'collection_not_permitted'))
+        self.assertNotIn('status', records[-1])
+        self.assertEqual(records[-1]['request_sha256'], hashlib.sha256(body).hexdigest())
+
+    def test_a_writer_name_in_the_request_does_not_change_the_caller(self):
+        ref = unit(self.hours, 'The river atlas is lost.\n')
+        before = self.fingerprint()
+        status, out = call(self.hours, 'create_snapshot',
+                           {'collection': 'sample-catalog', 'units': [ref], 'writer': 'catalog-loader'})
+        self.assertEqual((status, out['refused']), (403, 'collection_not_permitted'))
+        self.assertEqual(self.fingerprint(), before)
+        self.assertEqual(self.records()[-1]['writer'], 'hours-loader')
+
+    def test_a_duplicate_key_is_refused(self):
+        ref = unit(self.hours, 'The river atlas is lost.\n')
+        body = ('{"collection": "sample-hours", "collection": "sample-catalog", "units": ["%s"]}' % ref).encode()
+        before = self.fingerprint()
+        status, out = call(self.hours, 'create_snapshot', {}, body)
+        self.assertEqual((status, out['refused']), (400, 'malformed_request'))
+        self.assertEqual(self.fingerprint(), before)
+
+    def test_a_put_of_a_descriptor_that_names_a_collection_is_refused(self):
+        ref = unit(self.hours, 'The river atlas is lost.\n')
+        for collection in ('sample-catalog', 'sample-hours'):
+            snapshot = {'descriptor_profile': 'aavanam/base/v1', 'kind': 'snapshot', 'collection': collection,
+                        'units': [ref]}
+            layer = {'descriptor_profile': 'aavanam/layer/v1', 'kind': 'layer', 'base': collection, 'units': [ref]}
+            for descriptors in ([snapshot], [layer], [{'descriptor_profile': 'aavanam/base/v1',
+                                                       'kind': 'binding-set', 'bindings': {}}, layer]):
+                before = self.fingerprint()
+                status, out = call(self.hours, 'put', {'descriptors': [json.dumps(d) for d in descriptors]})
+                self.assertEqual((status, out['refused']), (403, 'descriptor_not_permitted'), descriptors)
+                self.assertEqual(self.fingerprint(), before)
+        for descriptors in (['not json'], ['[]'], [{}], 'x', ['{"kind": []}'], ['{"kind": {}}'], ['{"kind": null}']):
+            before = self.fingerprint()
+            status, out = call(self.hours, 'put', {'descriptors': descriptors})
+            self.assertEqual((status, out['refused']), (400, 'malformed_request'), descriptors)
+            self.assertEqual(self.records()[-1]['refused'], 'malformed_request', descriptors)
+            self.assertEqual(self.fingerprint(), before)
+
+    def test_a_store_wide_operation_is_refused(self):
+        before = self.fingerprint()
+        status, out = call(self.catalog, 'gc_collect', {})
+        self.assertEqual((status, out['refused']), (403, 'operation_not_permitted'))
+        self.assertEqual(self.fingerprint(), before)
+        self.assertEqual(self.records()[-1]['refused'], 'operation_not_permitted')
+
+    def test_a_candidate_has_the_collection_of_its_snapshot_after_a_restart(self):
+        self.stack.driver.request({'cmd': 'accept', 'policy': 'sample/policy/v1'})
+        status, out = self.snapshot(self.catalog, 'sample-catalog', 'The river atlas is on shelf 4.\n')
+        snapshot = out['items'][0]['ref']
+        request = {'snapshot': snapshot, 'policy': 'sample/policy/v1', 'expected_head': None}
+        status, out = call(self.hours, 'create_candidate', request)
+        self.assertEqual((status, out['refused']), (403, 'collection_not_permitted'))
+        self.stack.restart_service()  # the job file gives the collection of the snapshot after a restart
+        self.catalog, self.hours = self.stack.sockets['catalog-loader'], self.stack.sockets['hours-loader']
+        status, out = call(self.catalog, 'create_candidate', request)
+        self.assertEqual((status, out['status']), (200, 'ok'), out)
+        candidate = out['items'][0]['candidate']
+        status, out = call(self.hours, 'publish', {'candidate': candidate, 'receipt': snapshot})
+        self.assertEqual((status, out['refused'], out['collection']), (403, 'collection_not_permitted', 'sample-catalog'))
+        status, out = call(self.catalog, 'publish', {'candidate': 'sha256:' + '0' * 64, 'receipt': snapshot})
+        self.assertEqual((status, out['refused']), (403, 'unknown_target'))
+
+    def test_a_writer_at_its_connection_limit_does_not_block_another_writer(self):
+        self.stack.close()
+        self.folder.cleanup()
+        self.folder = tempfile.TemporaryDirectory(prefix='aavanam-writes-')
+        self.stack = Stack(self.folder.name, DRIVER, service_args=('--connections', '2', '--idle-timeout', '1'))
+        catalog, hours = self.stack.sockets['catalog-loader'], self.stack.sockets['hours-loader']
+        idle = [socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) for _ in range(2)]
+        try:
+            for s in idle:
+                s.connect(hours)
+                s.sendall(b'POST /v1/op/put HTTP/1.1\r\n')  # a request line and no headers
+            time.sleep(0.2)
+            extra = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            extra.settimeout(5)
+            extra.connect(hours)
+            try:
+                extra.sendall(b'POST /v1/op/gc_collect HTTP/1.1\r\nContent-Length: 2\r\n\r\n{}')
+            except OSError:
+                pass  # the service closed the connection before the request
+            self.assertEqual(closed_read(extra), b'')  # no response: the service closed the connection over the limit
+            extra.close()
+            status, _ = self.snapshot(catalog, 'sample-catalog', 'The river atlas is on shelf 4.\n')
+            self.assertEqual(status, 200)  # the other writer works
+            for s in idle:
+                s.settimeout(5)
+                while closed_read(s, 4096):  # the idle timeout closes each idle connection
+                    pass
+        finally:
+            for s in idle:
+                s.close()
+        status, _ = self.snapshot(hours, 'sample-hours', 'The reading room opens at 9.\n')
+        self.assertEqual(status, 200)  # the writer has free connections again
+
+    def test_a_writer_that_disconnects_gets_one_record(self):
+        before = len(self.records())
+        body = json.dumps({'descriptors': [json.dumps({'descriptor_profile': 'aavanam/base/v1', 'kind': 'binding-set',
+                                                       'bindings': {}})]}).encode()
+        connection = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        connection.connect(self.catalog)
+        connection.sendall(b'POST /v1/op/put HTTP/1.1\r\nContent-Length: %d\r\n\r\n' % len(body) + body)
+        connection.close()  # before the response
+        deadline = time.monotonic() + 10
+        while len(self.records()) == before and time.monotonic() < deadline:
+            time.sleep(0.05)
+        time.sleep(0.5)  # a second record of the same call comes at once, if it comes
+        records = self.records()[before:]
+        self.assertEqual(len(records), 1, records)
+        self.assertEqual((records[0]['status'], 'refused' in records[0]), ('ok', False))
+
+    def test_each_socket_has_mode_0600(self):
+        for path in self.stack.sockets.values():
+            self.assertEqual(stat.S_IMODE(os.stat(path).st_mode), 0o600, path)
+        self.assertEqual(stat.S_IMODE(os.stat(self.stack.store_socket).st_mode), 0o600)
+
+    def test_each_record_has_the_fields_of_a_job(self):
+        self.snapshot(self.catalog, 'sample-catalog', 'The river atlas is on shelf 4.\n')
+        call(self.catalog, 'gc_collect', {})
+        jobs = set()
+        for record in self.records():
+            self.assertLessEqual({'job', 'writer', 'operation', 'collection', 'request_sha256', 'started', 'ended'},
+                                 set(record))
+            self.assertEqual(len({'status', 'refused'} & set(record)), 1, record)
+            self.assertRegex(record['request_sha256'], r'^[0-9a-f]{64}$')
+            self.assertLessEqual(record['started'], record['ended'])
+            jobs.add(record['job'])
+        self.assertEqual(len(jobs), len(self.records()))
+
+
+class SlowStore(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
+    """A write socket that answers each call with `ok` after a delay.
+
+    If `truncate` is true, the response declares more bytes than it sends, and the connection then closes."""
+
+    daemon_threads = True
+
+    def __init__(self, path: str, delay: float, truncate: bool = False):
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_POST(handler):
+                handler.rfile.read(int(handler.headers['Content-Length']))
+                time.sleep(delay)
+                body = b'{"status": "ok", "items": []}'
+                handler.send_response(200)
+                handler.send_header('Content-Type', 'application/json')
+                handler.send_header('Content-Length', str(len(body) + 16 * truncate))
+                handler.end_headers()
+                handler.wfile.write(body)
+                handler.close_connection = True
+
+            def log_message(handler, *args):
+                pass
+
+        super().__init__(path, Handler)
+
+
+class StopTest(unittest.TestCase):
+    """The service runs in front of a test write socket, with no store driver."""
+
+    def test_a_truncated_store_response_gives_one_record(self):
+        with tempfile.TemporaryDirectory(prefix='aavanam-cut-') as folder:
+            root = pathlib.Path(folder)
+            (root / 'writers').mkdir()
+            store = SlowStore(str(root / 'write.sock'), delay=0, truncate=True)
+            threading.Thread(target=store.serve_forever, daemon=True).start()
+            jobs = root / 'jobs.jsonl'
+            service = subprocess.Popen(
+                [sys.executable, '-B', str(EXAMPLE / 'service.py'), '--config', str(EXAMPLE / 'writers.json'),
+                 '--store-socket', str(root / 'write.sock'), '--socket-dir', str(root / 'writers'), '--jobs', str(jobs)],
+                stdout=subprocess.PIPE, text=True)
+            try:
+                ready = json.loads(service.stdout.readline())
+                connection = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+                connection.settimeout(10)
+                connection.connect(ready['sockets']['catalog-loader'])
+                body = b'{"descriptors": []}'
+                connection.sendall(b'POST /v1/op/put HTTP/1.1\r\nContent-Length: %d\r\n\r\n' % len(body) + body)
+                reply = connection.recv(4096)
+                connection.close()
+                self.assertTrue(reply.startswith(b'HTTP/1.1 502'), reply)
+                self.assertIn(b'store_unavailable', reply)
+                service.send_signal(signal.SIGTERM)
+                self.assertEqual(service.wait(timeout=30), 0)
+            finally:
+                if service.poll() is None:
+                    service.kill()
+                service.stdout.close()
+                store.shutdown()
+                store.server_close()
+            [record] = [json.loads(line) for line in jobs.read_text(encoding='utf-8').splitlines()]
+            self.assertEqual((record['writer'], record['operation'], record['refused']),
+                             ('catalog-loader', 'put', 'store_unavailable'))
+
+    def test_a_stop_waits_for_the_record_of_an_active_call(self):
+        with tempfile.TemporaryDirectory(prefix='aavanam-stop-') as folder:
+            root = pathlib.Path(folder)
+            (root / 'writers').mkdir()
+            store = SlowStore(str(root / 'write.sock'), delay=1.0)
+            threading.Thread(target=store.serve_forever, daemon=True).start()
+            jobs = root / 'jobs.jsonl'
+            service = subprocess.Popen(
+                [sys.executable, '-B', str(EXAMPLE / 'service.py'), '--config', str(EXAMPLE / 'writers.json'),
+                 '--store-socket', str(root / 'write.sock'), '--socket-dir', str(root / 'writers'), '--jobs', str(jobs)],
+                stdout=subprocess.PIPE, text=True)
+            try:
+                ready = json.loads(service.stdout.readline())
+                connection = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+                connection.settimeout(10)
+                connection.connect(ready['sockets']['catalog-loader'])
+                body = b'{"descriptors": []}'
+                connection.sendall(b'POST /v1/op/put HTTP/1.1\r\nContent-Length: %d\r\n\r\n' % len(body) + body)
+                time.sleep(0.3)  # the service waits for the store
+                service.send_signal(signal.SIGTERM)
+                self.assertEqual(service.wait(timeout=30), 0)
+                self.assertTrue(connection.recv(64).startswith(b'HTTP/1.1 200'))
+                connection.close()
+            finally:
+                if service.poll() is None:
+                    service.kill()
+                service.stdout.close()
+                store.shutdown()
+                store.server_close()
+            [record] = [json.loads(line) for line in jobs.read_text(encoding='utf-8').splitlines()]
+            self.assertEqual((record['writer'], record['operation'], record['status']), ('catalog-loader', 'put', 'ok'))
+
+
+@unittest.skipUnless(CAN_RUN, 'set AAVANAM_CONFORM_BIN or AAVANAM_WRITE_EXAMPLE=1 to run the write service example')
+class ReadmeTest(unittest.TestCase):
+    def test_the_readme_gives_the_output_of_the_example(self):
+        readme = (EXAMPLE / 'README.md').read_text(encoding='utf-8')
+        expected = re.search(r'Output:\n\n```text\n(.*?)```', readme, re.S).group(1)
+        run = subprocess.run([sys.executable, '-B', str(EXAMPLE / 'run.py')], capture_output=True, text=True, timeout=600)
+        self.assertEqual(run.returncode, 0, run.stderr[-2000:])
+        self.assertEqual(run.stdout, expected)
+
+
+if __name__ == '__main__':
+    unittest.main()
