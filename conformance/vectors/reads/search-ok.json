@@ -2,7 +2,7 @@
   "format": "aavanam-vector/v1",
   "title": "A search gives one item for each match, in the order of the reference and then of the start",
   "clauses": [
-    "CRD-TXT-1",
+    "CRD-TXT-8",
     "CRD-TXT-2",
     "CRD-TXT-3",
     "CRD-TXT-4",

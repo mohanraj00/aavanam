@@ -91,6 +91,14 @@ Minor version 17 adds the operations `activate_set` and `active_set` (BUN-SET-1 
 
 A device store of release 1.0.0 opens a device file that has the `meta` row `active_set`, and it does not read the row. Its `gc_collect` does not keep the roots of the active set, unless they are retained roots of BUN-RMV-1 rules 1 to 3.
 
+### Minor version 18 adds a text search filter
+
+The optional `filter` field of `search_text` is a compatible addition for 1.x (CRD-TXT-8 and CRD-TXT-9). Requests without `filter` keep their results. An earlier 1.x store gives `failed` with `unknown_field` for a request with `filter`. The HTTP read binding reports support through `profile_minor` in `/v1/about`. The store and bundle formats stay the same.
+
+### Minor version 20 adds a read-only mode of the device store
+
+Minor version 20 adds the reason `read_only_mode` and permits `unsupported` for `close_context` in read-only mode (DEV-RO-1 to DEV-RO-4). This is a compatible addition. A caller selects the mode at the open, and a store opened in the usual mode keeps each result. "The device layout" gives the details.
+
 ## The bundle forms
 
 Status: stable. Identities: `aavanam-bundle/v1` for the full form and the delta form, and `aavanam-bundle-raw/v1` for the raw form (document 11).
@@ -125,7 +133,7 @@ The evidence:
 
 Compatible additions: a later version of the layout can add a table or a `meta` row. A store of the later version opens a file of an earlier version (DEV-MIG-1, DEV-MIG-2). A reader of an earlier version reads a file of a later version, as DEV-LAY-6 states for the table `context_ends`.
 
-Read-only mode is a compatible addition for 1.x (DEV-RO-1 to DEV-RO-4). The caller selects the mode explicitly at the open. Existing callers use the usual mode. Existing files and bundles keep their form. Minor version 19 of the base profile adds `read_only_mode` and permits `unsupported` for `close_context` in this mode.
+Read-only mode is a compatible addition for 1.x (DEV-RO-1 to DEV-RO-4). The caller selects the mode explicitly at the open. Existing callers use the usual mode. Existing files and bundles keep their form. Minor version 20 of the base profile adds `read_only_mode` and permits `unsupported` for `close_context` in this mode.
 
 SQLite can need access to its log and shared-memory files for a database in write-ahead log mode. The read-only open can fail if these files are absent and SQLite cannot create them in the directory.
 

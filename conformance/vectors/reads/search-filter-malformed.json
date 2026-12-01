@@ -1,0 +1,36 @@
+{
+  "format": "aavanam-vector/v1",
+  "title": "Text search checks the filter form before it checks the context",
+  "clauses": [
+    "CRD-TXT-8",
+    "DSC-FLT-8"
+  ],
+  "provenance": {
+    "type": "spec",
+    "note": "DSC-FLT-8 requires a nonempty list for each contains_any key. CRD-TXT-8 checks the request fields before it checks the context."
+  },
+  "profile": "aavanam/base/v1",
+  "steps": [
+    {
+      "operation": "search_text",
+      "request": {
+        "context": "absent",
+        "query": "late fee",
+        "filter": {
+          "contains_any": {
+            "branch": []
+          }
+        }
+      },
+      "expect": {
+        "status": "failed",
+        "reasons": [
+          "field_type"
+        ],
+        "items": [],
+        "store_unchanged": true
+      }
+    }
+  ],
+  "pair": "reads/search-filter-ok"
+}

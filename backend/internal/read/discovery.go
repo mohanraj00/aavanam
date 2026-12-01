@@ -8,6 +8,7 @@ import (
 	"github.com/mohanraj00/aavanam/backend/core/envelope"
 	"github.com/mohanraj00/aavanam/backend/core/jsontext"
 	"github.com/mohanraj00/aavanam/backend/core/ops"
+	"github.com/mohanraj00/aavanam/backend/internal/filter"
 )
 
 func isWhere(v jsontext.Value) bool { return v.Kind == jsontext.Object && jsontext.IsIJSON(v) }
@@ -19,13 +20,13 @@ func isKeys(v jsontext.Value) bool {
 // QueryData is the operation `query_data` (QRY-DAT-1 to QRY-DAT-6).
 func QueryData(c *ops.Call) envelope.Envelope {
 	c.Form("field_type", ops.Req("context", ops.IsStr), ops.Req("resources", ops.IsRefs), ops.Opt("where", isWhere),
-		ops.Opt("ranges", ops.ListOf(IsRangeClause, false)), ops.Opt("metadata", isKeys), ops.Opt("precedence", isStrings),
+		ops.Opt("ranges", ops.ListOf(filter.IsRangeClause, false)), ops.Opt("metadata", isKeys), ops.Opt("precedence", isStrings),
 		ops.Opt("schema", ops.IsRef), ops.Opt("offset", ops.IsCount(0)), ops.Opt("limit", ops.IsCount(1)))
 	rc := c.Context()
 	members := rc.Members()
 	var about map[string][]jsontext.Value
 	if c.Request.Has("metadata") {
-		about = overlays(c, members)
+		about = filter.Overlays(c, members)
 	}
 	var items []envelope.Item
 	bounded := false
@@ -81,7 +82,7 @@ func queryItem(c *ops.Call, rc *ops.ReadContext, ref string, about map[string][]
 	var values []jsontext.Member
 	if keys, ok := c.Request.Get("metadata"); ok {
 		var failed *envelope.Item
-		if values, failed = metadata(about[ref], ops.Strings(keys), field(c.Request, "precedence"), ref); failed != nil {
+		if values, failed = filter.Metadata(about[ref], ops.Strings(keys), field(c.Request, "precedence"), ref); failed != nil {
 			return *failed, false
 		}
 		if values == nil {
@@ -107,7 +108,7 @@ func queryItem(c *ops.Call, rc *ops.ReadContext, ref string, about map[string][]
 				cell := table.Cell(n, str(clause, name))
 				if cell.Kind == jsontext.Null {
 					missing++
-				} else if _, ok := bound(str(clause, "type"), name, cell); !ok {
+				} else if _, ok := filter.Bound(str(clause, "type"), name, cell); !ok {
 					wrong++
 				}
 			}
@@ -124,9 +125,9 @@ func queryItem(c *ops.Call, rc *ops.ReadContext, ref string, about map[string][]
 		match := true
 		for _, clause := range ranges.Arr {
 			kind := str(clause, "type")
-			lower, _ := bound(kind, "lower", table.Cell(n, str(clause, "lower")))
-			upper, _ := bound(kind, "upper", table.Cell(n, str(clause, "upper")))
-			match = match && rangeMatches(clause, lower, upper)
+			lower, _ := filter.Bound(kind, "lower", table.Cell(n, str(clause, "lower")))
+			upper, _ := filter.Bound(kind, "upper", table.Cell(n, str(clause, "upper")))
+			match = match && filter.RangeMatches(clause, lower, upper)
 		}
 		if match {
 			kept = append(kept, table.Row(n))

@@ -12,6 +12,7 @@ import (
 	"github.com/mohanraj00/aavanam/backend/core/envelope"
 	"github.com/mohanraj00/aavanam/backend/core/jsontext"
 	"github.com/mohanraj00/aavanam/backend/core/ops"
+	"github.com/mohanraj00/aavanam/backend/internal/filter"
 )
 
 // Word is one word of payload bytes: its start, its end and its folded form (CRD-TXT-3).
@@ -116,7 +117,7 @@ func TokensOf(data []byte) []string {
 	return out
 }
 
-// IsQuery checks a query of CRD-TXT-1: 1 to 1024 Unicode scalar values, with 1 to 32 words.
+// IsQuery checks a query of CRD-TXT-8: 1 to 1024 Unicode scalar values, with 1 to 32 words.
 func IsQuery(v jsontext.Value) bool {
 	if v.Kind != jsontext.String || !utf8.ValidString(v.Str) { // no surrogate code point
 		return false
@@ -181,10 +182,10 @@ func Index(tx ops.Tx, desc jsontext.Value, digest string, data []byte) {
 	}
 }
 
-// SearchText is the operation `search_text` (CRD-TXT-1 to CRD-TXT-6, CRD-ORD-1 to CRD-ORD-3).
+// SearchText is the operation `search_text` of document 20.
 func SearchText(c *ops.Call) envelope.Envelope {
 	c.Strict([]ops.Field{ops.Req("context", ops.IsStr), ops.Req("query", IsQuery), ops.Opt("offset", ops.IsCount(0)),
-		ops.Opt("limit", ops.IsCount(1))}, nil, nil) // CRD-TXT-1 steps 1 to 3
+		ops.Opt("limit", ops.IsCount(1)), ops.Opt("filter", filter.IsFilter)}, nil, nil) // CRD-TXT-8 steps 1 to 3
 	rc := c.Context() // steps 4 and 5
 	queryValue, _ := c.Request.Get("query")
 	query := Words([]byte(queryValue.Str))
@@ -238,12 +239,7 @@ func SearchText(c *ops.Call) envelope.Envelope {
 			if !ok {
 				continue
 			}
-			out.candidates = append(out.candidates, candidate{ref, payload.Digest, payload.Size})
-			out.refs = append(out.refs, ref)
-			if !seen[payload.Digest] {
-				seen[payload.Digest] = true
-				out.digests = append(out.digests, payload.Digest)
-			}
+			out.add(candidate{ref: ref, digest: payload.Digest, size: payload.Size}, seen)
 		}
 		return out, 2 * len(out.candidates)
 	}).(textMembers)
@@ -262,9 +258,8 @@ func SearchText(c *ops.Call) envelope.Envelope {
 		}
 	}
 	deferred := c.Deferred(refs)
-	// A member is read if the index gives its digest, if the index does not have its digest, or if it has
-	// a deferred record. For each other member, the index has the digest, so the store has its bytes, and
-	// the descriptor has no deferred record. Thus its bytes are available (BUN-IMP-12), and they have no match.
+	// Read bytes when the index gives the digest, when the index does not have the digest, or when the
+	// member has a deferred record. The other members have bytes available (BUN-IMP-12) with no match.
 	var read []candidate
 	for _, x := range candidates {
 		if !indexed || unindexed[x.digest] || possible[x.digest] || deferred[x.ref] {
@@ -278,9 +273,13 @@ func SearchText(c *ops.Call) envelope.Envelope {
 		// One read gives the bytes of a group of members, up to readBytes of declared payload size.
 		n, size := 0, int64(0)
 		var group []string
-		for n < len(read) && (n == 0 || size+read[n].size <= readBytes) {
-			size += read[n].size
-			group = append(group, read[n].digest)
+		for n < len(read) {
+			x := read[n]
+			if len(group) > 0 && size+x.size > readBytes {
+				break
+			}
+			size += x.size
+			group = append(group, x.digest)
 			n++
 		}
 		blobs := c.Blobs(group)
@@ -319,6 +318,9 @@ func SearchText(c *ops.Call) envelope.Envelope {
 		}
 		read = read[n:]
 	}
+	if flt, ok := c.Request.Get("filter"); ok {
+		items = filterTextMatches(c, flt, items, members)
+	}
 	offset, limit := int64(0), int64(-1)
 	if v, ok := c.Request.Get("offset"); ok {
 		offset, _ = v.Int()
@@ -334,6 +336,76 @@ func SearchText(c *ops.Call) envelope.Envelope {
 		return c.Bounded(rest[:limit]).WithContext(rc.ID)
 	}
 	return c.Result(rest).WithContext(rc.ID)
+}
+
+// filterTextMatches checks the units that have a text match in their closure (CRD-TXT-9, KND-DEP-3,
+// BND-UNT-1). The items are in artifact reference order, with ref as the first field of each ok item.
+func filterTextMatches(c *ops.Call, flt jsontext.Value, items []envelope.Item, members []string) []envelope.Item {
+	hits := map[string]filter.Outcome{}
+	for _, item := range items {
+		if item.Status == "ok" {
+			hits[item.Fields[0].Val.Str] = filter.Outcome{}
+		}
+	}
+	if len(hits) == 0 {
+		return items
+	}
+	var units []string
+	unitIDs := map[string]string{}
+	unitHits := map[string][]string{}
+	for _, ref := range members {
+		desc, ok := c.Descriptor(ref)
+		if !ok || check.Kind(desc) != "knowledge-unit" {
+			continue
+		}
+		for member := range c.Closure(ref) {
+			if _, ok := hits[member]; ok {
+				unitHits[ref] = append(unitHits[ref], member)
+			}
+		}
+		if len(unitHits[ref]) > 0 {
+			id, _ := desc.Get("logical_id")
+			unitIDs[ref] = id.Str
+			units = append(units, ref)
+		}
+	}
+	if len(units) > 0 {
+		// Members are in reference order. Keep that order within one ID and among units without an ID.
+		sort.SliceStable(units, func(i, j int) bool {
+			a, b := unitIDs[units[i]], unitIDs[units[j]]
+			return a != "" && (b == "" || a < b)
+		})
+		for _, outcome := range filter.Filtered(c, flt, units, members) {
+			for _, ref := range unitHits[outcome.Ref] {
+				prior := hits[ref]
+				if outcome.Match || (!prior.Match && prior.Failed == nil) {
+					hits[ref] = outcome
+				}
+			}
+		}
+	}
+	kept := items[:0]
+	lastRejected := ""
+	for _, item := range items { // CRD-ORD-1: put a failed check in the place of the artifact
+		if item.Status != "ok" {
+			kept = append(kept, item) // CRD-TXT-5
+			continue
+		}
+		ref := item.Fields[0].Val.Str
+		outcome := hits[ref]
+		if outcome.Match {
+			kept = append(kept, item)
+		} else if ref != lastRejected {
+			switch {
+			case outcome.Failed != nil:
+				kept = append(kept, *outcome.Failed)
+			case outcome.Ref == "":
+				kept = append(kept, envelope.Refused([]string{"no_metadata"}, ref))
+			}
+			lastRejected = ref
+		}
+	}
+	return kept
 }
 
 // textFillDigests is the largest number of digests in one token fill transaction.
@@ -373,11 +445,19 @@ type candidate struct {
 // readBytes is the largest sum of declared payload sizes of one read of a group of members.
 const readBytes = 8 << 20
 
-// textMembers has the candidates of a read context in ascending order of the reference, their references,
-// and their different digests. It is a function of the content of the context.
+// textMembers has candidates in ascending reference order, their references and their unique digests.
 type textMembers struct {
 	candidates    []candidate
 	refs, digests []string
+}
+
+func (m *textMembers) add(x candidate, seen map[string]bool) {
+	m.candidates = append(m.candidates, x)
+	m.refs = append(m.refs, x.ref)
+	if !seen[x.digest] {
+		seen[x.digest] = true
+		m.digests = append(m.digests, x.digest)
+	}
 }
 
 func contains(list []string, s string) bool {
