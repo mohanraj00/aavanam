@@ -3,10 +3,10 @@
   "title": "The interval filter is half-open: the date 2026-07-01 matches only the unit whose interval starts on that date",
   "clauses": [
     "DSC-LST-1",
-    "DSC-FLT-1",
+    "DSC-FLT-8",
     "DSC-FLT-2",
-    "DSC-FLT-7",
-    "DSC-FLT-4",
+    "DSC-FLT-9",
+    "DSC-FLT-10",
     "DSC-FLT-5",
     "DAT-RNG-2",
     "DAT-RNG-3",

@@ -67,8 +67,8 @@ The reason table:
 | `unbound_role` | `unresolved` | A declared role has no binding in the BindingSet |
 | `no_head` | `unresolved` | A logical ID has no head in the read context, or a collection has no head in the catalog (CTX-VIW-2) |
 | `unknown_column` | `unresolved` | A column in the request is not a column of the table (QRY-DAT-2) |
-| `no_metadata` | `unresolved` | No overlay in the read context gives a value for a requested metadata key (QRY-DAT-2, DSC-FLT-7) |
-| `missing_value` | `unresolved` | A value that a range clause or a filter compares is missing (DAT-MIS-3, DSC-FLT-7) |
+| `no_metadata` | `unresolved` | No overlay in the read context gives a value for a requested metadata key (QRY-DAT-2, DSC-FLT-9) |
+| `missing_value` | `unresolved` | A value that a range clause or a filter compares is missing (DAT-MIS-3, DSC-FLT-9) |
 | `no_match` | `unresolved` | No candidate of a filtered export matches the filter (BUN-FLT-2) |
 | `multiple_heads` | `ambiguous` | A logical ID has more than one head in the read context |
 | `overlay_conflict` | `ambiguous` | Two overlays give different values, and no precedence selects one |
@@ -77,7 +77,7 @@ The reason table:
 | `runtime_profile_mismatch` | `incompatible` | A target profile does not agree with the declared runtime profile |
 | `role_schema_mismatch` | `incompatible` | A bound object does not have the schema that its declared role gives (BND-ROL-2) |
 | `schema_mismatch` | `incompatible` | A data resource does not have the schema that the request gives (QRY-DAT-2) |
-| `value_type` | `incompatible` | A value that a range clause compares is not the no-bound value and is not a value of the declared type (DAT-RNG-7) |
+| `value_type` | `incompatible` | A value fails the type check of a range clause (DAT-RNG-7, DSC-FLT-9) or of a `contains_any` clause (DSC-FLT-9) |
 | `unmatched_dependency` | `incompatible` | The closure of a matched candidate of a filtered export has a candidate that does not match the filter (BUN-FLT-2) |
 | `binding_skew` | `incompatible` | Two collections pin different revisions of one shared input, and the skew policy rejects this (CTX-SKW-4) |
 | `head_moved` | `incompatible` | An expected head is not the current head |

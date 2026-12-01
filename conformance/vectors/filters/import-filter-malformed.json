@@ -5,11 +5,11 @@
     "BUN-IMP-1",
     "BUN-FLT-4",
     "BUN-MAN-1",
-    "DSC-FLT-1"
+    "DSC-FLT-8"
   ],
   "provenance": {
     "type": "fault",
-    "note": "The runner replaces the filter of the bundle with an empty object, which does not agree with DSC-FLT-1."
+    "note": "The runner replaces the filter of the bundle with an empty object, which does not agree with DSC-FLT-8."
   },
   "profile": "aavanam/base/v1",
   "gates": [

@@ -262,13 +262,33 @@ def range_matches(clause: dict, lower, upper) -> bool:
 
 
 def is_filter(value) -> bool:
-    """The form of a filter (DSC-FLT-1)."""
-    if not isinstance(value, dict) or not {'equals', 'ranges'} & set(value) or set(value) - {'equals', 'ranges', 'precedence'}:
+    """The form of a filter (DSC-FLT-8)."""
+    clauses = {'equals', 'ranges', 'contains_any'}
+    if not isinstance(value, dict) or not clauses & value.keys() or value.keys() - clauses - {'precedence'}:
         return False
+    if 'contains_any' in value:
+        members = value['contains_any']
+        if not (isinstance(members, dict) and members and is_ijson(members)
+                and all(isinstance(values, list) and values and None not in values for values in members.values())):
+            return False
     equals, ranges, precedence = value.get('equals', {'-': 0}), value.get('ranges', [{}]), value.get('precedence', [])
     return (isinstance(equals, dict) and bool(equals) and is_ijson(equals) and all(v is not None for v in equals.values())
             and isinstance(ranges, list) and bool(ranges) and ('ranges' not in value or all(map(is_range_clause, ranges)))
             and isinstance(precedence, list) and all(isinstance(p, str) for p in precedence))
+
+
+def json_type(value) -> type:
+    """The JSON type for the membership check (DSC-FLT-9). Integers and fractions share one type."""
+    kind = type(value)
+    return float if kind is int else kind
+
+
+def contains_any_matches(applied, requested: list) -> bool:
+    """Compare the applied value and its immediate list entries by canonical equality (DSC-FLT-10, DAT-TBL-2)."""
+    forms = {canonical(v) for v in requested}
+    if isinstance(applied, list) and any(canonical(v) in forms for v in applied):
+        return True
+    return canonical(applied) in forms
 
 
 def form(request: dict, fields: dict, code: str = 'field_type') -> None:
@@ -1684,9 +1704,10 @@ class Store:
         return False, None
 
     def filtered(self, flt: dict, refs: list[str], members: set[str]) -> list[tuple[str, object]]:
-        """Each reference with True for a match, False for no match, or the item of a failed check (DSC-FLT-2 to DSC-FLT-4)."""
+        """For each reference, return a match, a non-match or a failed check (DSC-FLT-2, DSC-FLT-9, DSC-FLT-10)."""
         equals, ranges, precedence = flt.get('equals', {}), flt.get('ranges', []), flt.get('precedence', [])
-        keys = list(dict.fromkeys([*equals, *(c[f] for c in ranges for f in ('lower', 'upper'))]))
+        contains_any = flt.get('contains_any', {})
+        keys = list(dict.fromkeys([*equals, *contains_any, *(c[f] for c in ranges for f in ('lower', 'upper'))]))
         about: dict[str, list[dict]] = {}
         for _, o in self.records(members, {'overlay'}):  # only the overlays of the read context give a value
             if isinstance(o['values'], dict):
@@ -1709,10 +1730,13 @@ class Store:
                 out.append((ref, refused(['missing_value'] * missing, [ref])))  # DAT-MIS-3
                 continue
             wrong = sum(bound(c['type'], value[c[f]]) is None for c in ranges for f in ('lower', 'upper'))
+            wrong += sum(not isinstance(value[k], list) and all(json_type(value[k]) is not json_type(v) for v in requested)
+                         for k, requested in contains_any.items())
             if wrong:
-                out.append((ref, refused(['value_type'] * wrong, [ref])))  # DAT-RNG-7
+                out.append((ref, refused(['value_type'] * wrong, [ref])))  # DSC-FLT-9
                 continue
             out.append((ref, all(canonical(value[k]) == canonical(v) for k, v in equals.items())
+                        and all(contains_any_matches(value[k], requested) for k, requested in contains_any.items())
                         and all(range_matches(c, bound(c['type'], value[c['lower']]), bound(c['type'], value[c['upper']]))
                                 for c in ranges)))
         return out

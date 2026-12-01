@@ -3,7 +3,7 @@
   "title": "A filter with a field that is not in its form gives field_type",
   "clauses": [
     "DSC-LST-1",
-    "DSC-FLT-1",
+    "DSC-FLT-8",
     "STS-ENV-3"
   ],
   "provenance": {

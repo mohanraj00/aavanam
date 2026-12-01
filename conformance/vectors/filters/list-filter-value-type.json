@@ -3,10 +3,10 @@
   "title": "An interval bound that is not a calendar date gives value_type",
   "clauses": [
     "DSC-LST-1",
-    "DSC-FLT-1",
+    "DSC-FLT-8",
     "DSC-FLT-2",
-    "DSC-FLT-7",
-    "DSC-FLT-4",
+    "DSC-FLT-9",
+    "DSC-FLT-10",
     "DSC-FLT-5",
     "DAT-RNG-7",
     "DAT-DAY-1",
