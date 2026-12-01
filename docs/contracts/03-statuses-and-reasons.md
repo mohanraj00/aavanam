@@ -199,6 +199,8 @@ The operation table:
 | `publish_signed` | 16 | `unsupported` |
 | `rotate_root` | 16 | `unsupported` |
 | `mark_compromise` | 16 | `unsupported` |
+| `declare_statement_root` | 16 | `unsupported` |
+| `rotate_statement_keys` | 16 | `unsupported` |
 
 Conflicting evidence is not `ambiguous`. `evidence` returns each conflict as an item with its origin (REL-RET-3).
 
@@ -223,4 +225,4 @@ The store stops at the first check that fails. The result gives the reasons of t
 
 **STS-MAL-4.** (withdrawn) STS-MAL-5 replaces this clause. This clause gave no step for the read-only mode check. STS-MAL-5 keeps the other rules of this clause.
 
-**STS-MAL-5.** The store MUST check the operation before its input. If the operation has no row in the operation table, the result is `unsupported` with reason `unsupported_operation`. If its row gives only `unsupported`, the result is `unsupported` with reason `reserved_profile`. A store that declares a profile uses the operation row of the document of that profile in place of this row (RSV-LST-4). In these two cases, the store does not check the input, and STS-MAL-1 does not apply. Next, a device store checks its role (BUN-IMP-6). If it gives `read_only_store`, the store does not check the input either. Then a store that is not a writer store checks its role for an operation of document 19 (PRD-SEC-1). If it gives `producer_section_absent`, the store does not check the input. In the same step, a store checks its role for `remove` and `removals` (REL-RMV-1), for `gc_collect` (LIF-GC-1) and for `activate_set` and `active_set` (BUN-SET-1). If it gives `unsupported_role`, the store does not check the input. After the role checks and before input validation, a store in read-only mode MUST apply BUN-RO-3.
+**STS-MAL-5.** The store MUST check the operation before its input. If the operation has no row in the operation table, the result is `unsupported` with reason `unsupported_operation`. If its row gives only `unsupported`, the result is `unsupported` with reason `reserved_profile`. A store that declares a profile uses the operation row of the document of that profile in place of this row (RSV-LST-4). In these two cases, the store does not check the input, and STS-MAL-1 does not apply. Next, a device store checks its role (BUN-IMP-6). If it gives `read_only_store`, the store does not check the input either. Then a store that is not a writer store checks its role for an operation of document 19 (PRD-SEC-1). If it gives `producer_section_absent`, the store does not check the input. In the same step, a store checks its role for `remove` and `removals` (REL-RMV-1), for `gc_collect` (LIF-GC-1) for `activate_set` and `active_set` (BUN-SET-1), and for the trust operations of the signed bundle profile (SGN-PRF-4). If it gives `unsupported_role`, the store does not check the input. After the role checks and before input validation, a store in read-only mode MUST apply BUN-RO-3.

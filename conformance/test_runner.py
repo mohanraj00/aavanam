@@ -13,6 +13,8 @@ from pathlib import Path
 from contextlib import redirect_stdout
 
 import runner
+import signature_cases
+import signer
 from adapter import envelope
 from null_adapter import NullAdapter
 
@@ -1589,6 +1591,102 @@ class StoresTest(unittest.TestCase):
             errors = runner.check_spec.check(Path(d))
         self.assertTrue(any('the lock of a step on the device store goes to the output store (BUN-IMP-7)' in e for e in errors), errors)
         self.assertTrue(any('a put that gives read_only_store has no items (BUN-IMP-6)' in e for e in errors), errors)
+
+
+class SignedTest(unittest.TestCase):
+    """The signer of the runner, the signed handles and the shared cases of the signature check (document 26)."""
+
+    def test_signer_agrees_with_rfc_8032(self):  # section 7.1
+        for name, secret, public, message, signature in signature_cases.RFC_8032:
+            self.assertEqual(signer.public_key(bytes.fromhex(secret)).hex(), public, name)
+            self.assertEqual(signer.sign(bytes.fromhex(secret), bytes.fromhex(message)).hex(), signature, name)
+        self.assertEqual(signer.seed_of('a'), hashlib.sha256(b'aavanam-vector key a').digest())
+        self.assertNotEqual(signer.seed_of('a'), signer.seed_of('b'))
+        self.assertIsNone(signer.recover_x(signer.P, 0))  # y is not less than p
+        self.assertIsNone(signer.recover_x(1, 1))  # x is 0 and the sign bit is 1
+        self.assertIsNone(signer.recover_x(2, 0))  # no point of the curve has this y
+
+    def test_case_file_is_the_result_of_the_generator(self):
+        text = signature_cases.PATH.read_text(encoding='utf-8')
+        self.assertEqual(text, signature_cases.text_of(signature_cases.build()))
+        cases = json.loads(text)
+        small = [k for k in cases['keys'] if 'small order' in k['name']]
+        self.assertEqual(len({k['public_key'] for k in small}), 8)  # SGN-SIG-3, condition 2
+        for group, field in (('keys', 'valid'), ('raw', 'passes'), ('documents', 'passes')):
+            self.assertEqual({c[field] for c in cases[group]}, {True, False}, group)
+            self.assertEqual(len({c['name'] for c in cases[group]}), len(cases[group]), group)
+
+    def test_signed_bytes(self):  # SGN-SIG-1
+        body = {'format': 'f/v1', 'b': [1.0, 'é'], 'a': None}
+        out = runner.signed({**body, 'signature': 'old'}, 'a')
+        self.assertEqual({k: v for k, v in out.items() if k != 'signature'}, body)
+        message = 'f/v1\n{"a":null,"b":[1,"é"],"format":"f/v1"}'.encode('utf-8')
+        signature = signer.sign(signer.seed_of('a'), message)
+        self.assertEqual(base64.b64decode(out['signature']), signature)
+        bad = base64.b64decode(runner.signed(body, 'a', 'signature')['signature'])
+        self.assertEqual(bytes([bad[0] ^ 1]) + bad[1:], signature)
+        high = base64.b64decode(runner.signed(body, 'a', 'high_s')['signature'])
+        self.assertEqual(high[:32], signature[:32])
+        self.assertEqual(int.from_bytes(high[32:], 'little'), int.from_bytes(signature[32:], 'little') + signer.L)
+        text = runner.signed(body, 'a', 'signature_text')['signature']
+        self.assertNotEqual(text, out['signature'])
+        self.assertEqual(base64.b64decode(text), signature)  # the same bytes, and not their exact text (SGN-SIG-3)
+        self.assertEqual(len(text), 88)
+        with self.assertRaises(runner.VectorError):
+            runner.signed(body, 'a', 'unknown')
+
+    def test_key_and_signed_handles(self):
+        e = runner.Expander('t', {})
+        key = base64.b64encode(signer.public_key(signer.seed_of('root'))).decode()
+        self.assertEqual(e.value({'$key': 'root'}, {}), key)
+        out = e.value({'$signed': {'format': 'f/v1', 'root': {'$key': 'root'}}, 'key': 'a'}, {})
+        self.assertEqual(out, runner.signed({'format': 'f/v1', 'root': key}, 'a'))
+        for bad in ({'$signed': [], 'key': 'a'}, {'$signed': {}}, {'$signed': {}, 'key': 'a', 'fault': 'unknown'}):
+            with self.assertRaises(runner.VectorError):
+                e.value(bad, {})
+
+    def test_statement_of_a_bundle(self):
+        e = runner.Expander('t', {})
+        x = {'format': 'aavanam-bundle/v1', 'roots': ['sha256:' + '1' * 64], 'descriptors': ['{"n":1}'],
+             'payloads': {runner.digest(b'b'): 'Yg==', runner.digest(b'a'): 'YQ=='}}
+        y = {**x, 'roots': ['sha256:' + '2' * 64], 'base': ['sha256:' + '3' * 64], 'filter': {'f': 1}, 'descriptors': ['{"n":2}'],
+             'payloads': {runner.digest(b'c'): 'Yw=='}}
+        e.bundles.update(x=x, y=y)
+        out = e.value({'$bundle': 'x', 'statement': {'key': 'a'}}, {})
+        body = {'format': runner.STATEMENT_FORMAT, 'roots': x['roots'], 'time': runner.STATEMENT_TIME, 'key_id': 'a'}
+        self.assertEqual(out, {**x, 'statement': runner.signed(body, 'a')})
+        out = e.value({'$bundle': 'y', 'statement': {'key': 'a', 'key_id': 'k', 'time': '2026-01-01T00:00:00Z'}}, {})
+        body = {'format': runner.STATEMENT_FORMAT, 'roots': y['roots'], 'base': y['base'], 'filter': y['filter'],
+                'time': '2026-01-01T00:00:00Z', 'key_id': 'k'}
+        self.assertEqual(out['statement'], runner.signed(body, 'a'))
+        # The statement of a different bundle, and a fault of the bundle after the signature.
+        out = e.value({'$bundle': 'x', 'statement': {'key': 'a', 'of': 'y'}}, {})
+        self.assertEqual(out['statement']['roots'], y['roots'])
+        out = e.value({'$bundle': 'x', 'fault': 'withhold_payload', 'statement': {'key': 'a'}}, {})
+        self.assertEqual(out['withheld'], [min(x['payloads'])])
+        self.assertEqual(set(out['payloads']), {max(x['payloads'])})
+        self.assertNotIn('withheld', out['statement'])
+        out = e.value({'$bundle': 'x', 'fault': 'merge', 'with': 'y', 'statement': {'key': 'a'}}, {})
+        self.assertEqual((out['roots'], out['descriptors'], set(out['payloads'])), (x['roots'], ['{"n":1}', '{"n":2}'], {*x['payloads'], *y['payloads']}))
+        out = e.value({'$bundle': 'x', 'fault': 'extra_payload'}, {})
+        self.assertEqual(set(out['payloads']) - set(x['payloads']), {runner.digest(runner.EXTRA_PAYLOAD)})
+        self.assertNotIn('statement', out)
+        # The faults of the statement itself.
+        out = e.value({'$bundle': 'x', 'statement': {'key': 'a', 'fault': 'drop_time'}}, {})
+        self.assertNotIn('time', out['statement'])
+        plain = runner.signed({k: v for k, v in e.value({'$bundle': 'x', 'statement': {'key': 'a'}}, {})['statement'].items()}, 'a')
+        for fault in runner.SIGNATURE_FAULTS:
+            out = e.value({'$bundle': 'x', 'statement': {'key': 'a', 'fault': fault}}, {})
+            self.assertEqual(out['statement'], runner.signed(plain, 'a', fault), fault)
+            self.assertNotEqual(out['statement']['signature'], plain['signature'], fault)
+        self.assertEqual(e.bundles['x'], x)  # a handle does not change the bound bundle
+        for bad in ({'$bundle': 'x', 'statement': {}}, {'$bundle': 'x', 'statement': {'key': 'a', 'other': 1}},
+                    {'$bundle': 'x', 'statement': {'key': 'a', 'of': 'z'}}, {'$bundle': 'x', 'statement': {'key': 'a', 'fault': 'unknown'}},
+                    {'$bundle': 'x', 'fault': 'merge'}, {'$bundle': 'x', 'fault': 'merge', 'with': 'z'},
+                    {'$bundle': 'empty', 'fault': 'withhold_payload'}):
+            e.bundles['empty'] = {**x, 'payloads': {}}
+            with self.assertRaises(runner.VectorError, msg=bad):
+                e.value(bad, {})
 
 
 if __name__ == '__main__':

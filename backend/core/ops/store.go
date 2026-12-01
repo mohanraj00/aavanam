@@ -41,7 +41,8 @@ var writes = map[string]bool{"put": true, "create_snapshot": true, "create_candi
 
 // modeWrites has the additional operations that can write to the device or output file (BUN-RO-3).
 var modeWrites = map[string]bool{"import": true, "open_context": true, "close_context": true,
-	"execution_inputs": true, "build_inputs": true, "activate_set": true, "gc_collect": true}
+	"execution_inputs": true, "build_inputs": true, "activate_set": true, "gc_collect": true,
+	"declare_statement_root": true, "rotate_statement_keys": true}
 
 // storeReads has the operations that read the store and its catalog, not a read context (LIF-ITM-4).
 var storeReads = map[string]bool{"snapshot_changes": true, "item_history": true}
@@ -481,6 +482,8 @@ func (s *Store) once(ctx context.Context, name string, operation jsontext.Value,
 	case (name == "remove" || name == "removals") && s.Role != Writer, name == "gc_collect" && s.Role == Output,
 		(name == "activate_set" || name == "active_set") && s.Role != Device:
 		Fail("unsupported_role") // REL-RMV-1, LIF-GC-1, BUN-SET-1: after STS-MAL-5, before the request
+	case trustOperations[name] && s.Role != Device:
+		Fail("unsupported_role") // SGN-PRF-4: after STS-MAL-5, before the request
 	case handler == nil:
 		Fail("unsupported_operation") // a store that does not have each operation of the base profile
 	case (writes[name] || modeWrites[name]) && s.ReadOnly():

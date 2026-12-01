@@ -26,10 +26,11 @@ The three tags of a release have the same `X.Y.Z`. `reference/go.mod` requires t
 
 | Contract | Identity | Status | Vector folders |
 |---|---|---|---|
-| The base profile, at minor version 14 or later | `aavanam/base/v1` | Stable | Each folder of `conformance/vectors/` except `layers` and `retrieval` |
+| The base profile, at minor version 14 or later | `aavanam/base/v1` | Stable | Each folder of `conformance/vectors/` except `layers`, `retrieval` and `statements` |
 | The bundle forms of document 11: the full form, the delta form and the raw form | `aavanam-bundle/v1`, `aavanam-bundle-raw/v1` | Stable | The full form: `filters`, `redistribution`, `regressions`. The delta form: `devices`, `filters`, `migration`. The raw form: `devices`, `migration` |
 | The layer profile (document 23) | `aavanam/layer/v1` | Stable | `layers` |
 | The retrieval index profile (document 24) | `aavanam/semantic-index/v1` | Stable | `retrieval` |
+| The signed bundle profile (document 26), from minor version 19 of the base profile | `aavanam/signed-bundle/v1` | Stable | `statements` |
 | The device layout (document 21) | `aavanam/device-sqlite/v1` | Stable | `devices`, and `migration/device-*.json`. CI runs each vector on the device store (`make check-device`) |
 | The network read binding (document 22) | `aavanam-read/v1` | Stable | Each folder in `backend/conformance/passing.txt`. CI sends the read operations of these vectors over the binding (`make check-backend-mem`, `make check-backend-pg`) |
 | The Go packages of the section "The Go module APIs" that are marked stable | None | Stable | Each vector runs on these packages through the drivers |
@@ -50,7 +51,7 @@ Each 1.x release keeps these:
 
 ## The base profile
 
-Status: stable. Identity: `aavanam/base/v1`, at minor version 14 or later.
+Status: stable. Identity: `aavanam/base/v1`, at minor version 20.
 
 Compatible additions: a new kind, a new optional field, a new operation, a new reason with a status of the status table, a new capability, and a new valid value of a field. For a new valid value, an earlier 1.x release gives a status other than `ok` for each item that has the value, as it does for a field that it does not know. Thus an earlier release does not give a different match or a different value for it. Each compatible addition increments the minor version of the profile (SPEC.md, "Profiles and versions"). A descriptor of each minor version has the profile identity `aavanam/base/v1`.
 
@@ -84,7 +85,7 @@ The optional filter field `contains_any` is a compatible addition for 1.x (DSC-F
 
 Minor version 17 adds the operations `activate_set` and `active_set` (BUN-SET-1 to BUN-SET-7). This is a compatible addition, a new operation. These are the reasons:
 
-- An earlier 1.x release gives `unsupported` with `unsupported_operation` for the two operations (STS-MAL-4). It does not give a different result for an operation that it has.
+- An earlier 1.x release gives `unsupported` with `unsupported_operation` for the two operations (STS-MAL-5). It does not give a different result for an operation that it has.
 - A device store with no active set gives the results of minor version 16 for each operation. Rule 4 of BUN-RMV-1 adds a retained root of `gc_collect` only if the store has an active set.
 - The request forms of the other operations, the statuses, the reasons, the canonical form and the bundle forms do not change. The device layout adds one optional `meta` row (DEV-SET-1), as "The device layout" permits.
 - Each vector outcome of 1.0.0 stays.
@@ -94,6 +95,14 @@ A device store of release 1.0.0 opens a device file that has the `meta` row `act
 ### Minor version 18 adds a text search filter
 
 The optional `filter` field of `search_text` is a compatible addition for 1.x (CRD-TXT-8 and CRD-TXT-9). Requests without `filter` keep their results. An earlier 1.x store gives `failed` with `unknown_field` for a request with `filter`. The HTTP read binding reports support through `profile_minor` in `/v1/about`. The store and bundle formats stay the same.
+
+### Minor version 19: the reserved operations of signed bundles
+
+Minor version 19 reserves the operations `declare_statement_root` and `rotate_statement_keys` for the profile `aavanam/signed-bundle/v1` (RSV-LST-6). This is a compatible addition, two new operations. These are the reasons:
+
+- A store that does not declare the profile gives `unsupported` with `reserved_profile` for the two operations (RSV-RSP-1). An earlier 1.x release gives `unsupported` with `unsupported_operation` (STS-MAL-5). No earlier result that is `ok` changes.
+- For a store that does not declare the profile, a bundle with the field `statement` gives `failed` with `field_type`, as on an earlier release (BUN-IMP-1, MIG-TRF-2).
+- The request forms of the other operations, the statuses, the canonical form and the bundle forms of the base profile do not change. No vector outcome of an earlier release changes.
 
 ### Minor version 20 adds a read-only mode of the device store
 
@@ -110,6 +119,8 @@ Direction:
 - A bundle and a raw bundle that a 1.x release exports import on each later 1.x release, a delta bundle included (MIG-TRF-1).
 - A bundle with a field of a later minor version does not import on an earlier release. The result is `failed` with `field_type` (MIG-TRF-2).
 
+The field `statement` is a field of the profile `aavanam/signed-bundle/v1`, and it is not a field of the base profile (SGN-STM-1). A store that declares the profile reads it. Each other store gives `failed` with `field_type` for a bundle that has it, so a signed bundle does not import on a store that cannot check it. A program that reads a bundle and is not a store must not use a bundle with a field that it does not know.
+
 A change of the meaning of a field, or the removal of a field, needs a new format identity, for example `aavanam-bundle/v2`. Without a declared transformation, an import of such a bundle gives `failed` with `field_type` (MIG-MAJ-2).
 
 Deprecation: as for the base profile.
@@ -122,6 +133,26 @@ Each profile has its own tables of kinds, fields and reasons (LYR-PRF-2, LYR-PRF
 
 Deprecation: as for the base profile, in the clauses of the profile document.
 
+## The signed bundle profile
+
+Status: stable. Identity: `aavanam/signed-bundle/v1` (document 26).
+
+The profile has its own tables of reasons and operations (SGN-PRF-2, SGN-PRF-3). A compatible addition to one of these tables, or a new optional field of a statement or of a key set document, increments the minor version of the profile. A store of an earlier minor version refuses a statement or a key set document with a field that it does not know, with `failed` and `field_type`. An incompatible change makes a new identity, for example `aavanam/signed-bundle/v2`. These changes are incompatible:
+
+- A change of the signed bytes (SGN-SIG-1) or of the signature rule (SGN-SIG-2, SGN-SIG-3).
+- A new signature algorithm under the formats `aavanam-root-statement/v1` or `aavanam-statement-keys/v1`.
+- A change of the order of the checks of an import (SGN-IMP-2).
+
+The evidence:
+
+- CI runs each vector of `statements` on the Python reference, on the Go backend and on the Go device store.
+- The vectors do not examine each edge of the signature rule. `conformance/signature-cases.json` has these cases, with the tests of RFC 8032, section 7.1. `tests/test_statements.py` and the Go tests of `backend/internal/transfer` read the file, so the two signature checks agree on each case.
+- The Go tests of `reference/device` check the `meta` rows of the trust state (SGN-DEV-1).
+
+Limits: the store only checks signatures. A statement does not show that a bundle is the newest one (SGN-STM-4). The Go function that returns the signed bytes is in an `internal` package. The Python function is `aavanam.store.signed_bytes`.
+
+Deprecation: as for the base profile, in the clauses of the profile document.
+
 ## The device layout
 
 Status: stable. Identity: `aavanam/device-sqlite/v1` (document 21).
@@ -131,7 +162,7 @@ The evidence:
 - CI runs each vector on the device store of `reference/`, with the vectors of `reference/conformance/passing.txt` (`make check-device`). The vectors of `devices` import bundles into the two files and read them. The vectors `migration/device-delta-import-ok.json` and `migration/device-read-ok.json` open the two files of release 0.6.0 and read them.
 - The vector `migration/device-read-only-refused.json` checks reads and the import refusal in read-only mode on the files of release 0.6.0. The other read-only vectors in `migration` check all other refusals in BUN-RO-3 and the check order in STS-MAL-5. The Go tests of `reference/device` and `reference/internal/devicetest` also check the tables, the column types and the file bytes.
 
-Compatible additions: a later version of the layout can add a table or a `meta` row. A store of the later version opens a file of an earlier version (DEV-MIG-1, DEV-MIG-2). A reader of an earlier version reads a file of a later version, as DEV-LAY-6 states for the table `context_ends`.
+Compatible additions: a later version of the layout can add a table or a `meta` row. The three `meta` rows of the trust state of signed bundles are such an addition (SGN-DEV-1). A reader of an earlier version does not read them. A store of the later version opens a file of an earlier version (DEV-MIG-1, DEV-MIG-2). A reader of an earlier version reads a file of a later version, as DEV-LAY-6 states for the table `context_ends`.
 
 In the device layout, the mode of BUN-RO-1 applies to both files (DEV-RO-1). The caller selects the mode at the open. Existing callers use the usual mode. Existing files and bundles keep their form.
 

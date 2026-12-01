@@ -42,7 +42,7 @@ This document also defines the optional read-only mode of a device store or its 
 
 ### Bundle manifests
 
-**BUN-MAN-1.** A bundle is a JSON object with the fields `format`, `roots`, `descriptors` and `payloads`. It can also have the field `withheld` (BUN-RED-5), the field `filter` (BUN-FLT-4) and the field `base` (BUN-DLT-3). It has no other field. `format` is `aavanam-bundle/v1`. `roots` is a list of one or more references. `descriptors` is a list of descriptor JSON texts. `payloads` is an object. Each key is a payload digest, and each value is the base64 encoding (RFC 4648, section 4) of the bytes. `withheld` is a list of one or more payload digests, with no duplicate. A digest in `withheld` is not a key of `payloads`. `base` is a list of one or more references.
+**BUN-MAN-1.** A bundle is a JSON object with the fields `format`, `roots`, `descriptors` and `payloads`. It can also have the field `withheld` (BUN-RED-5), the field `filter` (BUN-FLT-4) and the field `base` (BUN-DLT-3). It has no other field. `format` is `aavanam-bundle/v1`. `roots` is a list of one or more references. `descriptors` is a list of descriptor JSON texts. `payloads` is an object. Each key is a payload digest, and each value is the base64 encoding (RFC 4648, section 4) of the bytes. `withheld` is a list of one or more payload digests, with no duplicate. A digest in `withheld` is not a key of `payloads`. `base` is a list of one or more references. For a store that declares the profile `aavanam/signed-bundle/v1`, a bundle can also have the field `statement` (SGN-STM-1).
 
 ### Export
 
@@ -152,9 +152,10 @@ Note: An `ok` import can keep a descriptor of absent bytes. The local output sto
 |---|---|
 | Device and local output | `import`, `open_context`, `close_context`, `execution_inputs`, `build_inputs` |
 | Device only | `activate_set`, `gc_collect` |
+| Device with `aavanam/signed-bundle/v1` | `declare_statement_root`, `rotate_statement_keys` |
 | Local output only | `put`, `create_snapshot`, `create_candidate`, `publish` |
 
-The usual role refusals apply. For example, `put` on the device store gives `read_only_store` (BUN-IMP-6).
+The trust operations are available only if the store declares that profile (SGN-PRF-4). The usual role refusals apply. For example, `put` on the device store gives `read_only_store` (BUN-IMP-6).
 
 **BUN-RO-4.** For a read that needs a context, the caller MUST give the identity of an open read context that the store already has (CTX-OPN-3). The caller can record the identity when it opens the context in the usual mode. The store MUST apply the usual rules for the life, members and capabilities of that context. When the operation checks the context, an absent or ended context gives `failed` with reason `context_expired` (CTX-LIF-5). An operation that reads without a context, for example `active_set`, uses its usual request.
 
@@ -200,7 +201,7 @@ The import does not read the bytes of a base digest that no check of a descripto
 
 ### Raw bundle form
 
-**BUN-RAW-1.** A raw bundle is a byte sequence with two parts: the manifest line, then the payload section. The manifest line is the UTF-8 text of one JSON object, the manifest, then one line feed byte (`0A`). The text of the manifest has no line feed byte. The manifest has the fields `format`, `roots`, `descriptors` and `payloads`. It can also have the fields `withheld`, `filter` and `base`. It has no other field. `format` is `aavanam-bundle-raw/v1`. `roots`, `descriptors`, `withheld`, `filter` and `base` have the form of BUN-MAN-1. `payloads` is a list of zero or more entries. An entry is an object with the fields `digest` and `size`, and no other field. `digest` is a payload digest. `size` is an integer that is 0 or more. No two entries have the same `digest`. A digest in `withheld` is not the `digest` of an entry.
+**BUN-RAW-1.** A raw bundle is a byte sequence with two parts: the manifest line, then the payload section. The manifest line is the UTF-8 text of one JSON object, the manifest, then one line feed byte (`0A`). The text of the manifest has no line feed byte. The manifest has the fields `format`, `roots`, `descriptors` and `payloads`. It can also have the fields `withheld`, `filter` and `base`. It has no other field. `format` is `aavanam-bundle-raw/v1`. `roots`, `descriptors`, `withheld`, `filter` and `base` have the form of BUN-MAN-1. `payloads` is a list of zero or more entries. An entry is an object with the fields `digest` and `size`, and no other field. `digest` is a payload digest. `size` is an integer that is 0 or more. No two entries have the same `digest`. A digest in `withheld` is not the `digest` of an entry. For a store that declares the profile `aavanam/signed-bundle/v1`, the manifest can also have the field `statement` (SGN-STM-1).
 
 **BUN-RAW-2.** The payload section has the bytes of each entry of `payloads`, in the order of the list. The bytes of an entry are exactly `size` bytes. The section has no other byte: no length, no separator, no padding and no byte after the bytes of the last entry. No payload is base64 text. Thus a reader gets the position of each payload from the manifest. It can read the section one time, from the start to the end, and check each payload when it has the bytes of that payload.
 

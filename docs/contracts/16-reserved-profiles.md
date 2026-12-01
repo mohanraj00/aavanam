@@ -27,6 +27,8 @@ This document lists features that the specification names but does not yet defin
 
 **RSV-LST-5.** Earlier minor versions of the base profile reserved the operation `gc_collect` for the profile `aavanam/gc/v1`. From minor version 14, the base profile specifies the operation (LIF-GC-1), the removal from the Evidence section (REL-RMV-1) and the life of a read context (CTX-LIF-1). Thus the operation has no row in the reserved profile table, and RSV-RSP-1 does not apply to it. The name `aavanam/gc/v1` stays reserved (RSV-LST-3). No profile and no extension uses it.
 
+**RSV-LST-6.** Document 26 specifies the profile `aavanam/signed-bundle/v1`. The profile is not part of `aavanam/base/v1`, so its row stays in the reserved profile table. A store that does not declare the profile gives the response of RSV-RSP-1 for `declare_statement_root` and `rotate_statement_keys`. For a store that declares the profile, RSV-LST-1 and RSV-RSP-1 do not apply to the two operations. That store uses the operation rows of document 26 (SGN-PRF-3). The profile is not the profile `aavanam/signed-activation/v1`, which stays reserved with its five operations.
+
 The reserved profile table:
 
 | Profile | Feature | Operations |
@@ -36,6 +38,7 @@ The reserved profile table:
 | `aavanam/cross-catalog/v1` | Cross-catalog contexts: a read context with roots from more than one catalog | `open_cross_catalog_context` |
 | `aavanam/query-build/v1` | Query-stable builds: a build lock whose inputs are the result of a declared data query | `query_build_inputs` |
 | `aavanam/semantic-index/v1` | Semantic indexes: search through a semantic index adapter (topic `SEM` of document 09) | `semantic_search` |
+| `aavanam/signed-bundle/v1` | Signed root statements: a check of the signed statement of a bundle against the key set of a device store, before an import (document 26) | `declare_statement_root`, `rotate_statement_keys` |
 | `aavanam/signed-activation/v1` | Signed activations: a check of the signatures of an activation against a registered key set for each signed collection, before a head update | `declare_signed_collection`, `rotate_key_set`, `publish_signed`, `rotate_root`, `mark_compromise` |
 
 ### Unsupported responses

@@ -1,0 +1,31 @@
+{
+  "format": "aavanam-vector/v1",
+  "title": "A root key of 32 zero bytes is a point of small order and is not a valid public key",
+  "clauses": [
+    "SGN-KEY-2",
+    "SGN-SIG-3"
+  ],
+  "provenance": {
+    "type": "spec",
+    "note": "The 32 zero bytes decode to the point with y = 0, which has the order 4. Condition 2 of SGN-SIG-3 fails, so SGN-KEY-2 gives failed with field_type."
+  },
+  "profile": "aavanam/signed-bundle/v1",
+  "steps": [
+    {
+      "operation": "declare_statement_root",
+      "store": "device",
+      "request": {
+        "root_key": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+      },
+      "expect": {
+        "status": "failed",
+        "reasons": [
+          "field_type"
+        ],
+        "items": [],
+        "store_unchanged": true
+      }
+    }
+  ],
+  "pair": "statements/declare-root-repeat-ok"
+}

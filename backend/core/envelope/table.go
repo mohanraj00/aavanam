@@ -78,7 +78,7 @@ var reasonStatus = map[string]string{
 }
 
 // profileReasons has the status of each reason code that a profile adds: the reason tables of document 23
-// (LYR-PRF-3) and of document 24 (IDX-PRF-3).
+// (LYR-PRF-3), of document 24 (IDX-PRF-3) and of document 26 (SGN-PRF-2).
 var profileReasons = map[string]map[string]string{
 	kinds.LayerProfile: {
 		"layer_scope_mismatch": "incompatible",
@@ -86,5 +86,16 @@ var profileReasons = map[string]map[string]string{
 	},
 	kinds.IndexProfile: {
 		"index_stale": "incompatible",
+	},
+	kinds.SignedProfile: {
+		"statement_required": "failed",
+		"trust_root_absent":  "failed",
+		"compromised_key":    "failed",
+		"unknown_key":        "failed",
+		"signature_invalid":  "failed",
+		"statement_mismatch": "failed",
+		"unsigned_content":   "failed",
+		"root_mismatch":      "incompatible",
+		"key_set_version":    "incompatible",
 	},
 }

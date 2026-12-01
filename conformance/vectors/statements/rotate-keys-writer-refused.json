@@ -1,0 +1,29 @@
+{
+  "format": "aavanam-vector/v1",
+  "title": "rotate_statement_keys on a writer store gives unsupported_role before the check of the request",
+  "clauses": [
+    "SGN-PRF-4",
+    "STS-MAL-5"
+  ],
+  "provenance": {
+    "type": "spec",
+    "note": "SGN-PRF-4: only a device store keeps a key set. The store checks the role before the request, so an empty request gives unsupported with unsupported_role."
+  },
+  "profile": "aavanam/signed-bundle/v1",
+  "steps": [
+    {
+      "operation": "rotate_statement_keys",
+      "store": "writer",
+      "request": {},
+      "expect": {
+        "status": "unsupported",
+        "reasons": [
+          "unsupported_role"
+        ],
+        "items": [],
+        "store_unchanged": true
+      }
+    }
+  ],
+  "pair": "statements/rotate-keys-repeat-ok"
+}

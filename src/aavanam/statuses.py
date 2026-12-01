@@ -31,6 +31,8 @@ REASON_STATUS = {
     'layer_scope_mismatch': 'incompatible',  # LYR-PRF-3, LYR-OPN-2
     'layer_base_mismatch': 'incompatible',  # LYR-PRF-3, LYR-OPN-2
     'index_stale': 'incompatible',  # the profile aavanam/semantic-index/v1 (IDX-PRF-3)
+    'root_mismatch': 'incompatible',  # the profile aavanam/signed-bundle/v1 (SGN-PRF-2, SGN-KEY-3)
+    'key_set_version': 'incompatible',  # SGN-PRF-2, SGN-KEY-6
     'head_moved': 'incompatible',
     'check_outside_snapshot': 'incompatible',
     'receipt_rejected': 'incompatible',
@@ -66,6 +68,13 @@ REASON_STATUS = {
     'payload_form': 'failed',
     'values_form': 'failed',
     'bundle_incomplete': 'failed',
+    'statement_required': 'failed',  # the profile aavanam/signed-bundle/v1 (SGN-PRF-2, SGN-IMP-2)
+    'trust_root_absent': 'failed',  # SGN-IMP-2, SGN-KEY-6
+    'compromised_key': 'failed',  # SGN-IMP-2
+    'unknown_key': 'failed',  # SGN-IMP-2
+    'signature_invalid': 'failed',  # SGN-IMP-2, SGN-KEY-6
+    'statement_mismatch': 'failed',  # SGN-IMP-2
+    'unsigned_content': 'failed',  # SGN-IMP-4
     'native_id_conflict': 'failed',
     'section_violation': 'failed',
     'replacement_kind': 'failed',
@@ -92,6 +101,8 @@ RESERVED = {  # the profile of each reserved operation (RSV-LST-1)
     'publish_signed': 'aavanam/signed-activation/v1',
     'rotate_root': 'aavanam/signed-activation/v1',
     'mark_compromise': 'aavanam/signed-activation/v1',
+    'declare_statement_root': 'aavanam/signed-bundle/v1',  # RSV-LST-6
+    'rotate_statement_keys': 'aavanam/signed-bundle/v1',
 }
 
 # The order of rule 6 of STS-ENV-3

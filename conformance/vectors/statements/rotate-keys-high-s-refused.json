@@ -1,0 +1,61 @@
+{
+  "format": "aavanam-vector/v1",
+  "title": "A key set whose signature has an S that is not less than L fails",
+  "clauses": [
+    "SGN-KEY-6",
+    "SGN-SIG-2",
+    "STS-ENV-4"
+  ],
+  "provenance": {
+    "type": "fault",
+    "note": "Planted fault: the runner puts S + L in the place of S in the signature of the root key. Condition 2 of SGN-SIG-2 is false. Rule 3 of SGN-KEY-6 gives failed with signature_invalid, and the store does not change."
+  },
+  "profile": "aavanam/signed-bundle/v1",
+  "steps": [
+    {
+      "operation": "declare_statement_root",
+      "store": "device",
+      "request": {
+        "root_key": {
+          "$key": "root"
+        }
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": []
+      }
+    },
+    {
+      "operation": "rotate_statement_keys",
+      "store": "device",
+      "request": {
+        "key_set": {
+          "$signed": {
+            "format": "aavanam-statement-keys/v1",
+            "version": 1,
+            "keys": [
+              {
+                "key_id": "k1",
+                "public_key": {
+                  "$key": "k1"
+                }
+              }
+            ]
+          },
+          "key": "root",
+          "fault": "high_s"
+        }
+      },
+      "expect": {
+        "status": "failed",
+        "reasons": [
+          "signature_invalid"
+        ],
+        "items": [],
+        "store_unchanged": true
+      }
+    }
+  ],
+  "pair": "statements/rotate-keys-repeat-ok"
+}

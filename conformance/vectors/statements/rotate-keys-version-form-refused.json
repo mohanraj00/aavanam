@@ -1,0 +1,44 @@
+{
+  "format": "aavanam-vector/v1",
+  "title": "A key set with the version 0 is not a key set document",
+  "clauses": [
+    "SGN-KEY-4"
+  ],
+  "provenance": {
+    "type": "spec",
+    "note": "SGN-KEY-4: version is an integer from 1. The form check comes before the checks of SGN-KEY-6, so a store with no root key gives failed with field_type, not trust_root_absent."
+  },
+  "profile": "aavanam/signed-bundle/v1",
+  "steps": [
+    {
+      "operation": "rotate_statement_keys",
+      "store": "device",
+      "request": {
+        "key_set": {
+          "$signed": {
+            "format": "aavanam-statement-keys/v1",
+            "version": 0,
+            "keys": [
+              {
+                "key_id": "k1",
+                "public_key": {
+                  "$key": "k1"
+                }
+              }
+            ]
+          },
+          "key": "root"
+        }
+      },
+      "expect": {
+        "status": "failed",
+        "reasons": [
+          "field_type"
+        ],
+        "items": [],
+        "store_unchanged": true
+      }
+    }
+  ],
+  "pair": "statements/rotate-keys-repeat-ok"
+}

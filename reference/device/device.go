@@ -831,6 +831,18 @@ func (v view) TableRows(digest string) [][]byte {
 // deviceSchema returns the schema of the device file in a connection of the store.
 func (v view) deviceSchema() string { return v.s.schemas[len(v.s.schemas)-1] }
 
+// trustKey is the start of the key of each `meta` row of the trust state (SGN-DEV-1).
+const trustKey = "statement_"
+
+// Trust returns one part of the trust state, from its `meta` row of the device file (ops.TrustState,
+// SGN-DEV-1). The local output store reads the row through its attachment (DEV-OUT-2, SGN-PRF-4). A file
+// with no row has no value for the part, as a file of an earlier version of the layout (DEV-MIG-1).
+func (v view) Trust(part string) (string, bool) {
+	var value string
+	ok := v.textOne(`SELECT value FROM {d}.meta WHERE key = ?`, &value, trustKey+part)
+	return value, ok
+}
+
 func (v view) textOne(query string, dst any, args ...any) bool {
 	err := v.q.QueryRowContext(v.ctx, strings.ReplaceAll(query, "{d}", v.deviceSchema()), args...).Scan(dst)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
@@ -932,6 +944,14 @@ func (t tx) LockRemoval() {}
 func (t tx) AdvanceEpoch() {
 	t.exec(`INSERT INTO main.meta (key, value) VALUES ('removals', '1')
 		ON CONFLICT(key) DO UPDATE SET value = CAST(CAST(value AS INTEGER) + 1 AS TEXT)`)
+}
+
+// PutTrust sets one part of the trust state in its `meta` row of the device file, in the transaction of
+// `declare_statement_root` or `rotate_statement_keys` (ops.TrustUpdate, SGN-DEV-2). Only the update of the
+// device store has it, so no call on the local output store writes these rows.
+func (t deviceTx) PutTrust(part, value string) {
+	t.exec(`INSERT INTO main.meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+		trustKey+part, value)
 }
 
 // PutObject adds a descriptor and its references (DEV-UPD-1 rules 1, KND-DEP-2). A descriptor that the

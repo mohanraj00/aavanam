@@ -377,3 +377,73 @@ func TestEarlierFileGetsContextEndsWithItsFirstRow(t *testing.T) {
 		}
 	}
 }
+
+// The trust state is `meta` rows of the device file. The local output store reads them, and the output
+// file has none. A file with no row has no part, and the rows stay after a close (SGN-DEV-1, SGN-DEV-2).
+func TestTrustRows(t *testing.T) {
+	dir, dev, out := open(t)
+	ctx := context.Background()
+	parts := []string{ops.TrustRoot, ops.TrustKeys, ops.TrustCompromised}
+	for _, part := range parts {
+		if value, ok := dev.Session(ctx).(ops.TrustState).Trust(part); ok {
+			t.Fatalf("a new file has the part %s: %q", part, value)
+		}
+	}
+	before := dev.Fingerprint()
+	dev.Session(ctx).Update(func(tx ops.Tx) {
+		put := tx.(ops.TrustUpdate)
+		put.PutTrust(ops.TrustRoot, "key 1")
+		put.PutTrust(ops.TrustRoot, "key 2")
+		put.PutTrust(ops.TrustCompromised, `["a"]`)
+	})
+	if dev.Fingerprint() == before {
+		t.Fatal("the fingerprint of the device store does not have the trust state")
+	}
+	rows := func(db *sql.DB) map[string]string {
+		t.Helper()
+		found, err := db.Query(`SELECT key, value FROM main.meta WHERE key LIKE 'statement%'`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer found.Close()
+		out := map[string]string{}
+		for found.Next() {
+			var key, value string
+			if err := found.Scan(&key, &value); err != nil {
+				t.Fatal(err)
+			}
+			out[key] = value
+		}
+		return out
+	}
+	expected := map[string]string{"statement_root": "key 2", "statement_compromised": `["a"]`}
+	if got := rows(dev.db); !reflect.DeepEqual(got, expected) {
+		t.Fatalf("the rows of the device file: %v", got)
+	}
+	if got := rows(out.db); len(got) != 0 {
+		t.Fatalf("the output file has rows of the trust state: %v", got)
+	}
+	read := func(s *Store) [3]string {
+		var got [3]string
+		for i, part := range parts {
+			got[i], _ = s.Session(ctx).(ops.TrustState).Trust(part)
+		}
+		return got
+	}
+	state := [3]string{"key 2", "", `["a"]`}
+	if read(dev) != state || read(out) != state {
+		t.Fatalf("the device store reads %v, and the output store reads %v", read(dev), read(out))
+	}
+	fingerprint := dev.Fingerprint()
+	dev.Close()
+	out.Close()
+	dev, out, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dev.Close()
+	defer out.Close()
+	if read(dev) != state || read(out) != state || dev.Fingerprint() != fingerprint {
+		t.Fatal("the trust state changed after a close")
+	}
+}

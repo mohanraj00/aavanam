@@ -23,13 +23,19 @@ from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 
 from . import descriptors as d
+from . import ed25519
 from .jsontext import FormError, canonical, detached, digest, is_digest, is_ijson, number_value, parse, revision, valid_string
-from .kinds import BASE_PROFILE, HASHED_TERMS, INDEX_PROFILE, LAYER_PROFILE, PROFILES, registered
+from .kinds import BASE_PROFILE, HASHED_TERMS, INDEX_PROFILE, LAYER_PROFILE, PROFILES, SIGNED_PROFILE, registered
 from .statuses import ORDER, REASON_STATUS, RESERVED
 
 BUNDLE_FORMAT = 'aavanam-bundle/v1'
 RAW_FORMAT = 'aavanam-bundle-raw/v1'  # BUN-RAW-1
 RAW_PIECE = 1 << 20  # the most bytes of one read of a payload section (BUN-RAW-4)
+STATEMENT_FORMAT = 'aavanam-root-statement/v1'  # SGN-STM-1
+KEYS_FORMAT = 'aavanam-statement-keys/v1'  # SGN-KEY-4
+MAX_VERSION = 2**53 - 1  # the highest version of a key set (SGN-KEY-4)
+# The operations that change the trust state. Only a device store has them (SGN-PRF-4)
+TRUST_OPERATIONS = ('declare_statement_root', 'rotate_statement_keys')
 COVERAGE = 'aavanam/coverage/v1'
 REDISTRIBUTION = 'aavanam/redistribution/v1'
 DECLARED = {'redistributable', 'no_redistribution', 'unknown'}  # BUN-RED-1
@@ -53,7 +59,8 @@ MEMBER_FIELDS = ('units', 'schemas', 'relation_sets', 'overlay_sets', 'observati
 # The operations that write to a store, refused on a device store (BUN-IMP-6)
 WRITES = ('put', 'create_snapshot', 'create_candidate', 'publish')
 # The other operations that can write a row on a device or local output store (BUN-RO-3).
-MODE_WRITES = ('import', 'open_context', 'close_context', 'execution_inputs', 'build_inputs', 'activate_set', 'gc_collect')
+MODE_WRITES = ('import', 'open_context', 'close_context', 'execution_inputs', 'build_inputs', 'activate_set', 'gc_collect',
+               'declare_statement_root', 'rotate_statement_keys')
 # The operations that read the store and its catalog, not a read context (LIF-ITM-4)
 STORE_READS = ('snapshot_changes', 'item_history')
 # The kinds that `remove` takes from the Evidence section (REL-RMV-3, PUB-SEC-3)
@@ -85,6 +92,7 @@ CREATE TABLE IF NOT EXISTS removals (sequence INTEGER PRIMARY KEY, ref TEXT NOT 
     reason TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS imports (seq INTEGER PRIMARY KEY, roots TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS active_set (id INTEGER PRIMARY KEY CHECK (id = 1), set_id TEXT NOT NULL, roots TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS statement_trust (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS removal_epoch (id INTEGER PRIMARY KEY CHECK (id = 1), epoch INTEGER NOT NULL);
 INSERT OR IGNORE INTO removal_epoch VALUES (1, 0);
 """
@@ -415,9 +423,104 @@ def b64(data: bytes) -> str:
     return base64.b64encode(data).decode('ascii')
 
 
-def is_manifest(bundle, name: str) -> bool:
-    """The fields that a bundle and the manifest of a raw bundle share (BUN-MAN-1, BUN-RAW-1). `payloads` is not checked."""
-    return (isinstance(bundle, dict) and set(bundle) - {'withheld', 'filter', 'base'} == {'format', 'roots', 'descriptors', 'payloads'}
+TIME = re.compile(r'([0-9]{4})-([0-9]{2})-([0-9]{2})T([0-9]{2}):([0-9]{2}):([0-9]{2})Z', re.ASCII)
+
+
+def is_time(value) -> bool:
+    """A UTC time in the form `YYYY-MM-DDTHH:MM:SSZ`: a valid date and time, with a year from 0001 and a second
+    from 00 to 59 (SGN-STM-1)."""
+    found = TIME.fullmatch(value) if isinstance(value, str) else None
+    if not found:
+        return False
+    try:
+        datetime(*map(int, found.groups()))
+    except ValueError:
+        return False
+    return True
+
+
+def coded(value, size: int) -> bytes | None:
+    """The bytes of a value that is the base64 encoding of `size` bytes, or None. The text is the encoding of
+    its bytes, so a text with a different padding or with unused bits that are not 0 gives None (SGN-SIG-3)."""
+    if not isinstance(value, str):
+        return None
+    try:
+        data = base64.b64decode(value, validate=True)
+    except (binascii.Error, ValueError):
+        return None
+    return data if len(data) == size and b64(data) == value else None
+
+
+def is_public_key(value) -> bool:
+    """A valid public key (SGN-SIG-3)."""
+    data = coded(value, 32)
+    return data is not None and ed25519.valid_public_key(data)
+
+
+def is_signature(value) -> bool:
+    return coded(value, 64) is not None
+
+
+is_key_id = lambda value: is_text(value) and 1 <= len(value) <= 128  # noqa: E731  SGN-KEY-1
+
+
+def is_digests(value) -> bool:
+    """A list of one or more digests with no duplicate, the form of `withheld` (BUN-MAN-1)."""
+    return is_refs(value) and len(set(value)) == len(value)
+
+
+def is_statement(value) -> bool:
+    """The form of a statement (SGN-STM-1)."""
+    return (isinstance(value, dict) and set(value) - {'base', 'filter', 'withheld'} == {'format', 'roots', 'time', 'key_id', 'signature'}
+            and is_ijson(value)
+            and value['format'] == STATEMENT_FORMAT and is_refs(value['roots']) and ('base' not in value or is_refs(value['base']))
+            and ('filter' not in value or is_filter(value['filter'])) and ('withheld' not in value or is_digests(value['withheld']))
+            and is_time(value['time']) and is_key_id(value['key_id']) and is_signature(value['signature']))
+
+
+def is_key_set(value) -> bool:
+    """The form of a key set document (SGN-KEY-4)."""
+    if not (isinstance(value, dict) and set(value) - {'compromised', 'root'} == {'format', 'version', 'keys', 'signature'} and is_ijson(value)
+            and value['format'] == KEYS_FORMAT and is_count(value['version'], 1) and value['version'] <= MAX_VERSION
+            and isinstance(value['keys'], list) and is_signature(value['signature'])
+            and ('root' not in value or is_public_key(value['root']))):
+        return False
+    keys, marks = value['keys'], value.get('compromised', [])
+    if not all(isinstance(k, dict) and set(k) == {'key_id', 'public_key'} and is_key_id(k['key_id']) and is_public_key(k['public_key'])
+               for k in keys):
+        return False
+    ids = [k['key_id'] for k in keys]
+    if len(set(ids)) != len(ids):
+        return False
+    return 'compromised' not in value or (isinstance(marks, list) and bool(marks) and all(map(is_key_id, marks))
+                                          and len(set(marks)) == len(marks) and not set(marks) & set(ids))
+
+
+def signed_bytes(value: dict) -> bytes:
+    """The signed bytes of a statement or of a key set document: the `format`, one line feed byte, then the
+    RFC 8785 encoding of the object without `signature` (SGN-SIG-1)."""
+    return value['format'].encode('utf-8') + b'\n' + canonical({k: v for k, v in value.items() if k != 'signature'}).encode('utf-8')
+
+
+def signature_passes(value: dict, public_key: str) -> bool:
+    """The check of SGN-SIG-2 for a signed object and the text of a public key."""
+    key, signature = coded(public_key, 32), coded(value.get('signature'), 64)
+    return key is not None and signature is not None and ed25519.verify(key, signed_bytes(value), signature)
+
+
+def is_statement_of(statement: dict, bundle: dict) -> bool:
+    """Tell if a statement is the statement of a bundle (SGN-STM-2)."""
+    return (statement['roots'] == bundle['roots'] and all((f in statement) == (f in bundle) for f in ('base', 'filter', 'withheld'))
+            and statement.get('base') == bundle.get('base') and statement.get('withheld') == bundle.get('withheld')
+            and ('filter' not in statement or canonical(statement['filter']) == canonical(bundle['filter'])))
+
+
+def is_manifest(bundle, name: str, signed: bool = False) -> bool:
+    """The fields that a bundle and the manifest of a raw bundle share (BUN-MAN-1, BUN-RAW-1). `payloads` is not checked.
+    With `signed`, the store declares the signed bundle profile, so a `statement` is permitted (SGN-STM-1)."""
+    more = {'withheld', 'filter', 'base', 'statement'} if signed else {'withheld', 'filter', 'base'}
+    return (isinstance(bundle, dict) and set(bundle) - more == {'format', 'roots', 'descriptors', 'payloads'}
+            and ('statement' not in bundle or is_statement(bundle['statement']))
             and bundle['format'] == name and ('filter' not in bundle or is_filter(bundle['filter']))  # BUN-FLT-4
             and ('base' not in bundle or is_refs(bundle['base']))  # BUN-DLT-3
             and is_refs(bundle['roots']) and isinstance(bundle['descriptors'], list)
@@ -437,7 +540,7 @@ def raw_form(bundle: dict) -> bytes:
     return canonical(manifest).encode('utf-8') + b'\n' + b''.join(data.values())
 
 
-def raw_parts(source) -> tuple[dict, dict[str, bytes]]:
+def raw_parts(source, signed: bool = False) -> tuple[dict, dict[str, bytes]]:
     """Check a raw bundle in the order of BUN-RAW-4. Return its manifest and the bytes of each entry.
 
     The function reads the manifest line, then one entry at a time. It checks the digest of an entry before it
@@ -454,7 +557,7 @@ def raw_parts(source) -> tuple[dict, dict[str, bytes]]:
     except FormError as e:
         raise fail(e.codes[0]) from None  # one reason (BUN-RAW-4)
     entries = manifest.get('payloads') if isinstance(manifest, dict) else None
-    if not (is_manifest(manifest, RAW_FORMAT) and isinstance(entries, list)
+    if not (is_manifest(manifest, RAW_FORMAT, signed) and isinstance(entries, list)
             and all(isinstance(e, dict) and set(e) == {'digest', 'size'} and is_digest(e['digest']) and is_count(e['size'])
                     for e in entries)
             and len({e['digest'] for e in entries}) == len(entries)
@@ -783,8 +886,9 @@ class Store:
                            ('producer_entries', "producer || ' ' || log || ' ' || sequence || ' ' || hex(entry)"),
                            ('producer_removals', "producer || ' ' || sequence || ' ' || key || ' ' || time || ' ' || reason"),
                            ('removals', "sequence || ' ' || ref || ' ' || kind || ' ' || time || ' ' || reason"),
-                           ('active_set', "set_id || ' ' || roots")):
-            if table in ('active_set', 'removals') and not self.has_table(table):
+                           ('active_set', "set_id || ' ' || roots"),
+                           ('statement_trust', "key || ' ' || value")):
+            if table in ('active_set', 'removals', 'statement_trust') and not self.has_table(table):
                 continue
             for (value,) in self.db.execute(f'SELECT {key} FROM {table} ORDER BY {key}'):
                 h.update(f'{table}:{value}\n'.encode())
@@ -934,6 +1038,8 @@ class Store:
             raise fail('unsupported_role')  # REL-RMV-1, LIF-GC-1: after STS-MAL-5, before the request
         if operation in ('activate_set', 'active_set') and self.role != 'device':
             raise fail('unsupported_role')  # BUN-SET-1: after STS-MAL-5, before the request
+        if operation in TRUST_OPERATIONS and self.role != 'device':
+            raise fail('unsupported_role')  # SGN-PRF-4: after STS-MAL-5, before the request
         if self._read_only and (operation in WRITES or operation in MODE_WRITES):
             raise fail('read_only_mode')  # BUN-RO-3: after the role checks, before request validation
         if not isinstance(request, dict) and not (operation == 'import' and is_raw(request)):  # BUN-RAW-4
@@ -1683,17 +1789,20 @@ class Store:
         return self.envelope('export', 'ok', [], items, context, bundle=bundle)
 
     def op_import(self, request) -> dict:
+        signed = SIGNED_PROFILE in self.profiles  # SGN-PRF-1: only then a bundle can have a statement
         if is_raw(request):
             if self.parts is None:  # a stream gives its bytes one time, so a later run of the call uses these parts
-                self.parts = raw_parts(request)  # BUN-RAW-4; then the import of its bundle (BUN-RAW-5)
+                self.parts = raw_parts(request, signed)  # BUN-RAW-4; then the import of its bundle (BUN-RAW-5)
             bundle, data = detached(self.parts[0]), dict(self.parts[1])
         else:
             bundle = request.get('bundle')
-            if not (set(request) == {'bundle'} and is_manifest(bundle, BUNDLE_FORMAT) and isinstance(bundle['payloads'], dict)
+            if not (set(request) == {'bundle'} and is_manifest(bundle, BUNDLE_FORMAT, signed) and isinstance(bundle['payloads'], dict)
                     and all(is_digest(k) for k in bundle['payloads'])
                     and not set(bundle.get('withheld', [])) & set(bundle['payloads'])):
                 raise fail('field_type')  # BUN-IMP-1, BUN-MAN-1
             data = {k: unb64(v) for k, v in bundle['payloads'].items()}
+        if signed:
+            self.statement_checks(bundle)  # SGN-IMP-2: before the store reads a descriptor (SGN-IMP-3)
         withheld = set(bundle.get('withheld', []))  # BUN-IMP-9; keep the full set for BUN-IMP-11
         checked = self.check_batch(bundle['descriptors'], data, incomplete=True, withheld=withheld)
         present = self.revisions(bundle['descriptors'])  # a root with a failed check is present (BUN-IMP-2)
@@ -1702,11 +1811,102 @@ class Store:
             absent += [refused(['bundle_incomplete'], [r]) for r in bundle['base'] if self.descriptor(r) is None]
         else:
             absent = [refused(['bundle_incomplete'], [r]) for r in bundle['roots'] if r not in present]
+        if 'statement' in bundle and not absent and not any('status' in c for c in checked):
+            self.signed_content(bundle['statement'], checked, data)  # SGN-IMP-4: after the checks of BUN-IMP-2
         imported = bundle['roots'] if self.role == 'device' else None  # BUN-RMV-1: the roots of each ok import
         out = self.commit_batch('import', checked, data, absent, withheld, imported)
         if out['status'] != 'ok':  # BUN-IMP-4
             return self.envelope('import', out['status'], out['reasons'], [])
         return self.envelope('import', 'ok', [], out['items'])
+
+    # Signed root statements (document 26)
+
+    def trust(self) -> dict[str, str]:
+        """The trust state that the store uses: the rows of its device store for a local output store, and no
+        row for a writer store (SGN-PRF-4). `root` is the root key, `keys` is the text of the key set document,
+        and `compromised` is the text of the list of the key IDs with a compromise mark (SGN-KEY-1)."""
+        store = self.device if self.role == 'output' else self
+        return dict(store.db.execute('SELECT key, value FROM statement_trust')) if store.role == 'device' else {}
+
+    def statement_checks(self, bundle: dict) -> None:
+        """The checks of SGN-IMP-2, in their order. The first check that fails stops the import."""
+        trust, statement = self.trust(), bundle.get('statement')
+        if statement is None:
+            if 'root' in trust:
+                raise fail('statement_required')  # rule 2
+            return  # rule 1: the import of the base profile
+        if 'root' not in trust:
+            raise fail('trust_root_absent')  # rule 3
+        if statement['key_id'] in json.loads(trust.get('compromised', '[]')):
+            raise fail('compromised_key')  # rule 4
+        keys = {k['key_id']: k['public_key'] for k in json.loads(trust['keys'])['keys']} if 'keys' in trust else {}
+        if statement['key_id'] not in keys:
+            raise fail('unknown_key')  # rule 5
+        if not signature_passes(statement, keys[statement['key_id']]):
+            raise fail('signature_invalid')  # rule 6
+        if not is_statement_of(statement, bundle):
+            raise fail('statement_mismatch')  # rule 7
+
+    @staticmethod
+    def signed_content(statement: dict, checked: list[dict], data: dict[str, bytes]) -> None:
+        """The check of SGN-IMP-4: each descriptor of the bundle is in the signed set, and a descriptor of the
+        signed set names each payload digest of the bundle."""
+        batch = {revision(c): c for c in checked}
+        reached, todo = set(), [r for r in statement['roots'] if r in batch]
+        while todo:
+            ref = todo.pop()
+            if ref not in reached:
+                reached.add(ref)
+                todo += [t for _, t in d.references(batch[ref]) if t in batch]
+        named = {p['digest'] for ref in reached for p in d.payloads(batch[ref])}
+        if set(batch) - reached or set(data) - named:
+            raise fail('unsigned_content', refs=sorted(set(batch) - reached))
+
+    def trust_update(self, change) -> None:
+        """Run one change of the trust state in one transaction: all or none (SGN-KEY-5, STS-MAL-2)."""
+        self.begin()
+        try:
+            change()
+            self.db.execute('COMMIT')
+        except BaseException:
+            self.rollback()
+            raise
+
+    def op_declare_statement_root(self, request: dict) -> dict:
+        strict(request, {'root_key': (True, is_public_key)})  # SGN-KEY-2
+
+        def change() -> None:
+            root = self.trust().get('root')  # SGN-KEY-3: read in the transaction, so two opens do not both write
+            if root is None:
+                self.db.execute("INSERT INTO statement_trust VALUES ('root', ?)", (request['root_key'],))
+            elif root != request['root_key']:
+                raise fail('root_mismatch')
+        self.trust_update(change)
+        return self.envelope('declare_statement_root', 'ok', [], [])
+
+    def op_rotate_statement_keys(self, request: dict) -> dict:
+        strict(request, {'key_set': (True, lambda value: True)})  # SGN-KEY-4: unknown_field, then field_count
+        document = request['key_set']
+        if not is_key_set(document):
+            raise fail('field_type')
+
+        def change() -> None:  # the checks of SGN-KEY-6, in their order
+            trust = self.trust()
+            if 'root' not in trust:
+                raise fail('trust_root_absent')  # rule 1
+            text = canonical(document)
+            if trust.get('keys') == text:
+                return  # rule 2: the store accepted these bytes before
+            if not signature_passes(document, trust['root']):
+                raise fail('signature_invalid')  # rule 3: the root key of before the call
+            if document['version'] <= (json.loads(trust['keys'])['version'] if 'keys' in trust else 0):
+                raise fail('key_set_version')  # rule 4
+            marks = sorted({*json.loads(trust.get('compromised', '[]')), *document.get('compromised', [])})
+            rows = {'keys': text, **({'compromised': canonical(marks)} if marks else {}),
+                    **({'root': document['root']} if 'root' in document else {})}
+            self.db.executemany('INSERT OR REPLACE INTO statement_trust VALUES (?, ?)', rows.items())  # SGN-KEY-5
+        self.trust_update(change)
+        return self.envelope('rotate_statement_keys', 'ok', [], [])
 
     # Lookup and discovery (document 09)
 

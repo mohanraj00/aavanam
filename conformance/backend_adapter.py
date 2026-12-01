@@ -44,7 +44,8 @@ WRITES = frozenset({'put', 'create_snapshot', 'create_candidate', 'publish', 'im
                     'remove', 'removals', 'gc_collect', 'activate_set', 'active_set'})
 # The operations that a declared profile adds and that the read binding does not have (NET-SCP-1). The read
 # listener gives HTTP 404 for such an operation (NET-SCP-3), so the call goes over the line protocol.
-PROFILE_OPERATIONS = {'aavanam/semantic-index/v1': frozenset({'semantic_search'})}
+PROFILE_OPERATIONS = {'aavanam/semantic-index/v1': frozenset({'semantic_search'}),
+                      'aavanam/signed-bundle/v1': frozenset({'declare_statement_root', 'rotate_statement_keys'})}
 DRIVERS = {'conform': ('backend', './cmd/aavanam-conform', 'AAVANAM_CONFORM_BIN'),
            'device': ('reference', './cmd/aavanam-device', 'AAVANAM_DEVICE_BIN')}
 HTTP_TIMEOUT = 120  # seconds, for one call of the read binding

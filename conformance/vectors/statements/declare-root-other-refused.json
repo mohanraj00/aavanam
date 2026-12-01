@@ -1,0 +1,47 @@
+{
+  "format": "aavanam-vector/v1",
+  "title": "A declare_statement_root with a different root key does not replace the root key",
+  "clauses": [
+    "SGN-KEY-3",
+    "STS-ENV-4"
+  ],
+  "provenance": {
+    "type": "spec",
+    "note": "The store has the root key of the test key root. The request has the key of the test key root2. SGN-KEY-3 gives incompatible with root_mismatch, and the store does not change."
+  },
+  "profile": "aavanam/signed-bundle/v1",
+  "steps": [
+    {
+      "operation": "declare_statement_root",
+      "store": "device",
+      "request": {
+        "root_key": {
+          "$key": "root"
+        }
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": []
+      }
+    },
+    {
+      "operation": "declare_statement_root",
+      "store": "device",
+      "request": {
+        "root_key": {
+          "$key": "root2"
+        }
+      },
+      "expect": {
+        "status": "incompatible",
+        "reasons": [
+          "root_mismatch"
+        ],
+        "items": [],
+        "store_unchanged": true
+      }
+    }
+  ],
+  "pair": "statements/declare-root-repeat-ok"
+}

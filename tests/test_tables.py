@@ -38,7 +38,8 @@ class TablesTest(unittest.TestCase):
 
     def test_a_vector_has_the_profile_of_its_clauses(self):
         vectors = {v.relative_to(check_spec.VECTORS).as_posix(): json.loads(v.read_text()) for v in check_spec.VECTORS.rglob('*.json')}
-        profiles = {'LYR': 'aavanam/layer/v1', 'IDX': 'aavanam/semantic-index/v1', 'DEV': check_spec.DEVICE_LAYOUT}
+        profiles = {'LYR': 'aavanam/layer/v1', 'IDX': 'aavanam/semantic-index/v1',
+                    'DEV': check_spec.DEVICE_LAYOUT, 'SGN': 'aavanam/signed-bundle/v1'}
         for name, vector in vectors.items():
             declared = {profiles[c[:3]] for c in vector['clauses'] if c[:3] in profiles}
             self.assertEqual(declared or {check_spec.BASE_PROFILE}, {vector['profile']}, name)
@@ -108,7 +109,7 @@ class StatesTest(unittest.TestCase):  # SPEC.md, "Document states"
         return {**self.documents, prefix: (name, text.replace(old, new))}
 
     def test_each_document_is_normative_and_no_topic_is_draft(self):
-        self.assertEqual(len(self.documents), 25)
+        self.assertEqual(len(self.documents), 26)
         self.assertEqual(check_spec.check_states(self.documents, self.readme), [])
 
     def test_an_unknown_state_is_a_problem(self):
