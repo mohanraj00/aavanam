@@ -72,7 +72,7 @@ func TestIsTextMedia(t *testing.T) {
 	}
 }
 
-// A query has 1 to 1024 scalar values and 1 to 32 words, and no surrogate (CRD-TXT-1).
+// A query has 1 to 1024 scalar values and 1 to 32 words, and no surrogate (CRD-TXT-8).
 func TestIsQuery(t *testing.T) {
 	cases := map[string]bool{
 		"a": true, "￿ a": true, strings.Repeat("a ", 32): true, strings.Repeat("a ", 33): false,

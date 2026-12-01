@@ -2,7 +2,7 @@
   "format": "aavanam-vector/v1",
   "title": "A query of 1024 Unicode scalar values and a query of 32 words are valid",
   "clauses": [
-    "CRD-TXT-1"
+    "CRD-TXT-8"
   ],
   "provenance": {
     "type": "spec",
