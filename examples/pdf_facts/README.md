@@ -15,7 +15,7 @@ The test [tests/test_pdf_example.py](../../tests/test_pdf_example.py) runs the e
 - `pdf_facts.py`: the example.
 - `datasheet-v1.pdf` and `datasheet-v2.pdf`: the synthetic data sheets. Each has one page and the same three values, except the flow rate. They name no real product, company or person.
 - `make_pdf.py`: the script that writes the two PDF files. Each PDF is ASCII text, with no compression. The test checks that the script gives the committed bytes.
-- `requirements.txt`: groundgate 0.15.0 with its extra `pdf`, and each dependency, pinned with its hash.
+- `requirements.txt`: groundgate 1.0.0 with its extra `pdf`, and each dependency, pinned with its hash.
 
 ## Run the example from a clean checkout
 
@@ -49,17 +49,17 @@ groundgate noise rejected
 groundgate pressure admitted
 groundgate weight admitted
 published datasheet-v1.pdf head is the new snapshot True
-fact flow '120' {"page": 1, "source": "sha256:a3839cc36352f2d1f754f5020712ab9309f632ada30f4d3491a725e6c53ed01c", "span": [31, 51], "text": "Flow rate: 120 L/min", "text_digest": "sha256:075742833445d2414013cb741efc5dba2a738fcf747291547adf81a43d1a13f6"}
-fact pressure '6' {"page": 1, "source": "sha256:a3839cc36352f2d1f754f5020712ab9309f632ada30f4d3491a725e6c53ed01c", "span": [53, 76], "text": "Maximum pressure: 6 bar", "text_digest": "sha256:075742833445d2414013cb741efc5dba2a738fcf747291547adf81a43d1a13f6"}
-fact weight '42' {"page": 1, "source": "sha256:a3839cc36352f2d1f754f5020712ab9309f632ada30f4d3491a725e6c53ed01c", "span": [78, 91], "text": "Weight: 42 kg", "text_digest": "sha256:075742833445d2414013cb741efc5dba2a738fcf747291547adf81a43d1a13f6"}
+fact flow '120' {"page": 1, "source": "sha256:a3839cc36352f2d1f754f5020712ab9309f632ada30f4d3491a725e6c53ed01c", "span": [31, 51], "text": "Flow rate: 120 L/min", "text_digest": "sha256:a205a4a0453a3c229567447407af198eea9c8718ca768a34bd128851c52f5f3a"}
+fact pressure '6' {"page": 1, "source": "sha256:a3839cc36352f2d1f754f5020712ab9309f632ada30f4d3491a725e6c53ed01c", "span": [53, 76], "text": "Maximum pressure: 6 bar", "text_digest": "sha256:a205a4a0453a3c229567447407af198eea9c8718ca768a34bd128851c52f5f3a"}
+fact weight '42' {"page": 1, "source": "sha256:a3839cc36352f2d1f754f5020712ab9309f632ada30f4d3491a725e6c53ed01c", "span": [78, 91], "text": "Weight: 42 kg", "text_digest": "sha256:a205a4a0453a3c229567447407af198eea9c8718ca768a34bd128851c52f5f3a"}
 groundgate flow admitted
 groundgate noise rejected
 groundgate pressure admitted
 groundgate weight admitted
 published datasheet-v2.pdf head is the new snapshot True
-fact flow '135' {"page": 1, "source": "sha256:8d08b35ff562ca38313054a24ce919ec0b38c233fd5c5eb2fbe986d0c1339beb", "span": [31, 51], "text": "Flow rate: 135 L/min", "text_digest": "sha256:ccda8abf4606d458506c7d200a990384feb806897a2d54ec18dfee657622651c"}
-fact pressure '6' {"page": 1, "source": "sha256:8d08b35ff562ca38313054a24ce919ec0b38c233fd5c5eb2fbe986d0c1339beb", "span": [53, 76], "text": "Maximum pressure: 6 bar", "text_digest": "sha256:ccda8abf4606d458506c7d200a990384feb806897a2d54ec18dfee657622651c"}
-fact weight '42' {"page": 1, "source": "sha256:8d08b35ff562ca38313054a24ce919ec0b38c233fd5c5eb2fbe986d0c1339beb", "span": [78, 91], "text": "Weight: 42 kg", "text_digest": "sha256:ccda8abf4606d458506c7d200a990384feb806897a2d54ec18dfee657622651c"}
+fact flow '135' {"page": 1, "source": "sha256:8d08b35ff562ca38313054a24ce919ec0b38c233fd5c5eb2fbe986d0c1339beb", "span": [31, 51], "text": "Flow rate: 135 L/min", "text_digest": "sha256:01ce3d662d4eb5123ba14b1ec342064c88fe3371424473e6ccf06403d27a5c3e"}
+fact pressure '6' {"page": 1, "source": "sha256:8d08b35ff562ca38313054a24ce919ec0b38c233fd5c5eb2fbe986d0c1339beb", "span": [53, 76], "text": "Maximum pressure: 6 bar", "text_digest": "sha256:01ce3d662d4eb5123ba14b1ec342064c88fe3371424473e6ccf06403d27a5c3e"}
+fact weight '42' {"page": 1, "source": "sha256:8d08b35ff562ca38313054a24ce919ec0b38c233fd5c5eb2fbe986d0c1339beb", "span": [78, 91], "text": "Weight: 42 kg", "text_digest": "sha256:01ce3d662d4eb5123ba14b1ec342064c88fe3371424473e6ccf06403d27a5c3e"}
 first snapshot unchanged True
 changed in the second snapshot ['flow']
 ```

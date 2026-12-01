@@ -1,4 +1,4 @@
 # The pinned groundgate release of the seam tests (tests/test_groundgate_seam.py).
-# groundgate 0.15.0 has the facts@1 export (groundgate#584) and the store vectors in the wheel (groundgate.store.contract).
+# groundgate 1.0.0 has the facts@1 export (groundgate#584) and the store vectors in the wheel (groundgate.store.contract).
 # The hash is the hash of the published wheel.
-groundgate==0.15.0 --hash=sha256:a9ea36fa785acef9dfc7331644f7d548fc2e7ccb462d206cc7940d31db55c5a9
+groundgate==1.0.0 --hash=sha256:cef48abc13cd52feff4bf20eceb2d4e2246af7c7901e81154f4db5d7c01159fa

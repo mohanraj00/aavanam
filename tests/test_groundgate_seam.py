@@ -1,7 +1,7 @@
 """The seam tests of aavanam adapters with a pinned groundgate.
 
 The chained-log adapter (PRD-PRO-1 to PRD-PRO-3, issue #7) and the admitted-facts adapter (ADP-FACT-1 to
-ADP-FACT-5, issue #54) use the same pin: the groundgate 0.15.0 release. It has the facts@1 export (groundgate#584)
+ADP-FACT-5, issue #54) use the same pin: the groundgate 1.0.0 release. It has the facts@1 export (groundgate#584)
 and the store vectors in the wheel (groundgate.store.contract).
 CI installs the pin from `tests/requirements-seam.txt` and sets AAVANAM_SEAM=1, so an absent package or a different pin fails there.
 Without AAVANAM_SEAM=1, an absent package skips this test, because the reference implementation uses only the
@@ -21,7 +21,7 @@ from aavanam.admitted import put_export_facts
 from aavanam.chained import ChainedLogStore
 from aavanam.jsontext import canonical
 
-PINNED = '0.15.0'
+PINNED = '1.0.0'
 try:
     from groundgate import verify
     from groundgate.canonical import jcs
@@ -41,7 +41,7 @@ CANDIDATES = [{'id': 'c1', 'field': 'total', 'value': '1250',
 
 
 # The store vectors of the pinned release: their count and the SHA-256 digest of contract.dump().
-STORE_VECTORS = (46, 'a14ae4bc99efc5cc610caf57a7192bf6418f1650767dde7cb25d1065182530aa')
+STORE_VECTORS = (53, '3bef618f612bb7529190d54d2ba1d24e00b00d0e5c64cbe784f59b5cb363e2c2')
 # The calibration items of the producer section (PRD-CAL-1, issue #61): the steps of these vectors.
 CALIBRATION = [ROOT / f'conformance/vectors/producer/calibration-{name}-ok.json'
                for name in ('profile', 'gold', 'splits', 'events')]
@@ -145,7 +145,7 @@ DECLARATION = {
     'source_digest': {'form': 'aavanam/prefixed-sha256/v1', 'scheme': 'example/source-object/v1',
                       'prefix': 'groundgate-object/1:source@1\0'},
     'text_digest': {'form': 'aavanam/prefixed-jcs-sha256/v1', 'scheme': 'example/document-digest/v1',
-                    'prefix': 'groundgate/0.12:document\0', 'member': 'text'},
+                    'prefix': 'groundgate/1.0:document\0', 'member': 'text'},
 }
 # The expected facts come from the facts@1 contract (groundgate SPEC 5.1): the canonical value string of each
 # admitted decision, and the cited text. The byte spans are those of the fixture in fixtures/admitted-export.
@@ -253,7 +253,7 @@ class ExportSeamTest(unittest.TestCase):
         self.assertEqual((facts['line.count']['record'], facts['line.count']['replaced']), ('row-1', False))
         # The passage digest form is from the pinned producer, with the fixture text as input.
         expected_digest = 'sha256:' + hashlib.sha256(
-            b'groundgate/0.12:passage\0{"text":"Code: A17"}').hexdigest()
+            b'groundgate/1.0:passage\0{"text":"Code: A17"}').hexdigest()
         self.assertEqual(facts['note']['citation']['passage_sha256'], expected_digest)
         serving, evidence = self.put(export)
         context = self.call('open_context', roots=[serving, evidence])['context']

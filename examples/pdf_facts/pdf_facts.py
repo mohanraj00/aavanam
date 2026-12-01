@@ -47,7 +47,7 @@ DECLARATION = {
     'source_digest': {'form': 'aavanam/prefixed-sha256/v1', 'scheme': 'example/source-object/v1',
                       'prefix': 'groundgate-object/1:source@1\0'},
     'text_digest': {'form': 'aavanam/prefixed-jcs-sha256/v1', 'scheme': 'example/document-digest/v1',
-                    'prefix': 'groundgate/0.12:document\0', 'member': 'text'},
+                    'prefix': 'groundgate/1.0:document\0', 'member': 'text'},
 }
 ROW = {'selector_profile': 'aavanam/row/v1', 'index': 0}
 
