@@ -7,6 +7,11 @@
 //
 // With the storage `pg` or `mem`, the driver also has the network read binding of the writer store
 // (document 22) on a port of the loopback address. Its first line gives the address as `read_url`.
+//
+// With -write-socket, the driver also has the write listener of the writer store on a Unix socket, with the
+// paths, the request bodies and the result envelopes of the write socket of aavanam-server. The example
+// examples/write_service uses it, so its test needs no PostgreSQL. The driver sets the mode of the socket to
+// 0600 after the bind. Thus put the socket in a directory that only the user of the driver can open.
 package main
 
 import (
@@ -14,7 +19,9 @@ import (
 	"flag"
 	"fmt"
 	"net"
+	"net/http"
 	"os"
+	"path/filepath"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -92,6 +99,7 @@ func main() {
 		fallback = "pg"
 	}
 	storage := flag.String("storage", fallback, "the storage: pg, mem or null (default: AAVANAM_STORAGE, then pg)")
+	writeSocket := flag.String("write-socket", "", "the absolute path of a Unix socket for the write listener of the writer store (storage pg or mem)")
 	flag.Parse()
 	debug := os.Getenv("AAVANAM_DEBUG") != ""
 	var store conformance.Store
@@ -145,8 +153,37 @@ func main() {
 		defer server.Close()
 		hello.ReadURL = "http://" + listener.Addr().String()
 	}
+	if *writeSocket != "" {
+		writes, err := listenWrites(*writeSocket, core)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "aavanam-conform:", err)
+			os.Exit(2)
+		}
+		defer writes.Close()
+	}
 	if err := conformance.Serve(os.Stdin, os.Stdout, store, hello); err != nil {
 		fmt.Fprintln(os.Stderr, "aavanam-conform:", err)
 		os.Exit(1)
 	}
+}
+
+// listenWrites serves each operation of the operation table of the writer store on a Unix socket (api.Write).
+func listenWrites(path string, core *conformance.Core) (*http.Server, error) {
+	if core == nil {
+		return nil, fmt.Errorf("-write-socket needs the storage pg or mem")
+	}
+	if !filepath.IsAbs(path) {
+		return nil, fmt.Errorf("the path of the write socket must be absolute: %q", path)
+	}
+	listener, err := net.Listen("unix", path)
+	if err != nil {
+		return nil, err
+	}
+	if err := os.Chmod(path, 0o600); err != nil {
+		listener.Close()
+		return nil, err
+	}
+	server := api.Server(api.Write(api.Config{Store: core.Writer}), 0)
+	go func() { _ = server.Serve(listener) }()
+	return server, nil
 }
