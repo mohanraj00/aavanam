@@ -2,7 +2,7 @@
   "format": "aavanam-vector/v1",
   "title": "A page with no next item is ok, and an offset after the last item gives no items",
   "clauses": [
-    "CRD-TXT-1",
+    "CRD-TXT-8",
     "CRD-ORD-1",
     "CRD-ORD-2",
     "STS-ENV-3"

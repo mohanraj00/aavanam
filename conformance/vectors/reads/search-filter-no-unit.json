@@ -1,0 +1,276 @@
+{
+  "format": "aavanam-vector/v1",
+  "title": "Text search reports a matching artifact that has no filter unit",
+  "clauses": [
+    "CRD-TXT-9",
+    "CRD-TXT-6",
+    "CTX-VIW-1",
+    "CTX-OPN-2",
+    "KND-DEP-3",
+    "BND-OVL-2",
+    "STS-ENV-3"
+  ],
+  "provenance": {
+    "type": "spec",
+    "note": "The snapshot reaches the artifact through an overlay. No knowledge unit is a member. The artifact overlay gives no unit metadata. A query with no text match gives no item. The two text matches give one no_metadata reason with the artifact reference."
+  },
+  "profile": "aavanam/base/v1",
+  "payloads": {
+    "note": {
+      "media_type": "text/plain",
+      "text": "Late fee. Late fee."
+    }
+  },
+  "steps": [
+    {
+      "operation": "put",
+      "request": {
+        "descriptors": [
+          {
+            "as": "note",
+            "value": {
+              "descriptor_profile": "aavanam/base/v1",
+              "kind": "artifact",
+              "artifact_type": "sample/document/v1",
+              "payload": {
+                "$payload": "note"
+              }
+            }
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      }
+    },
+    {
+      "operation": "put",
+      "request": {
+        "descriptors": [
+          {
+            "as": "note-metadata",
+            "value": {
+              "descriptor_profile": "aavanam/base/v1",
+              "kind": "overlay",
+              "subject": {
+                "$ref": "note"
+              },
+              "origin": "sample-producer",
+              "values": {
+                "branch": "north"
+              }
+            }
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      }
+    },
+    {
+      "operation": "put",
+      "request": {
+        "descriptors": [
+          {
+            "as": "overlays",
+            "value": {
+              "descriptor_profile": "aavanam/base/v1",
+              "kind": "overlay-set",
+              "members": [
+                {
+                  "$ref": "note-metadata"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      }
+    },
+    {
+      "operation": "create_snapshot",
+      "request": {
+        "collection": "sample-loans",
+        "units": [],
+        "overlay_sets": [
+          {
+            "$ref": "overlays"
+          }
+        ]
+      },
+      "as_ref": "snapshot",
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      }
+    },
+    {
+      "operation": "open_context",
+      "request": {
+        "roots": [
+          {
+            "$ref": "snapshot"
+          }
+        ]
+      },
+      "as_context": "writer",
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      }
+    },
+    {
+      "operation": "search_text",
+      "request": {
+        "context": {
+          "$context": "writer"
+        },
+        "query": "late fee"
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "note"
+              },
+              "snapshots": [
+                {
+                  "$ref": "snapshot"
+                }
+              ],
+              "selector": {
+                "selector_profile": "aavanam/bytes/v1",
+                "start": 0,
+                "end": 8
+              }
+            },
+            "no_other_fields": []
+          },
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "note"
+              },
+              "snapshots": [
+                {
+                  "$ref": "snapshot"
+                }
+              ],
+              "selector": {
+                "selector_profile": "aavanam/bytes/v1",
+                "start": 10,
+                "end": 18
+              }
+            },
+            "no_other_fields": []
+          }
+        ],
+        "store_unchanged": true
+      }
+    },
+    {
+      "operation": "search_text",
+      "request": {
+        "context": {
+          "$context": "writer"
+        },
+        "query": "loan",
+        "filter": {
+          "equals": {
+            "branch": "north"
+          }
+        }
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [],
+        "store_unchanged": true
+      }
+    },
+    {
+      "operation": "search_text",
+      "request": {
+        "context": {
+          "$context": "writer"
+        },
+        "query": "late fee",
+        "filter": {
+          "equals": {
+            "branch": "north"
+          }
+        }
+      },
+      "expect": {
+        "status": "unresolved",
+        "reasons": [
+          "no_metadata"
+        ],
+        "items": [
+          {
+            "status": "unresolved",
+            "reasons": [
+              "no_metadata"
+            ],
+            "reason_details": [
+              {
+                "code": "no_metadata",
+                "refs": [
+                  {
+                    "$ref": "note"
+                  }
+                ],
+                "capabilities": []
+              }
+            ],
+            "no_other_fields": []
+          }
+        ],
+        "store_unchanged": true
+      }
+    }
+  ],
+  "pair": "reads/search-filter-ok"
+}

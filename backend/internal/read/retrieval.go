@@ -11,6 +11,7 @@ import (
 	"github.com/mohanraj00/aavanam/backend/core/kinds"
 	"github.com/mohanraj00/aavanam/backend/core/ops"
 	"github.com/mohanraj00/aavanam/backend/core/text"
+	"github.com/mohanraj00/aavanam/backend/internal/filter"
 )
 
 // Stale returns the snapshot root of the read context that makes a retrieval index stale, or "" (IDX-STL-1):
@@ -99,7 +100,7 @@ type scored struct {
 // (IDX-MTH-2).
 func SemanticSearch(c *ops.Call) envelope.Envelope {
 	c.Strict([]ops.Field{ops.Req("context", ops.IsStr), ops.Req("index", ops.IsRef), ops.Req("query", text.IsQuery),
-		ops.Opt("offset", ops.IsCount(0)), ops.Opt("limit", ops.IsCount(1)), ops.Opt("filter", IsFilter)}, nil, nil) // IDX-SRC-1 steps 1 to 3
+		ops.Opt("offset", ops.IsCount(0)), ops.Opt("limit", ops.IsCount(1)), ops.Opt("filter", filter.IsFilter)}, nil, nil) // IDX-SRC-1 steps 1 to 3
 	rc := c.Context() // steps 4 and 5
 	index := str(c.Request, "index")
 	stop := func(code string, refs ...string) { panic(envelope.FailRefs(refs, code)) }
@@ -162,9 +163,9 @@ func SemanticSearch(c *ops.Call) envelope.Envelope {
 			m("snapshot", jsontext.S(snapshot)), m("index", jsontext.S(index)), m("score", num(int64(x.score))))
 		refs[n] = x.ref
 	}
-	if filter, ok := c.Request.Get("filter"); ok { // IDX-SRC-5
+	if flt, ok := c.Request.Get("filter"); ok { // IDX-SRC-5
 		kept := entries[:0:0]
-		for n, o := range Filtered(c, filter, refs, rc.Members()) {
+		for n, o := range filter.Filtered(c, flt, refs, rc.Members()) {
 			switch {
 			case o.Failed != nil:
 				kept = append(kept, *o.Failed)

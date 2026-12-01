@@ -2,7 +2,7 @@
   "format": "aavanam-vector/v1",
   "title": "A context that is not open gives context_expired",
   "clauses": [
-    "CRD-TXT-1",
+    "CRD-TXT-8",
     "CTX-OPN-3"
   ],
   "provenance": {
