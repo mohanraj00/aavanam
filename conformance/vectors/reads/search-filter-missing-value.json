@@ -1,0 +1,442 @@
+{
+  "format": "aavanam-vector/v1",
+  "title": "Text search reports a missing filter value once for the artifact",
+  "clauses": [
+    "CRD-TXT-8",
+    "CRD-TXT-9",
+    "DSC-FLT-2",
+    "DSC-FLT-9",
+    "BUN-CLS-3",
+    "STS-ENV-3",
+    "CRD-TXT-4",
+    "DAT-MIS-3"
+  ],
+  "provenance": {
+    "type": "spec",
+    "note": "The overlay gives null for branch. DSC-FLT-9 check 3 gives missing_value for the unit. The artifact has two text matches. CRD-TXT-9 rule 2 gives one item for the artifact."
+  },
+  "profile": "aavanam/base/v1",
+  "payloads": {
+    "note": {
+      "media_type": "text/plain",
+      "text": "Late fee. Late fee."
+    }
+  },
+  "steps": [
+    {
+      "operation": "put",
+      "request": {
+        "descriptors": [
+          {
+            "as": "note",
+            "value": {
+              "descriptor_profile": "aavanam/base/v1",
+              "kind": "artifact",
+              "artifact_type": "sample/document/v1",
+              "payload": {
+                "$payload": "note"
+              }
+            }
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      }
+    },
+    {
+      "operation": "put",
+      "request": {
+        "descriptors": [
+          {
+            "as": "bindings",
+            "value": {
+              "descriptor_profile": "aavanam/base/v1",
+              "kind": "binding-set",
+              "bindings": {
+                "note": {
+                  "$ref": "note"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      }
+    },
+    {
+      "operation": "put",
+      "request": {
+        "descriptors": [
+          {
+            "as": "unit",
+            "value": {
+              "descriptor_profile": "aavanam/base/v1",
+              "kind": "knowledge-unit",
+              "logical_id": "loan-north",
+              "binding_set": {
+                "$ref": "bindings"
+              }
+            }
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      }
+    },
+    {
+      "operation": "put",
+      "request": {
+        "descriptors": [
+          {
+            "as": "metadata",
+            "value": {
+              "descriptor_profile": "aavanam/base/v1",
+              "kind": "overlay",
+              "subject": {
+                "$ref": "unit"
+              },
+              "origin": "sample-producer",
+              "values": {
+                "branch": null,
+                "desk": 1
+              }
+            }
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      }
+    },
+    {
+      "operation": "put",
+      "request": {
+        "descriptors": [
+          {
+            "as": "overlays",
+            "value": {
+              "descriptor_profile": "aavanam/base/v1",
+              "kind": "overlay-set",
+              "members": [
+                {
+                  "$ref": "metadata"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      }
+    },
+    {
+      "operation": "create_snapshot",
+      "request": {
+        "collection": "sample-loans",
+        "units": [
+          {
+            "$ref": "unit"
+          }
+        ],
+        "overlay_sets": [
+          {
+            "$ref": "overlays"
+          }
+        ]
+      },
+      "as_ref": "snapshot",
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      }
+    },
+    {
+      "operation": "open_context",
+      "request": {
+        "roots": [
+          {
+            "$ref": "snapshot"
+          }
+        ]
+      },
+      "as_context": "writer",
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      }
+    },
+    {
+      "operation": "export",
+      "request": {
+        "context": {
+          "$context": "writer"
+        },
+        "roots": [
+          {
+            "$ref": "snapshot"
+          }
+        ]
+      },
+      "as_bundle": "bundle",
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "snapshot"
+              }
+            }
+          },
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "note"
+              }
+            }
+          },
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "bindings"
+              }
+            }
+          },
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "unit"
+              }
+            }
+          },
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "overlays"
+              }
+            }
+          },
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "metadata"
+              }
+            }
+          }
+        ],
+        "unordered": true
+      }
+    },
+    {
+      "operation": "import",
+      "store": "device",
+      "request": {
+        "bundle": {
+          "$bundle": "bundle"
+        }
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "snapshot"
+              }
+            }
+          },
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "note"
+              }
+            }
+          },
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "bindings"
+              }
+            }
+          },
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "unit"
+              }
+            }
+          },
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "overlays"
+              }
+            }
+          },
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "metadata"
+              }
+            }
+          }
+        ],
+        "unordered": true
+      }
+    },
+    {
+      "operation": "open_context",
+      "store": "device",
+      "request": {
+        "roots": [
+          {
+            "$ref": "snapshot"
+          }
+        ]
+      },
+      "as_context": "device",
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      }
+    },
+    {
+      "operation": "search_text",
+      "store": "device",
+      "request": {
+        "context": {
+          "$context": "device"
+        },
+        "query": "late fee",
+        "filter": {
+          "equals": {
+            "branch": "north"
+          }
+        }
+      },
+      "expect": {
+        "status": "unresolved",
+        "reasons": [
+          "missing_value"
+        ],
+        "reason_details": [
+          {
+            "code": "missing_value",
+            "refs": [
+              {
+                "$ref": "unit"
+              }
+            ],
+            "capabilities": []
+          }
+        ],
+        "items": [
+          {
+            "status": "unresolved",
+            "reasons": [
+              "missing_value"
+            ],
+            "reason_details": [
+              {
+                "code": "missing_value",
+                "refs": [
+                  {
+                    "$ref": "unit"
+                  }
+                ],
+                "capabilities": []
+              }
+            ],
+            "no_other_fields": []
+          }
+        ],
+        "store_unchanged": true
+      }
+    }
+  ],
+  "pair": "reads/search-filter-ok"
+}
