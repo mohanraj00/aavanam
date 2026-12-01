@@ -104,7 +104,7 @@ The store checks the request in this order, and stops at the first check that fa
 
 1. If the request has a field that is not in this clause, the result has status `failed` and reason `unknown_field`.
 2. If the request does not have `context`, `index` or `query`, the result has status `failed` and reason `field_count`.
-3. If a value does not agree with its type, the result has status `failed` and reason `field_type`. A query with no word, or with more than 32 words, does not agree with its type (CRD-TXT-1 step 3).
+3. If a value does not agree with its type, the result has status `failed` and reason `field_type`. A query with no word, or with more than 32 words, does not agree with its type (CRD-TXT-8 step 3).
 4. If the read context expired, the result has status `failed` and reason `context_expired`.
 5. If the context does not have the capability `aavanam/semantic-index/v1`, CTX-PRJ-4 gives `capability_unavailable`.
 
