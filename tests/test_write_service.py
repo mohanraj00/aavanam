@@ -46,6 +46,25 @@ def closed_read(connection: socket.socket, size: int = 1) -> bytes:
         return b''
 
 
+def read_reply(connection: socket.socket) -> tuple[bytes, bytes]:
+    """Read one HTTP response: the head, then the body to its Content-Length or to the close. The service can
+    send the head and the body in two writes, so one recv can give only the head."""
+    data = b''
+    while b'\r\n\r\n' not in data:
+        chunk = connection.recv(4096)
+        if not chunk:
+            return data, b''
+        data += chunk
+    head, _, body = data.partition(b'\r\n\r\n')
+    length = re.search(rb'(?im)^content-length:\s*(\d+)\s*$', head)
+    while length is None or len(body) < int(length.group(1)):
+        chunk = closed_read(connection, 4096)
+        if not chunk:
+            break
+        body += chunk
+    return head, body
+
+
 def setUpModule():
     if CAN_RUN:
         DRIVER[:] = command('conform', BUILD.name)  # one build for each test
@@ -280,10 +299,10 @@ class StopTest(unittest.TestCase):
                 connection.connect(ready['sockets']['catalog-loader'])
                 body = b'{"descriptors": []}'
                 connection.sendall(b'POST /v1/op/put HTTP/1.1\r\nContent-Length: %d\r\n\r\n' % len(body) + body)
-                reply = connection.recv(4096)
+                head, body = read_reply(connection)
                 connection.close()
-                self.assertTrue(reply.startswith(b'HTTP/1.1 502'), reply)
-                self.assertIn(b'store_unavailable', reply)
+                self.assertTrue(head.startswith(b'HTTP/1.1 502'), head)
+                self.assertEqual(json.loads(body)['refused'], 'store_unavailable')
                 service.send_signal(signal.SIGTERM)
                 self.assertEqual(service.wait(timeout=30), 0)
             finally:
@@ -317,7 +336,7 @@ class StopTest(unittest.TestCase):
                 time.sleep(0.3)  # the service waits for the store
                 service.send_signal(signal.SIGTERM)
                 self.assertEqual(service.wait(timeout=30), 0)
-                self.assertTrue(connection.recv(64).startswith(b'HTTP/1.1 200'))
+                self.assertTrue(read_reply(connection)[0].startswith(b'HTTP/1.1 200'))
                 connection.close()
             finally:
                 if service.poll() is None:
