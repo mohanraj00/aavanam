@@ -88,6 +88,7 @@ CREATE TABLE IF NOT EXISTS producer_removals (producer TEXT NOT NULL, sequence I
 CREATE TABLE IF NOT EXISTS removals (sequence INTEGER PRIMARY KEY, ref TEXT NOT NULL, kind TEXT NOT NULL, time TEXT NOT NULL,
     reason TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS imports (seq INTEGER PRIMARY KEY, roots TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS active_set (id INTEGER PRIMARY KEY CHECK (id = 1), set_id TEXT NOT NULL, roots TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS statement_trust (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS removal_epoch (id INTEGER PRIMARY KEY CHECK (id = 1), epoch INTEGER NOT NULL);
 INSERT OR IGNORE INTO removal_epoch VALUES (1, 0);
@@ -858,6 +859,7 @@ class Store:
                            ('producer_entries', "producer || ' ' || log || ' ' || sequence || ' ' || hex(entry)"),
                            ('producer_removals', "producer || ' ' || sequence || ' ' || key || ' ' || time || ' ' || reason"),
                            ('removals', "sequence || ' ' || ref || ' ' || kind || ' ' || time || ' ' || reason"),
+                           ('active_set', "set_id || ' ' || roots"),
                            ('statement_trust', "key || ' ' || value")):
             for (value,) in self.db.execute(f'SELECT {key} FROM {table} ORDER BY {key}'):
                 h.update(f'{table}:{value}\n'.encode())
@@ -1005,6 +1007,8 @@ class Store:
             raise fail('producer_section_absent')  # PRD-SEC-1: after STS-MAL-4, before the request
         if (operation in ('remove', 'removals') and self.role != 'writer') or (operation == 'gc_collect' and self.role == 'output'):
             raise fail('unsupported_role')  # REL-RMV-1, LIF-GC-1: after STS-MAL-4, before the request
+        if operation in ('activate_set', 'active_set') and self.role != 'device':
+            raise fail('unsupported_role')  # BUN-SET-1: after STS-MAL-4, before the request
         if operation in TRUST_OPERATIONS and self.role != 'device':
             raise fail('unsupported_role')  # SGN-PRF-4: after STS-MAL-4, before the request
         if not isinstance(request, dict) and not (operation == 'import' and is_raw(request)):  # BUN-RAW-4
@@ -2569,13 +2573,51 @@ class Store:
             if 'roots' not in request:  # each imported root that the store has
                 roots |= {r for (text,) in self.db.execute('SELECT roots FROM imports') for r in json.loads(text)
                           if self.descriptor(r)}
-            return roots
+            return roots | set(self.active()[1])  # BUN-RMV-1 rule 4, BUN-SET-6
         roots |= {s for (s,) in self.db.execute('SELECT snapshot FROM heads')}
         roots |= {s for (s,) in self.db.execute(
             'SELECT snapshot FROM candidates WHERE id NOT IN (SELECT candidate FROM publications)')}
         newest = self.db.execute('SELECT receipt, activation FROM publications WHERE rowid IN '
                                  '(SELECT max(rowid) FROM publications GROUP BY collection)')
         return roots | {r for row in newest for r in row if r is not None}
+
+    # The active set of a device store (BUN-SET-1 to BUN-SET-7)
+
+    def active(self) -> tuple[str | None, list[str]]:
+        """The set ID and the roots of the active set, or (None, []) if the store has none (BUN-SET-5)."""
+        row = self.db.execute('SELECT set_id, roots FROM active_set WHERE id = 1').fetchone()
+        return (row[0], json.loads(row[1])) if row else (None, [])
+
+    def set_outcome(self, root: str) -> dict | None:
+        """The outcome of the checks of one root, or None if it passes (BUN-SET-3)."""
+        kind = self.kind(root)
+        if kind is None:
+            return refused(['unknown_ref'], [root])
+        if kind not in ('knowledge-unit', 'snapshot') and not (kind == 'retrieval-index' and INDEX_PROFILE in self.profiles):
+            return refused(['unsupported_target_kind'], [root])  # the roots of open_context (CTX-OPN-1)
+        for member in sorted(self.closure([root])):  # KND-DEP-3: each object of the closure is in the store
+            if any(self.blob(p['digest'], ref=member) is None for p in d.payloads(self.descriptor(member))):
+                return refused(['payload_missing'], [root])  # BUN-IMP-12: a read of the member cannot use the bytes
+        return None
+
+    def op_activate_set(self, request: dict) -> dict:
+        strict(request, {'set_id': (True, lambda v: is_text(v) and v != ''), 'roots': (True, is_refs)},
+               sets=('roots',), many=('roots',))  # BUN-SET-2
+        roots = request['roots']
+        outcomes = [o for o in map(self.set_outcome, roots) if o]
+        if outcomes:  # BUN-SET-3: rule 6 of STS-ENV-3, with no items
+            status, reasons = summary(outcomes, 'activate_set')
+            raise Failure(status, reasons)
+        value = (request['set_id'], json.dumps(roots))
+        if self.db.execute('SELECT set_id, roots FROM active_set WHERE id = 1').fetchone() != value:
+            # BUN-SET-4: begin() runs the call again if a different open removed content after the checks.
+            self.transaction(lambda: self.db.execute('INSERT OR REPLACE INTO active_set (id, set_id, roots) VALUES (1, ?, ?)', value))
+        return self.envelope('activate_set', 'ok', [], [item(ref=r) for r in roots])
+
+    def op_active_set(self, request: dict) -> dict:
+        strict(request, {})  # BUN-SET-5
+        set_id, roots = self.active()
+        return self.envelope('active_set', 'ok', [], [item(ref=r) for r in roots], set_id=set_id)
 
     def op_gc_collect(self, request: dict) -> dict:
         strict(request, {'roots': (False, lambda v: is_refs(v, empty=True))}, sets=('roots',))  # LIF-GC-1

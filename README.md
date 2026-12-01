@@ -116,6 +116,8 @@ A changed byte is a new object, so a new table means a new snapshot. A context t
 ## Next docs
 
 - [docs/operations/](docs/operations/README.md): one page for each operation, with an example that runs.
+- [docs/how-to/update-a-device.md](docs/how-to/update-a-device.md): update a device with more than one bundle, and read the last complete set after a restart.
+- [docs/operations/rotate_statement_keys.md](docs/operations/rotate_statement_keys.md): sign a bundle, and make a device store refuse a bundle that the holder of a signing key did not release.
 - [SPEC.md](SPEC.md): the specification and its 26 contract documents.
 - [examples/](examples/README.md): complete examples, from a clean install of the package.
 - [docs/STATUS.md](docs/STATUS.md): the status and the vector result of each implementation.
@@ -128,9 +130,9 @@ Version 1.0.0 is the current version, and it is the first stable release. On the
 
 | Fact | Value |
 |---|---|
-| Contract clauses | 574, in 26 documents under `docs/contracts/`. Eleven clauses are withdrawn |
-| Conformance vectors | 908. The reference implementation passes all of them |
-| Null implementation | Passes 1 vector and fails 907. The runner exits with 1 |
+| Contract clauses | 584, in 26 documents under `docs/contracts/`. Eleven clauses are withdrawn |
+| Conformance vectors | 924. The reference implementation passes all of them |
+| Null implementation | Passes 1 vector and fails 923. The runner exits with 1 |
 | End-to-end acceptance | 9 vectors. Four consumers on two neutral collections, through an export, a device import and a read on the device, plus 1 composed context |
 | Reference implementation | Python over SQLite. The standard library only |
 

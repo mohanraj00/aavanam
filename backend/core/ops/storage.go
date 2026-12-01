@@ -312,6 +312,21 @@ type ImportLog interface {
 	ImportRoots() []string
 }
 
+// ActiveSetReader is an optional part of a Reader of a device store: the record of the active set
+// (BUN-SET-1). The record is not content of the store (BUN-SET-6). A device store whose storage does not
+// have it gives `unsupported_operation` for `activate_set` and `active_set`.
+type ActiveSetReader interface {
+	// ActiveSet returns the set ID and the roots of the active set, or false if the store has none.
+	ActiveSet() (id string, roots []string, ok bool)
+}
+
+// ActiveSetWriter is an optional part of a Tx of a device store. Only `activate_set` calls it (BUN-SET-6).
+type ActiveSetWriter interface {
+	ActiveSetReader
+	// PutActiveSet makes the set ID and the roots the active set, with the roots in their order.
+	PutActiveSet(id string, roots []string)
+}
+
 // The parts of the trust state of a device store (SGN-KEY-1). They are the names of the `meta` rows of
 // SGN-DEV-1 without `statement_`.
 const (

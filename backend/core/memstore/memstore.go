@@ -52,6 +52,7 @@ type state struct {
 	entries    map[logKey][]ops.Entry
 	gone       []ops.RemovalRecord // the removal records of the Evidence section (REL-RMV-5)
 	imports    [][]string          // the roots of each `ok` import of a device store (BUN-RMV-1)
+	active     *activeSet          // the active set of a device store, or nil (BUN-SET-1)
 	trust      map[string]string   // the trust state of a device store, by its part (SGN-KEY-1)
 	tokens     map[string][]uint64 // derived: the different word tokens of a text digest, in ascending order
 	tables     map[string]*table   // derived: the columns and the rows of a table digest
@@ -179,7 +180,8 @@ func (st *state) clone() *state {
 		candidates: copyMap(st.candidates), published: copyMap(st.published), log: st.log[:len(st.log):len(st.log)],
 		contexts: copyMap(st.contexts), members: copyMap(st.members), producer: copyMap(st.producer),
 		removals: copyMap(st.removals), entries: copyMap(st.entries), tokens: copyMap(st.tokens), tables: copyMap(st.tables),
-		gone: st.gone[:len(st.gone):len(st.gone)], imports: st.imports[:len(st.imports):len(st.imports)], trust: copyMap(st.trust),
+		gone: st.gone[:len(st.gone):len(st.gone)], imports: st.imports[:len(st.imports):len(st.imports)],
+		active: st.active, trust: copyMap(st.trust),
 	}
 }
 
@@ -334,6 +336,25 @@ func (t tx) DeleteCandidates(ids []string) {
 }
 
 func (t tx) PutRemoval(r ops.RemovalRecord) { t.st.gone = append(t.st.gone, r) }
+
+// activeSet is the record of the active set (BUN-SET-1). A record does not change after an update makes it.
+type activeSet struct {
+	id    string
+	roots []string
+}
+
+// PutActiveSet makes the set ID and the roots the active set (ops.ActiveSetWriter).
+func (t tx) PutActiveSet(id string, roots []string) {
+	t.st.active = &activeSet{id: id, roots: append([]string(nil), roots...)}
+}
+
+// ActiveSet returns the set ID and the roots of the active set (ops.ActiveSetReader).
+func (v view) ActiveSet() (string, []string, bool) {
+	if v.st.active == nil {
+		return "", nil, false
+	}
+	return v.st.active.id, append([]string(nil), v.st.active.roots...), true
+}
 
 // PutTrust sets one part of the trust state (ops.TrustUpdate). Only a device store gets this call (SGN-PRF-4).
 func (t tx) PutTrust(part, value string) { t.st.trust[part] = value }
@@ -942,6 +963,12 @@ func (v session) Naming(digest string) []string {
 	return r.Naming(digest)
 }
 
+func (v session) ActiveSet() (string, []string, bool) {
+	r, done := v.read()
+	defer done()
+	return r.ActiveSet()
+}
+
 func (v session) AllHeads() map[string]string {
 	r, done := v.read()
 	defer done()
@@ -1014,9 +1041,9 @@ func (v session) ProducerEntries(producer, log string) []ops.Entry {
 	return r.ProducerEntries(producer, log)
 }
 
-// Fingerprint returns a digest of the content, the catalog, the producer records and the removal records of
-// the store, and of its trust state (SGN-KEY-1). It does not include the read contexts, the gates, the
-// sections or the import records. Two equal stores have equal fingerprints.
+// Fingerprint returns a digest of the content, the catalog, the producer records, the removal records and
+// the active set of the store, and of its trust state (SGN-KEY-1). It does not include the read contexts, the
+// gates, the sections or the import records. Two equal stores have equal fingerprints.
 func (s *Store) Fingerprint() string {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -1039,6 +1066,9 @@ func (s *Store) Fingerprint() string {
 	}
 	for collection, head := range st.heads {
 		add("heads", collection, head)
+	}
+	if st.active != nil {
+		add("active_set", st.active.id, st.active.roots)
 	}
 	for n, p := range st.log {
 		add("publications", n, p)

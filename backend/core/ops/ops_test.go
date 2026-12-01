@@ -300,7 +300,7 @@ func call(s *ops.Store, operation, request string) string {
 func TestCheckOrder(t *testing.T) {
 	ok := func(c *ops.Call) envelope.Envelope { return c.Result(nil) }
 	handlers := map[string]ops.Handler{"put": ok, "get": ok, "producer_get": ok, "item_history": ok, "remove": ok, "removals": ok,
-		"gc_collect": ok}
+		"gc_collect": ok, "activate_set": ok, "active_set": ok}
 	writer, device, output := store(ops.Writer, handlers), store(ops.Device, handlers), store(ops.Output, handlers)
 	cases := []struct {
 		store              *ops.Store
@@ -319,6 +319,12 @@ func TestCheckOrder(t *testing.T) {
 		{output, `"gc_collect"`, `not JSON`, "unsupported unsupported_role"}, // LIF-GC-1: before the input
 		{device, `"gc_collect"`, `{}`, "ok "},
 		{writer, `"gc_collect"`, `not JSON`, "failed malformed_json"},
+		{writer, `"activate_set"`, `not JSON`, "unsupported unsupported_role"}, // BUN-SET-1: before the input
+		{output, `"activate_set"`, `{}`, "unsupported unsupported_role"},
+		{writer, `"active_set"`, `{}`, "unsupported unsupported_role"},
+		{output, `"active_set"`, `[]`, "unsupported unsupported_role"},
+		{device, `"activate_set"`, `not JSON`, "failed malformed_json"},
+		{device, `"active_set"`, `{}`, "ok "},
 		{writer, `"remove"`, `{}`, "ok "},
 		{writer, `"removals"`, `{}`, "ok "},
 		{device, `"put"`, `not JSON`, "unsupported read_only_store"}, // BUN-IMP-6: before the input

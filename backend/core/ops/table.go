@@ -37,6 +37,8 @@ var table = map[string]row{
 	"publications":      {"13", false},
 	"export":            {"11", false},
 	"import":            {"11", false},
+	"activate_set":      {"11", false},
+	"active_set":        {"11", false},
 	"snapshot_changes":  {"17", true},
 	"item_history":      {"17", true},
 	"gc_collect":        {"17", false},

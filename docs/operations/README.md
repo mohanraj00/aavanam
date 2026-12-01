@@ -89,6 +89,8 @@ Each operation page gives the reasons that are specific to it.
 |---|---|
 | [`export`](export.md) | Export the closure of roots as a bundle |
 | [`import`](import.md) | Import a bundle |
+| [`activate_set`](activate_set.md) | Record the active set of a device store |
+| [`active_set`](active_set.md) | Read the active set of a device store |
 | [`declare_statement_root`](declare_statement_root.md) | Give a device store the root key for signed bundles |
 | [`rotate_statement_keys`](rotate_statement_keys.md) | Give a device store a signed key set |
 

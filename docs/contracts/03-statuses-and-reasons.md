@@ -101,7 +101,7 @@ The reason table:
 | `capability_unavailable` | `unsupported` | The read context does not have a capability that the operation or the lock needs (CTX-PRJ-4, LCK-CAP-2) |
 | `read_only_store` | `unsupported` | The store is a device store, and the operation writes to it (BUN-IMP-6) |
 | `producer_section_absent` | `unsupported` | The store is not a writer store, so it has no producer section (PRD-SEC-1) |
-| `unsupported_role` | `unsupported` | The store has a role that the operation does not support (REL-RMV-1, LIF-GC-1) |
+| `unsupported_role` | `unsupported` | The store has a role that the operation does not support (REL-RMV-1, LIF-GC-1, BUN-SET-1) |
 | `reserved_profile` | `unsupported` | The feature is reserved in document 16 and not specified |
 | `malformed_json` | `failed` | The input is not valid JSON |
 | `duplicate_key` | `failed` | A JSON object has a key more than one time |
@@ -171,6 +171,8 @@ The operation table:
 | `publications` | 13 | `ok`, `failed` |
 | `export` | 11 | `ok`, `not_found`, `unresolved`, `ambiguous`, `incompatible`, `unsupported`, `failed` |
 | `import` | 11 | `ok`, `incompatible`, `unsupported`, `failed` |
+| `activate_set` | 11 | `ok`, `not_found`, `unsupported`, `failed` |
+| `active_set` | 11 | `ok`, `unsupported`, `failed` |
 | `snapshot_changes` | 17 | `ok`, `partial`, `not_found`, `unsupported`, `failed` |
 | `item_history` | 17 | `ok`, `partial`, `not_found`, `failed` |
 | `gc_collect` | 17 | `ok`, `not_found`, `unsupported`, `failed` |
@@ -220,4 +222,4 @@ In step 1, a number is outside I-JSON if it is not finite as an IEEE 754 double,
 
 The store stops at the first check that fails. The result gives the reasons of that check only, with one reason for each affected value. Thus each descriptor has one status, and vectors can expect one result for each input.
 
-**STS-MAL-4.** The store MUST check the operation before its input. If the operation has no row in the operation table, the result is `unsupported` with reason `unsupported_operation`. If its row gives only `unsupported`, the result is `unsupported` with reason `reserved_profile`. A store that declares a profile uses the operation row of the document of that profile in place of this row (RSV-LST-4). In these two cases, the store does not check the input, and STS-MAL-1 does not apply. Next, a device store checks its role (BUN-IMP-6). If it gives `read_only_store`, the store does not check the input either. Then a store that is not a writer store checks its role for an operation of document 19 (PRD-SEC-1). If it gives `producer_section_absent`, the store does not check the input. In the same step, a store checks its role for `remove` and `removals` (REL-RMV-1) and for `gc_collect` (LIF-GC-1). If it gives `unsupported_role`, the store does not check the input.
+**STS-MAL-4.** The store MUST check the operation before its input. If the operation has no row in the operation table, the result is `unsupported` with reason `unsupported_operation`. If its row gives only `unsupported`, the result is `unsupported` with reason `reserved_profile`. A store that declares a profile uses the operation row of the document of that profile in place of this row (RSV-LST-4). In these two cases, the store does not check the input, and STS-MAL-1 does not apply. Next, a device store checks its role (BUN-IMP-6). If it gives `read_only_store`, the store does not check the input either. Then a store that is not a writer store checks its role for an operation of document 19 (PRD-SEC-1). If it gives `producer_section_absent`, the store does not check the input. In the same step, a store checks its role for `remove` and `removals` (REL-RMV-1), for `gc_collect` (LIF-GC-1) and for `activate_set` and `active_set` (BUN-SET-1). If it gives `unsupported_role`, the store does not check the input.

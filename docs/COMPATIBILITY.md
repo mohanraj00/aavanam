@@ -30,7 +30,7 @@ The three tags of a release have the same `X.Y.Z`. `reference/go.mod` requires t
 | The bundle forms of document 11: the full form, the delta form and the raw form | `aavanam-bundle/v1`, `aavanam-bundle-raw/v1` | Stable | The full form: `filters`, `redistribution`, `regressions`. The delta form: `devices`, `filters`, `migration`. The raw form: `devices`, `migration` |
 | The layer profile (document 23) | `aavanam/layer/v1` | Stable | `layers` |
 | The retrieval index profile (document 24) | `aavanam/semantic-index/v1` | Stable | `retrieval` |
-| The signed bundle profile (document 26), from minor version 17 of the base profile | `aavanam/signed-bundle/v1` | Stable | `statements` |
+| The signed bundle profile (document 26), from minor version 18 of the base profile | `aavanam/signed-bundle/v1` | Stable | `statements` |
 | The device layout (document 21) | `aavanam/device-sqlite/v1` | Stable | `devices`, and `migration/device-*.json`. CI runs each vector on the device store (`make check-device`) |
 | The network read binding (document 22) | `aavanam-read/v1` | Stable | Each folder in `backend/conformance/passing.txt`. CI sends the read operations of these vectors over the binding (`make check-backend-mem`, `make check-backend-pg`) |
 | The Go packages of the section "The Go module APIs" that are marked stable | None | Stable | Each vector runs on these packages through the drivers |
@@ -81,9 +81,20 @@ A store of release 1.0.0 opens a stored form and imports a bundle that has the n
 
 The optional filter field `contains_any` is a compatible addition for 1.x (DSC-FLT-8 to DSC-FLT-10). Existing filters keep their results. An earlier 1.x store gives `failed` with `field_type` for a request or bundle that has this filter field. A store at minor version 16 still imports bundles from earlier 1.x releases.
 
-### Minor version 17: the reserved operations of signed bundles
+### Minor version 17: the active set of a device store
 
-Minor version 17 reserves the operations `declare_statement_root` and `rotate_statement_keys` for the profile `aavanam/signed-bundle/v1` (RSV-LST-6). This is a compatible addition, two new operations. These are the reasons:
+Minor version 17 adds the operations `activate_set` and `active_set` (BUN-SET-1 to BUN-SET-7). This is a compatible addition, a new operation. These are the reasons:
+
+- An earlier 1.x release gives `unsupported` with `unsupported_operation` for the two operations (STS-MAL-4). It does not give a different result for an operation that it has.
+- A device store with no active set gives the results of minor version 16 for each operation. Rule 4 of BUN-RMV-1 adds a retained root of `gc_collect` only if the store has an active set.
+- The request forms of the other operations, the statuses, the reasons, the canonical form and the bundle forms do not change. The device layout adds one optional `meta` row (DEV-SET-1), as "The device layout" permits.
+- Each vector outcome of 1.0.0 stays.
+
+A device store of release 1.0.0 opens a device file that has the `meta` row `active_set`, and it does not read the row. Its `gc_collect` does not keep the roots of the active set, unless they are retained roots of BUN-RMV-1 rules 1 to 3.
+
+### Minor version 18: the reserved operations of signed bundles
+
+Minor version 18 reserves the operations `declare_statement_root` and `rotate_statement_keys` for the profile `aavanam/signed-bundle/v1` (RSV-LST-6). This is a compatible addition, two new operations. These are the reasons:
 
 - A store that does not declare the profile gives `unsupported` with `reserved_profile` for the two operations (RSV-RSP-1). An earlier 1.x release gives `unsupported` with `unsupported_operation` (STS-MAL-4). No earlier result that is `ok` changes.
 - For a store that does not declare the profile, a bundle with the field `statement` gives `failed` with `field_type`, as on an earlier release (BUN-IMP-1, MIG-TRF-2).
