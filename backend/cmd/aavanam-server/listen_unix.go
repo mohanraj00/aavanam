@@ -15,7 +15,38 @@ import (
 )
 
 func listenSocket(path string, mode os.FileMode) (net.Listener, error) {
-	return socketListener(path, mode, bindSocket)
+	listener, err := socketListener(path, mode, bindSocket)
+	if err != nil {
+		return nil, err
+	}
+	// A mode with group or other permissions gives access to other users. The peer check is then not applicable.
+	if socketPeerUser == nil || mode&0o077 != 0 {
+		return listener, nil
+	}
+	return &ownerListener{Listener: listener, uid: os.Geteuid(), peerUser: socketPeerUser}, nil
+}
+
+// ownerListener accepts a connection only from a process of one user. On a system that does not apply
+// the mode of a socket file at connect, or with an access list on the socket, the mode 0600 alone does
+// not stop a different user (security finding G2).
+type ownerListener struct {
+	net.Listener
+	uid      int
+	peerUser func(net.Conn) (int, error)
+}
+
+// Accept closes each connection of a different user, and each connection with no readable peer user.
+func (l *ownerListener) Accept() (net.Conn, error) {
+	for {
+		conn, err := l.Listener.Accept()
+		if err != nil {
+			return nil, err
+		}
+		if uid, err := l.peerUser(conn); err == nil && uid == l.uid {
+			return conn, nil
+		}
+		_ = conn.Close()
+	}
 }
 
 var socketMask sync.Mutex
