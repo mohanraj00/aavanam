@@ -1,0 +1,370 @@
+{
+  "format": "aavanam-vector/v1",
+  "profile": "aavanam/device-sqlite/v1",
+  "release": "0.6.0",
+  "title": "Device garbage collection keeps the closure of a published output head",
+  "clauses": [
+    "BUN-RMV-4",
+    "BUN-RMV-2",
+    "LIF-GC-5",
+    "LIF-GC-6",
+    "KND-DEP-3",
+    "BUN-IMP-8",
+    "BUN-DLT-4",
+    "DEV-OUT-4",
+    "PUB-HED-3",
+    "PUB-HED-4",
+    "CTX-LIF-3",
+    "CTX-OPN-1",
+    "BUN-EXP-2",
+    "BUN-EXP-3"
+  ],
+  "provenance": {
+    "type": "spec",
+    "note": "BUN-RMV-4 keeps s1 because it is the output head. The empty roots list and the closed device context retain no other root. The release definition gives both closures. LIF-GC-5 removes s2 and the objects and bytes that only s2 reaches."
+  },
+  "steps": [
+    {
+      "store": "output",
+      "operation": "put",
+      "request": {
+        "descriptors": [
+          {
+            "as": "output_chk",
+            "value": {
+              "descriptor_profile": "aavanam/base/v1",
+              "kind": "check",
+              "subject": {
+                "$ref": "d1"
+              },
+              "check_profile": "sample/check/v1",
+              "outcome": "pass",
+              "scope": {},
+              "origin": "example/checker"
+            }
+          },
+          {
+            "as": "output_r1",
+            "value": {
+              "descriptor_profile": "aavanam/base/v1",
+              "kind": "receipt",
+              "producer": "example/review-board",
+              "subjects": [
+                {
+                  "$ref": "d1"
+                }
+              ],
+              "payload": {
+                "$payload": "receipt1"
+              }
+            }
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "chk"
+              }
+            }
+          },
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "r1"
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "store": "output",
+      "operation": "create_candidate",
+      "request": {
+        "snapshot": {
+          "$ref": "s1"
+        },
+        "checks": [
+          {
+            "$ref": "chk"
+          }
+        ],
+        "policy": "example/review-board/v1",
+        "expected_head": null
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "candidate": {
+                "$ref": "k1"
+              },
+              "collection": "sample-manual"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "store": "output",
+      "operation": "publish",
+      "request": {
+        "candidate": {
+          "$ref": "k1"
+        },
+        "receipt": {
+          "$ref": "r1"
+        }
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "candidate": {
+                "$ref": "k1"
+              },
+              "disposition": "published",
+              "head": {
+                "$ref": "s1"
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "operation": "import",
+      "request": {
+        "bundle": {
+          "$bundle": "x2"
+        }
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "s2"
+              }
+            }
+          },
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "u2"
+              }
+            }
+          },
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "b2"
+              }
+            }
+          },
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "d2"
+              }
+            }
+          }
+        ],
+        "unordered": true
+      },
+      "store": "device"
+    },
+    {
+      "store": "device",
+      "operation": "close_context",
+      "request": {
+        "context": {
+          "$context": "dc1"
+        }
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": []
+      }
+    },
+    {
+      "store": "device",
+      "operation": "gc_collect",
+      "request": {
+        "roots": []
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "unordered": true,
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "s2"
+              },
+              "kind": "snapshot"
+            }
+          },
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "u2"
+              },
+              "kind": "knowledge-unit"
+            }
+          },
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "b2"
+              },
+              "kind": "binding-set"
+            }
+          },
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "d2"
+              },
+              "kind": "artifact"
+            }
+          }
+        ],
+        "fields": {
+          "payloads": [
+            {
+              "$digest": "d2"
+            }
+          ],
+          "candidates": []
+        }
+      }
+    },
+    {
+      "store": "device",
+      "operation": "open_context",
+      "request": {
+        "roots": [
+          {
+            "$ref": "s1"
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "s1"
+              },
+              "removed": []
+            }
+          }
+        ]
+      },
+      "as_context": "kept"
+    },
+    {
+      "store": "device",
+      "operation": "export",
+      "request": {
+        "context": {
+          "$context": "kept"
+        },
+        "roots": [
+          {
+            "$ref": "s1"
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "unordered": true,
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "s1"
+              },
+              "withheld": false
+            }
+          },
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "u1"
+              },
+              "withheld": false
+            }
+          },
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "b1"
+              },
+              "withheld": false
+            }
+          },
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "d1"
+              },
+              "withheld": false
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

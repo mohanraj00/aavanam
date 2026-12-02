@@ -897,7 +897,7 @@ class Store:
     def write(self, objects: dict[str, dict], blobs: dict[str, bytes], withheld=frozenset(), imported=None) -> None:
         """Write the objects and bytes in one transaction: all or none (STS-MAL-2). `imported` has the roots of an
         import on a device store. The transaction also records them, so no `gc_collect` of a different open reads the
-        content with no imported root (BUN-RMV-1)."""
+        content with no imported root (BUN-RMV-4)."""
         self.begin()
         try:
             batch = objects  # BUN-IMP-10: keep each descriptor for failure attribution
@@ -1247,7 +1247,7 @@ class Store:
     def transaction(self, change, output=None, strict: bool = False):
         """Run one change of the store in one transaction: all or none (STS-MAL-2). With the local output store of a
         device store, no open writes to the output file before the change ends. If a different open wrote to the
-        output file after the caller read it, the call runs again (BUN-RMV-1)."""
+        output file after the caller read it, the call runs again (BUN-RMV-4)."""
         self.begin(strict)
         try:
             if output:  # the caller has the mutex of the output store and called its fresh()
@@ -1629,7 +1629,7 @@ class Store:
         items = [item(ref=r) for r in sorted(self.checked_closure(covered, members))]
         target = self.output or self
         with target.mutex:  # the local output store can have calls of its own
-            if target is not self:  # begin() of the output store also reads the file of this device store (BUN-RMV-1)
+            if target is not self:  # begin() of the output store also reads the file of this device store (BUN-RMV-4)
                 target.fresh()
                 target.wrote = False
             try:
@@ -1813,7 +1813,7 @@ class Store:
             absent = [refused(['bundle_incomplete'], [r]) for r in bundle['roots'] if r not in present]
         if 'statement' in bundle and not absent and not any('status' in c for c in checked):
             self.signed_content(bundle['statement'], checked, data)  # SGN-IMP-4: after the checks of BUN-IMP-2
-        imported = bundle['roots'] if self.role == 'device' else None  # BUN-RMV-1: the roots of each ok import
+        imported = bundle['roots'] if self.role == 'device' else None  # BUN-RMV-4: the roots of each ok import
         out = self.commit_batch('import', checked, data, absent, withheld, imported)
         if out['status'] != 'ok':  # BUN-IMP-4
             return self.envelope('import', out['status'], out['reasons'], [])
@@ -2637,14 +2637,21 @@ class Store:
             'AND context NOT IN (SELECT context FROM context_ends WHERE expires <= ?)', (self.now(),))}
 
     def retained_roots(self, request: dict) -> set[str]:
-        """The retained roots of gc_collect: LIF-GC-2 for a writer store, BUN-RMV-1 for a device store."""
+        """The retained roots of gc_collect: LIF-GC-2 for a writer store, BUN-RMV-4 for a device store."""
         roots = set(request.get('roots', [])) | self.open_members()
         if self.role == 'device':
             if 'roots' not in request:  # each imported root that the store has
                 roots |= {r for (text,) in self.db.execute('SELECT roots FROM imports') for r in json.loads(text)
                           if self.descriptor(r)}
-            return roots | set(self.active()[1])  # BUN-RMV-1 rule 4, BUN-SET-6
-        roots |= {s for (s,) in self.db.execute('SELECT snapshot FROM heads')}
+            roots |= set(self.active()[1])  # BUN-RMV-4 rule 4, BUN-SET-6
+            if self.output:
+                roots |= self.output.catalog_roots()  # BUN-RMV-4 rule 5
+            return roots
+        return roots | self.catalog_roots()
+
+    def catalog_roots(self) -> set[str]:
+        """The catalog roots of LIF-GC-2 or BUN-RMV-4."""
+        roots = {s for (s,) in self.db.execute('SELECT snapshot FROM heads')}
         roots |= {s for (s,) in self.db.execute(
             'SELECT snapshot FROM candidates WHERE id NOT IN (SELECT candidate FROM publications)')}
         newest = self.db.execute('SELECT receipt, activation FROM publications WHERE rowid IN '
@@ -2698,10 +2705,11 @@ class Store:
         with self.output.mutex if self.output else contextlib.nullcontext():
             if self.output:
                 self.output.fresh()
-            retained = self.closure(self.retained_roots(request), True)
-            if self.output:  # BUN-RMV-1: each object that the local output store keeps, and its open contexts
+            roots = self.retained_roots(request)
+            if self.output:  # BUN-RMV-4 rules 2 and 3
                 kept = {r for (r,) in self.output.db.execute('SELECT ref FROM objects')}
-                retained |= self.output.closure(kept | self.output.open_members(), True)
+                roots |= kept | self.output.open_members()
+            retained = (self.output or self).closure(roots, True)
             gone = [(r, k) for r, k in self.db.execute('SELECT ref, kind FROM objects ORDER BY ref') if r not in retained]
 
             def change():  # LIF-GC-5: one transaction

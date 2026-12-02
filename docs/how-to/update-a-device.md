@@ -14,7 +14,7 @@ One update of a device can have more than one bundle, for example one bundle for
 4. At each start of the application, call `active_set`.
 5. Open the read context with the roots that `active_set` gives.
 
-A read context that is open does not change when a later `activate_set` writes a new set (BUN-SET-7). Thus open a new context to read the new set. `gc_collect` keeps the closure of each root of the active set (BUN-RMV-1, rule 4).
+A read context that is open does not change when a later `activate_set` writes a new set (BUN-SET-7). Thus open a new context to read the new set. `gc_collect` keeps the closure of each root of the active set (BUN-RMV-4, rule 4).
 
 ## Example
 

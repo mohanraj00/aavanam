@@ -86,11 +86,11 @@ The optional filter field `contains_any` is a compatible addition for 1.x (DSC-F
 Minor version 17 adds the operations `activate_set` and `active_set` (BUN-SET-1 to BUN-SET-7). This is a compatible addition, a new operation. These are the reasons:
 
 - An earlier 1.x release gives `unsupported` with `unsupported_operation` for the two operations (STS-MAL-5). It does not give a different result for an operation that it has.
-- A device store with no active set gives the results of minor version 16 for each operation. Rule 4 of BUN-RMV-1 adds a retained root of `gc_collect` only if the store has an active set.
+- At minor version 17, a device store with no active set gives the results of minor version 16 for each operation. Rule 4 of BUN-RMV-4 adds a retained root of `gc_collect` only if the store has an active set.
 - The request forms of the other operations, the statuses, the reasons, the canonical form and the bundle forms do not change. The device layout adds one optional `meta` row (DEV-SET-1), as "The device layout" permits.
 - Each vector outcome of 1.0.0 stays.
 
-A device store of release 1.0.0 opens a device file that has the `meta` row `active_set`, and it does not read the row. Its `gc_collect` does not keep the roots of the active set, unless they are retained roots of BUN-RMV-1 rules 1 to 3.
+A device store of release 1.0.0 opens a device file that has the `meta` row `active_set`, and it does not read the row. Its `gc_collect` does not keep the roots of the active set, unless they are retained roots of BUN-RMV-4 rules 1 to 3.
 
 ### Minor version 18 adds a text search filter
 
@@ -106,7 +106,7 @@ Minor version 19 reserves the operations `declare_statement_root` and `rotate_st
 
 ### Minor version 20 adds a read-only mode of the device store
 
-Minor version 20 adds optional read-only mode for the device store and the local output store (BUN-RO-1 to BUN-RO-4). It adds the reason `read_only_mode` and permits `unsupported` for `close_context` in this mode (BUN-RO-3). This is a compatible addition. A caller selects the mode at the open. The usual mode keeps each result. "The device layout" gives the SQLite rules.
+Minor version 20 adds optional read-only mode for the device store and the local output store (BUN-RO-1 to BUN-RO-4). It adds the reason `read_only_mode` and permits `unsupported` for `close_context` in this mode (BUN-RO-3). This is a compatible addition. A caller selects the mode at the open. In usual mode, a device store keeps the closure of the retained roots of the local output catalog (BUN-RMV-4). "The device layout" gives the SQLite rules.
 
 ## The bundle forms
 
@@ -162,7 +162,7 @@ The evidence:
 - CI runs each vector on the device store of `reference/`, with the vectors of `reference/conformance/passing.txt` (`make check-device`). The vectors of `devices` import bundles into the two files and read them. The vectors `migration/device-delta-import-ok.json` and `migration/device-read-ok.json` open the two files of release 0.6.0 and read them.
 - The vector `migration/device-read-only-refused.json` checks reads and the import refusal in read-only mode on the files of release 0.6.0. The other read-only vectors in `migration` check all other refusals in BUN-RO-3 and the check order in STS-MAL-5. The Go tests of `reference/device` and `reference/internal/devicetest` also check the tables, the column types and the file bytes.
 
-Compatible additions: a later version of the layout can add a table or a `meta` row. The three `meta` rows of the trust state of signed bundles are such an addition (SGN-DEV-1). A reader of an earlier version does not read them. A store of the later version opens a file of an earlier version (DEV-MIG-1, DEV-MIG-2). A reader of an earlier version reads a file of a later version, as DEV-LAY-6 states for the table `context_ends`.
+Compatible additions: a later version of the layout can add a table or a `meta` row. The three `meta` rows of the trust state of signed bundles are such an addition (SGN-DEV-1). A reader of an earlier version does not read them. A store of the later version opens a file of an earlier version (DEV-MIG-1, DEV-MIG-5). A reader of an earlier version reads a file of a later version, as DEV-LAY-6 states for the table `context_ends`.
 
 In the device layout, the mode of BUN-RO-1 applies to both files (DEV-RO-1). The caller selects the mode at the open. Existing callers use the usual mode.
 

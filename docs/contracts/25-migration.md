@@ -8,7 +8,7 @@ This document defines what an implementation does with data that an earlier rele
 
 A stored form is the data of a store that stays after the program ends. An earlier release is a release with the same major version of each profile, and with an equal or lower minor version. A later release is the other release of such a pair.
 
-This document adds no operation, no status and no reason. Document 21 gives the rules for the files of the layout `aavanam/device-sqlite/v1` (DEV-MIG-1, DEV-MIG-2 and DEV-MIG-4). Document 22 gives the version rule of the network read binding (NET-VER-2, NET-CMP-1).
+This document adds no operation, no status and no reason. Document 21 gives the rules for the files of the layout `aavanam/device-sqlite/v1` (DEV-MIG-1, DEV-MIG-5 and DEV-MIG-4). Document 22 gives the version rule of the network read binding (NET-VER-2, NET-CMP-1).
 
 ## Topics
 
@@ -32,7 +32,7 @@ This document adds no operation, no status and no reason. Document 21 gives the 
 3. Each gate declaration and each section declaration (PUB-GAT-2, PUB-SEC-2).
 4. Each removal record (REL-RMV-5), and the references that the store keeps for a removed object (REL-RMV-8).
 5. The producer section (PRD-SEC-1).
-6. Each `deferred` record (BUN-IMP-10), and the roots of each `ok` import of a device store (BUN-RMV-1).
+6. Each `deferred` record (BUN-IMP-10), and the roots of each `ok` import of a device store (BUN-RMV-4).
 7. Each read context that has not ended (CTX-LIF-5).
 
 After the open of MIG-VER-1, each operation of minor version N MUST give the result that the clauses of minor version N give for the kept data and the request: the same status, the same reasons and the same items. A reference does not change, because a revision is a function of the descriptor (IDN-CAN-2).

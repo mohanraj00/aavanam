@@ -12,11 +12,14 @@
     "PUB-RCP-2",
     "PUB-HED-3",
     "PUB-HED-4",
-    "PUB-LOG-2"
+    "PUB-LOG-2",
+    "PUB-HED-5",
+    "PUB-LOG-3",
+    "PUB-LOG-4"
   ],
   "provenance": {
     "type": "spec",
-    "note": "The validator accepts the receipt (PUB-RCP-2). The expected head is null and the collection has no head (PUB-HED-1). PUB-HED-3 records the publication and PUB-HED-4 gives published."
+    "note": "The validator accepts the receipt (PUB-RCP-2). The expected head is null and the collection has no head (PUB-HED-1). PUB-HED-3 records the publication and PUB-HED-4 gives published. PUB-HED-4 and PUB-HED-5 give already_published on the repeat. PUB-LOG-2 and PUB-LOG-3 give one record with a null activation and a null previous head."
   },
   "profile": "aavanam/device-sqlite/v1",
   "release": "0.6.0",
@@ -138,6 +141,68 @@
                 "$ref": "k1"
               },
               "disposition": "published",
+              "head": {
+                "$ref": "s1"
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "store": "output",
+      "operation": "publish",
+      "request": {
+        "candidate": {
+          "$ref": "k1"
+        },
+        "receipt": {
+          "$ref": "r1"
+        }
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "candidate": {
+                "$ref": "k1"
+              },
+              "disposition": "already_published",
+              "head": {
+                "$ref": "s1"
+              }
+            }
+          }
+        ],
+        "store_unchanged": true
+      }
+    },
+    {
+      "store": "output",
+      "operation": "publications",
+      "request": {
+        "collection": "sample-manual"
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "candidate": {
+                "$ref": "k1"
+              },
+              "receipt": {
+                "$ref": "r1"
+              },
+              "activation": null,
+              "previous_head": null,
               "head": {
                 "$ref": "s1"
               }

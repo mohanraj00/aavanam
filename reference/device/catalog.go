@@ -7,7 +7,7 @@ import (
 	"github.com/mohanraj00/aavanam/backend/core/ops"
 )
 
-// DEV-OUT-4, DEV-MIG-2: add each catalog table in the transaction that writes its first row.
+// DEV-OUT-4, DEV-MIG-5: add each catalog table in the transaction that writes its first row.
 const candidateTable = `CREATE TABLE IF NOT EXISTS main.candidates (
 	id BLOB PRIMARY KEY, snapshot BLOB NOT NULL, collection BLOB NOT NULL,
 	policy BLOB NOT NULL, expected_head BLOB) WITHOUT ROWID`
@@ -64,7 +64,8 @@ func (v view) candidates(where string, args ...any) []ops.Candidate {
 	if !v.hasCatalogTable("candidates") {
 		return nil
 	}
-	rows, err := v.q.QueryContext(v.ctx, `SELECT id, snapshot, collection, policy, expected_head FROM main.candidates`+where, args...)
+	rows, err := v.q.QueryContext(v.ctx,
+		`SELECT id, snapshot, collection, policy, expected_head FROM main.candidates`+where+` ORDER BY id`, args...)
 	if err != nil {
 		ops.Raise(err)
 	}
@@ -170,6 +171,19 @@ func (t tx) PutCandidate(c ops.Candidate) {
 	t.exec(candidateTable)
 	t.exec(`INSERT INTO main.candidates (id, snapshot, collection, policy, expected_head) VALUES (?, ?, ?, ?, ?)`,
 		key(c.ID), key(c.Snapshot), []byte(c.Collection), []byte(c.Policy), optionalKey(c.ExpectedHead))
+}
+
+// DeleteCandidates removes rows of the output catalog. The publication records stay (PUB-LOG-2).
+func (t tx) DeleteCandidates(ids []string) {
+	if len(ids) == 0 {
+		return
+	}
+	if t.s.role != "output" {
+		ops.Raise(errNoCatalog)
+	}
+	if t.hasCatalogTable("candidates") {
+		t.exec(`DELETE FROM main.candidates WHERE id IN (SELECT unhex(value) FROM json_each(?))`, hexList(ids))
+	}
 }
 
 func (t tx) Publish(p ops.Publication) {

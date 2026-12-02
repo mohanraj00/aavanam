@@ -39,7 +39,7 @@ const (
 
 // contextEnds is the table of the end of the declared life of a read context (DEV-LAY-6). A file of an
 // earlier version of the layout does not have it. The store adds it in the transaction that adds its first
-// row (DEV-MIG-2), so an open and a read do not change such a file (DEV-MIG-4).
+// row (DEV-MIG-5), so an open and a read do not change such a file (DEV-MIG-4).
 const contextEnds = `CREATE TABLE IF NOT EXISTS main.context_ends (id TEXT PRIMARY KEY, expires INTEGER NOT NULL)`
 
 // tables has the tables of both files (DEV-LAY-3, DEV-OUT-1). The indexes are not tables.
@@ -113,7 +113,7 @@ type Store struct {
 	// payload of a table one time, and reads its rows from `table_rows` after that.
 	heads sync.Map // digest, then tableHead
 	// output is the local output store of the device store, or nil. `gc_collect` reads its objects and its
-	// open read contexts (BUN-RMV-1).
+	// open read contexts (BUN-RMV-4).
 	output *Store
 	// known is the removal count of the device file at the last call of this open (DEV-RMV-2). If the
 	// count changes, a transaction of DEV-RMV-1 removed content, and the open drops its table heads.
@@ -1037,7 +1037,7 @@ func (t tx) PutContext(id string, record ops.ContextRecord) {
 	t.exec(`INSERT INTO main.contexts (id, roots, capabilities) VALUES (?, ?, ?)`, id, list(record.Roots),
 		list(record.Capabilities))
 	if record.Expires != 0 { // DEV-LAY-6: only a context with a declared life has a row
-		t.exec(contextEnds) // DEV-MIG-2: a file of an earlier version gets the table with its first row
+		t.exec(contextEnds) // DEV-MIG-5: a file of an earlier version gets the table with its first row
 		t.exec(`INSERT INTO main.context_ends (id, expires) VALUES (?, ?)`, id, record.Expires)
 	}
 }
@@ -1108,14 +1108,7 @@ func (t tx) DeleteBlobs(digests []string) {
 	}
 }
 
-// DeleteCandidates has no candidate to remove: a device store has no catalog (BUN-RMV-2).
-func (t tx) DeleteCandidates(ids []string) {
-	if len(ids) > 0 {
-		ops.Raise(errNoCatalog)
-	}
-}
-
-// ImportRoots returns each root of each `imports` row (ops.ImportLog, BUN-RMV-1).
+// ImportRoots returns each root of each `imports` row (ops.ImportLog, BUN-RMV-4).
 func (t deviceTx) ImportRoots() []string {
 	rows, err := t.q.QueryContext(t.ctx, `SELECT roots FROM main.imports ORDER BY seq`)
 	if err != nil {
@@ -1185,7 +1178,7 @@ func (v view) ActiveSet() (string, []string, bool) {
 
 // PutActiveSet adds or replaces the `meta` row `active_set` in the transaction of `activate_set`, and
 // changes no other row (ops.ActiveSetWriter, DEV-SET-2). The first such transaction adds the row to a
-// file of an earlier version (DEV-MIG-2).
+// file of an earlier version (DEV-MIG-5).
 func (t deviceTx) PutActiveSet(id string, roots []string) {
 	record := canon.Canonical(jsontext.O(jsontext.M("set_id", jsontext.S(id)), jsontext.M("roots", jsontext.Strings(roots))))
 	t.exec(`INSERT INTO main.meta (key, value) VALUES ('active_set', ?)

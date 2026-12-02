@@ -180,6 +180,7 @@ devices/export-serving-no-evidence-ok
 devices/gc-context-life-ok
 devices/gc-imported-roots-ok
 devices/gc-lock-kept-ok
+devices/gc-output-publication-kept-ok
 devices/gc-root-absent
 devices/gc-unretained-removed
 devices/gc-update-again-ok

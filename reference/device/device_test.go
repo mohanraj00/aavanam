@@ -257,14 +257,14 @@ func TestOpenRelativeDirectory(t *testing.T) {
 	}
 }
 
-// The contract of the removal methods of a storage, on the device file and on the output file. A device
-// store and a local output store have no catalog and no removal record (BUN-RMV-2, DEV-RMV-1).
+// The contract of the removal methods of a storage, on the device file and on the output file.
+// Only the output file has a catalog (DEV-OUT-4). Neither file has removal records (REL-RMV-1).
 func TestRemovalContract(t *testing.T) {
 	t.Run("Device", func(t *testing.T) {
-		storagetest.Removal(t, func(t *testing.T) storagetest.Backing { _, dev, _ := open(t); return dev }, false)
+		storagetest.Removal(t, func(t *testing.T) storagetest.Backing { _, dev, _ := open(t); return dev }, false, false)
 	})
 	t.Run("Output", func(t *testing.T) {
-		storagetest.Removal(t, func(t *testing.T) storagetest.Backing { _, _, out := open(t); return out }, false)
+		storagetest.Removal(t, func(t *testing.T) storagetest.Backing { _, _, out := open(t); return out }, false, true)
 	})
 }
 
@@ -282,7 +282,7 @@ func fileDigests(t *testing.T, dir string) [2][sha256.Size]byte {
 	return out
 }
 
-// DEV-MIG-1, DEV-MIG-2, DEV-MIG-4 and DEV-LAY-6: a file of an earlier version of the layout has no table
+// DEV-MIG-1, DEV-MIG-5, DEV-MIG-4 and DEV-LAY-6: a file of an earlier version of the layout has no table
 // `context_ends`. The open and the reads do not change a byte of the two files, and each context of the
 // file has no declared life. An update with no declared life does not add the table. The update that adds
 // the first row of the table adds the table, and the table `contexts` keeps its three columns.
@@ -352,13 +352,13 @@ func TestEarlierFileGetsContextEndsWithItsFirstRow(t *testing.T) {
 			tx.DeleteContexts([]string{"plain"})
 		})
 		if tables(s) != 0 {
-			t.Errorf("%s: an update with no declared life added the table context_ends (DEV-MIG-2)", s.role)
+			t.Errorf("%s: an update with no declared life added the table context_ends (DEV-MIG-5)", s.role)
 		}
 		s.Session(context.Background()).Update(func(tx ops.Tx) {
 			tx.PutContext("new", ops.ContextRecord{Expires: 5})
 		})
 		if tables(s) != 1 {
-			t.Errorf("%s: the update that adds the first row did not add the table context_ends (DEV-MIG-2)", s.role)
+			t.Errorf("%s: the update that adds the first row did not add the table context_ends (DEV-MIG-5)", s.role)
 		}
 		r := s.Session(context.Background())
 		if record, ok := r.Context("old"); !ok || record.Expires != 0 {

@@ -2,7 +2,7 @@
   "format": "aavanam-vector/v1",
   "title": "A device read context keeps its members from gc_collect until its declared life ends",
   "clauses": [
-    "BUN-RMV-1",
+    "BUN-RMV-4",
     "CTX-LIF-2",
     "CTX-LIF-6",
     "LIF-GC-5"
