@@ -20,7 +20,7 @@ The service does not decide acceptance, and it does not make an activation recor
 
 | Operation | Collection |
 |---|---|
-| `put` | None. A `put` writes content-addressed objects and changes no collection until a snapshot names them. A writer with one or more collections can call `put`. A `put` of a snapshot or a layer descriptor gets the reason `descriptor_not_permitted`, because a snapshot names a collection and a layer names its base collection. A writer makes a snapshot with `create_snapshot` |
+| `put` | None. A `put` writes content-addressed objects and changes no collection until a snapshot names them. A writer with one or more collections can call `put`. A `put` of a snapshot or a layer descriptor gets the reason `descriptor_not_permitted`, because a snapshot names a collection and a layer names its base collection. A writer makes a snapshot with `create_snapshot`. A `put` of a removed object gets the reason `removed_object` (see "Removed objects") |
 | `create_snapshot` | The field `collection` of the request |
 | `create_candidate` | The collection of the snapshot in the field `snapshot` |
 | `publish` | The collection of the candidate in the field `candidate` |
@@ -28,6 +28,18 @@ The service does not decide acceptance, and it does not make an activation recor
 The service is the only client of the write socket. Thus each snapshot and each candidate of the store came from a job record of the service. The service reads the job file at start, and it gets the collection of each snapshot and each candidate from the records with status `ok`. A snapshot or a candidate that is not in the job file gets the reason `unknown_target`.
 
 The service refuses each other operation with the reason `operation_not_permitted`, because such an operation is not a write of one collection. For example, `gc_collect` and `remove` change the whole store. An operator calls them on the write socket directly.
+
+## Removed objects
+
+An operator removes an object of the Evidence section with `remove` on the write socket (REL-RMV-1). A later `put` of the same descriptor adds the object again (REL-RMV-11), and the store does not refuse it. The object is then a member of each read context that opens later on a snapshot that reaches it, also a snapshot of a collection that the writer does not have.
+
+Thus the service refuses each `put` that adds a removed object again, for each writer:
+
+1. The service gets the revision of each descriptor of the `put` (IDN-CAN-2) with the reference implementation of the checkout, in `src/`.
+2. It reads the removal records of the store with `removals` (REL-RMV-6).
+3. If a revision has a removal record, it refuses the `put` with the reason `removed_object`, and it does not call the store.
+
+To add a removed object again, the operator calls `put` on the write socket directly.
 
 ## Typed reasons of a refusal
 
@@ -38,13 +50,15 @@ A refusal is a JSON object `{"service": "write-service/v1", "refused": <reason>,
 | `collection_not_permitted` | 403 | The writer does not have the collection of the call, or it has no collection |
 | `operation_not_permitted` | 403 | The operation is not in the table above |
 | `descriptor_not_permitted` | 403 | A `put` request has a snapshot or a layer descriptor |
+| `removed_object` | 403 | A descriptor of a `put` has the reference of a removal record of the store |
 | `unknown_target` | 403 | The snapshot or the candidate of the call is not in the job file |
 | `collection_absent` | 400 | A `create_snapshot` request has no collection name |
-| `malformed_request` | 400 | The body is not a JSON object, or it has a duplicate key. Or a descriptor of a `put` is not a JSON object, or its `kind` is not a string |
+| `malformed_request` | 400 | The body is not a JSON object, it has a duplicate key, or it is nested past the limit of the JSON parser. Or a descriptor of a `put` is not a JSON object, it is nested past that limit, or its `kind` is not a string |
 | `unknown_path` | 404 | The path is not `/v1/op/<operation>` |
 | `length_required` | 411 | The request has no `Content-Length` |
 | `request_timeout` | 408 | The body did not arrive in the idle timeout |
 | `body_too_large` | 413 | The body is larger than 16 MiB |
+| `removals_unavailable` | 502 | The service could not read the removal records of the store. The service did not send the `put` |
 | `store_unavailable` | 502 | The write socket did not give a full response. The store can have the write. Read the store to check |
 
 A duplicate key is refused because two JSON readers can read two different values for it.
@@ -120,4 +134,7 @@ The first line on stdout gives the socket of each writer. Give each writer proce
 - The example is a single process. Its job file is the only record of the snapshots and the candidates that it made. If you lose the file, the service refuses `create_candidate` and `publish` on the earlier snapshots and candidates.
 - A writer that can open the write socket of the store can go around the service. Only the user of the service must have access to that socket.
 - The service does not limit the rate of calls or the size of the job file.
+- The check of removed objects and the write are not one transaction. If an operator calls `remove` between the check and the write of a `put`, the `put` adds the object again. Stop the service before you remove objects, and start it again after the removal.
+- The service reads all the removal records of the store for each `put`.
+- A removal record stays after the operator adds the object again (REL-RMV-11). Thus the service refuses a `put` of that object also after that write.
 - The socket of a writer has mode `0600`, so each process of the user of the service can open each socket. The service does not read the credentials of the peer process. Thus, if two writers must not act as each other, run each writer as a different user, and give each user access to its own socket only, for example with a directory for each writer.
