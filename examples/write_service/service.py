@@ -188,7 +188,7 @@ def put_collection(request: dict) -> None:
     for text in descriptors:
         try:
             descriptor = json.loads(text, object_pairs_hook=unique_keys)
-        except ValueError:
+        except (ValueError, RecursionError):  # RecursionError: the text is nested past the parser limit
             raise Refused('malformed_request', 400) from None
         kind = descriptor.get('kind', '') if isinstance(descriptor, dict) else None
         if not isinstance(kind, str):
@@ -285,7 +285,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 raise Refused('operation_not_permitted')
             try:
                 request = json.loads(body, object_pairs_hook=unique_keys)
-            except ValueError:
+            except (ValueError, RecursionError):  # RecursionError: the body is nested past the parser limit
                 raise Refused('malformed_request', 400) from None
             if not isinstance(request, dict):
                 raise Refused('malformed_request', 400)
