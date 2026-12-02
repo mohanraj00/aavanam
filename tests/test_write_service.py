@@ -9,6 +9,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import http.server
+import importlib.util
 import json
 import os
 import pathlib
@@ -331,6 +332,96 @@ class SlowStore(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
                 pass
 
         super().__init__(path, Handler)
+
+
+def load_service():
+    """Load service.py of the example under its own name. Other examples of the suite also have a module `run`."""
+    name = 'write_service_example'
+    if name not in sys.modules:
+        spec = importlib.util.spec_from_file_location(name, EXAMPLE / 'service.py')
+        sys.modules[name] = module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+    return sys.modules[name]
+
+
+def post(socket_path: str, operation: str, request: dict) -> tuple[int, dict]:
+    """Call one operation on a socket of the service, with no driver."""
+    connection = load_service().UnixHTTPConnection(socket_path, timeout=30)
+    try:
+        connection.request('POST', f'/v1/op/{operation}', body=json.dumps(request).encode())
+        response = connection.getresponse()
+        return response.status, json.loads(response.read())
+    finally:
+        connection.close()
+
+
+class PeerTest(unittest.TestCase):
+    """The service checks the user ID and the group ID of the peer process, in front of a test write socket. CI has
+    one user, so a refused writer has a configured ID that is not the ID of the test process."""
+
+    def test_a_peer_with_a_different_user_or_group_is_refused(self):
+        uid, gid = os.geteuid(), os.getegid()
+        writers = {'catalog-loader': {'collections': ['sample-catalog'], 'uid': uid, 'gid': gid},
+                   'hours-loader': {'collections': ['sample-hours'], 'uid': (uid + 1) % (1 << 32)},
+                   'rota-loader': {'collections': ['sample-rota'], 'uid': uid, 'gid': (gid + 1) % (1 << 32)},
+                   'notes-loader': ['sample-notes']}
+        with tempfile.TemporaryDirectory(prefix='aavanam-peer-') as folder:
+            root = pathlib.Path(folder)
+            (root / 'writers').mkdir()
+            config = root / 'writers.json'
+            config.write_text(json.dumps({'writers': writers}), encoding='utf-8')
+            store = SlowStore(str(root / 'write.sock'), delay=0)
+            threading.Thread(target=store.serve_forever, daemon=True).start()
+            jobs = root / 'jobs.jsonl'
+            service = subprocess.Popen(
+                [sys.executable, '-B', str(EXAMPLE / 'service.py'), '--config', str(config), '--store-socket',
+                 str(root / 'write.sock'), '--socket-dir', str(root / 'writers'), '--jobs', str(jobs)],
+                stdout=subprocess.PIPE, text=True)
+            try:
+                sockets = json.loads(service.stdout.readline())['sockets']
+                modes = {w: stat.S_IMODE(os.stat(path).st_mode) for w, path in sockets.items()}
+                self.assertEqual(modes, {'catalog-loader': 0o666, 'hours-loader': 0o666, 'rota-loader': 0o666,
+                                         'notes-loader': 0o600})
+                for writer in ('hours-loader', 'rota-loader'):
+                    connection = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+                    connection.settimeout(10)
+                    connection.connect(sockets[writer])
+                    self.assertEqual(closed_read(connection), b'')  # no response, before a request
+                    connection.close()
+                for writer in ('catalog-loader', 'notes-loader'):
+                    status, out = post(sockets[writer], 'put', {'descriptors': []})
+                    self.assertEqual((status, out['status']), (200, 'ok'), writer)
+                service.send_signal(signal.SIGTERM)
+                self.assertEqual(service.wait(timeout=30), 0)
+            finally:
+                if service.poll() is None:
+                    service.kill()
+                service.stdout.close()
+                store.shutdown()
+                store.server_close()
+            records = [json.loads(line) for line in jobs.read_text(encoding='utf-8').splitlines()]
+            self.assertEqual([(r['writer'], r['operation'], r.get('refused'), r.get('status')) for r in records],
+                             [('hours-loader', None, 'peer_not_permitted', None),
+                              ('rota-loader', None, 'peer_not_permitted', None),
+                              ('catalog-loader', 'put', None, 'ok'), ('notes-loader', 'put', None, 'ok')])
+            for record in records[:2]:
+                self.assertEqual((record['peer_uid'], record['peer_gid']), (uid, gid))
+                self.assertEqual(record['request_sha256'], hashlib.sha256(b'').hexdigest())
+                self.assertLessEqual(record['started'], record['ended'])
+
+    def test_a_writer_with_a_wrong_uid_or_gid_is_a_configuration_error(self):
+        service = load_service()
+        ConfigError, load_config = service.ConfigError, service.load_config
+        with tempfile.TemporaryDirectory(prefix='aavanam-config-') as folder:
+            path = pathlib.Path(folder) / 'writers.json'
+            for entry in ({'collections': ['a'], 'uid': True}, {'collections': ['a'], 'uid': -1},
+                          {'collections': ['a'], 'gid': 1 << 32}, {'collections': ['a'], 'uid': '1001'},
+                          {'collections': ['a'], 'user': 1001}, {'uid': 1001}, {'collections': 'a', 'uid': 1}):
+                path.write_text(json.dumps({'writers': {'catalog-loader': entry}}), encoding='utf-8')
+                with self.assertRaises(ConfigError, msg=entry):
+                    load_config(path)
+            path.write_text(json.dumps({'writers': {'catalog-loader': {'collections': ['a'], 'gid': 0}}}))
+            self.assertEqual(load_config(path)['catalog-loader'].gid, 0)
 
 
 class StopTest(unittest.TestCase):
