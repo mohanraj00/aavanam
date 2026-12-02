@@ -65,7 +65,8 @@ func socketListener(path string, mode os.FileMode, listen func(string, os.FileMo
 	if !filepath.IsAbs(path) || strings.ContainsRune(path, 0) {
 		return nil, errors.New("the path of the socket must be an absolute file path")
 	}
-	if err := checkSocketFolder(filepath.Dir(path), os.Geteuid()); err != nil {
+	// Do not clean the path. The operating system follows a link before a ".." name, and a clean removes both.
+	if err := checkSocketFolder(path[:strings.LastIndexByte(path, '/')+1], os.Geteuid()); err != nil {
 		return nil, fmt.Errorf("the folder of the socket %q: %w", path, err)
 	}
 	lockPath := path + ".lock"
@@ -150,8 +151,9 @@ const maxSocketLinks = 40
 // checkSocketFolder refuses a socket folder that a different local user can change. A different user
 // can otherwise make the lock file first, or replace the socket after the bind.
 //
-// The check follows the folder path from the root, one name at a time, and it follows each symbolic
-// link. The root or the service user must own each folder and each link on the path. A folder above the
+// The check follows the folder path from the root, one name at a time, as the operating system does. It
+// follows each symbolic link, and a ".." name gives the parent of the folder that the names before it
+// gave. Thus the path must not be clean: a clean removes a link name that a ".." name follows. The root or the service user must own each folder and each link on the path. A folder above the
 // socket folder that a group or other users can write to must have the sticky bit. The service user must
 // own the socket folder, and a group or other users must not have write permission on it.
 func checkSocketFolder(dir string, uid int) error {

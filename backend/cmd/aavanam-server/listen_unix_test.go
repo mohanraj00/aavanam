@@ -188,6 +188,10 @@ func TestSocketFolderCheck(t *testing.T) {
 		{"a folder that does not exist", filepath.Join(base, "none"), uid, false},
 		{"a file", filepath.Join(base, "file"), uid, false},
 		{"a link loop", link("loop", filepath.Join(base, "loop")), uid, false},
+		// A clean of these paths gives the private folder. The operating system follows the link first.
+		{"a link in a private folder, then a parent name", private + "/" + filepath.Base(link(readable, filepath.Join(private, "in"))) + "/../private", uid, true},
+		{"a link to a folder below an open folder, then a parent name", private + "/" + filepath.Base(link(underOpen, filepath.Join(private, "out"))) + "/..", uid, false},
+		{"a link to a folder below a sticky folder, then a parent name", private + "/" + filepath.Base(link(underSticky, filepath.Join(private, "up"))) + "/..", uid, false},
 	} {
 		if c.name == "a file" {
 			if err := os.WriteFile(c.dir, nil, 0o600); err != nil {
@@ -215,6 +219,24 @@ func TestSocketFolderCheck(t *testing.T) {
 			t.Errorf("%s must not exist after the refusal: %v", name, err)
 		}
 	}
+	// The service checks the folder that the operating system gets from the path, not the clean path.
+	// The link "up" goes to a folder below the sticky folder, so "up/.." is the sticky folder.
+	if _, err := start(context.Background(), options1(t, "--write-socket", private+"/up/../w.sock"), memstore.New()); err == nil {
+		t.Fatal("the service started with a socket in a folder that all users can write to")
+	}
+	for _, name := range []string{"w.sock", "w.sock.lock"} {
+		for _, parent := range []string{sticky, private} {
+			if _, err := os.Lstat(filepath.Join(parent, name)); !os.IsNotExist(err) {
+				t.Errorf("%s must not exist in %s after the refusal: %v", name, parent, err)
+			}
+		}
+	}
+	// The link "in" goes to a folder below the base, so "in/../private" is the private folder.
+	s, err := start(context.Background(), options1(t, "--write-socket", private+"/in/../private/w.sock"), memstore.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.stop()
 }
 
 // The listener closes a connection of a different user and a connection with no readable peer user. It
