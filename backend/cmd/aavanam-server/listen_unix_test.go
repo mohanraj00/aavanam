@@ -134,3 +134,83 @@ func TestSocketFileCheck(t *testing.T) {
 		t.Fatalf("the socket file must be absent after the listener closes: %v", err)
 	}
 }
+
+// The service refuses a socket folder that a different local user can change (security finding G1).
+func TestSocketFolderCheck(t *testing.T) {
+	base := folder(t)
+	uid := os.Geteuid()
+	dir := func(path string, mode os.FileMode) string {
+		t.Helper()
+		if err := os.Mkdir(path, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		// Chmod gives the mode with no change from the file mode mask.
+		if err := os.Chmod(path, mode); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	link := func(target, path string) string {
+		t.Helper()
+		if err := os.Symlink(target, path); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	private := dir(filepath.Join(base, "private"), 0o700)
+	readable := dir(filepath.Join(base, "readable"), 0o755)
+	group := dir(filepath.Join(base, "group"), 0o770)
+	other := dir(filepath.Join(base, "other"), 0o703)
+	sticky := dir(filepath.Join(base, "sticky"), 0o777|os.ModeSticky)
+	open := dir(filepath.Join(base, "open"), 0o777)
+	underSticky := dir(filepath.Join(sticky, "sub"), 0o700)
+	underOpen := dir(filepath.Join(open, "sub"), 0o700)
+	for _, c := range []struct {
+		name string
+		dir  string
+		uid  int
+		ok   bool
+	}{
+		{"a private folder", private, uid, true},
+		{"a folder that other users can read", readable, uid, true},
+		{"a link to a private folder", link("private", filepath.Join(base, "relative")), uid, true},
+		{"an absolute link to a private folder", link(private, filepath.Join(base, "absolute")), uid, true},
+		{"a link with a parent name", link("../"+filepath.Base(base)+"/private", filepath.Join(base, "parent")), uid, true},
+		{"a private folder in a folder with the sticky bit", underSticky, uid, true},
+		{"a folder that a group can write to", group, uid, false},
+		{"a folder that other users can write to", other, uid, false},
+		{"a folder that all users can write to, with the sticky bit", sticky, uid, false},
+		{"a private folder in a folder that all users can write to", underOpen, uid, false},
+		{"a link to a folder that a group can write to", link("group", filepath.Join(base, "togroup")), uid, false},
+		{"a folder of a different user", private, uid + 1, false},
+		{"a folder that does not exist", filepath.Join(base, "none"), uid, false},
+		{"a file", filepath.Join(base, "file"), uid, false},
+		{"a link loop", link("loop", filepath.Join(base, "loop")), uid, false},
+	} {
+		if c.name == "a file" {
+			if err := os.WriteFile(c.dir, nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		err := checkSocketFolder(c.dir, c.uid)
+		if c.ok && err != nil {
+			t.Errorf("%s: %v", c.name, err)
+		}
+		if !c.ok && err == nil {
+			t.Errorf("%s: the check accepted the folder", c.name)
+		}
+	}
+	if uid == 0 {
+		return
+	}
+	// The check occurs before the lock file. A refused folder thus gets no lock file and no socket.
+	path := filepath.Join(group, "w.sock")
+	if _, err := start(context.Background(), options1(t, "--write-socket", path), memstore.New()); err == nil {
+		t.Fatal("the service started with a socket in a folder that a group can write to")
+	}
+	for _, name := range []string{path, path + ".lock"} {
+		if _, err := os.Lstat(name); !os.IsNotExist(err) {
+			t.Errorf("%s must not exist after the refusal: %v", name, err)
+		}
+	}
+}
