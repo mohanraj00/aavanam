@@ -33,12 +33,14 @@ import re
 import signal
 import socket
 import socketserver
+import struct
 import sys
 import threading
 import time
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import NamedTuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'src'))  # the reference implementation of the checkout
 from aavanam.descriptors import Refusal as DescriptorRefusal, check as normal_form  # noqa: E402
@@ -60,6 +62,47 @@ COLLECTION_KINDS = {'snapshot': 'collection', 'layer': 'base'}
 PERMITTED = ('put', 'create_snapshot', 'create_candidate', 'publish')
 
 
+# The peer credentials of a Unix socket connection. Linux gives `struct ucred` (SO_PEERCRED). macOS gives `struct
+# xucred` (LOCAL_PEERCRED at level SOL_LOCAL 0): the version 0, the user ID, the number of groups, then 16 group IDs.
+# Its first group is the effective group ID.
+UCRED = struct.Struct('iII')
+XUCRED = struct.Struct('IIh2xI60x')
+PEER_CREDENTIALS = hasattr(socket, 'SO_PEERCRED') or hasattr(socket, 'LOCAL_PEERCRED')
+
+
+class Writer(NamedTuple):
+    """The collections of a writer, and the user ID and the group ID that its peer process must have."""
+
+    collections: frozenset[str]
+    uid: int | None = None
+    gid: int | None = None
+
+    @property
+    def checks_peer(self) -> bool:
+        return self.uid is not None or self.gid is not None
+
+    def permits(self, peer: tuple[int, int] | None) -> bool:
+        """True if the peer has the user ID and the group ID of the writer. A peer that the service cannot read is
+        refused when the writer has a user ID or a group ID."""
+        if not self.checks_peer:
+            return True
+        return peer is not None and self.uid in (None, peer[0]) and self.gid in (None, peer[1])
+
+
+def peer_credentials(connection: socket.socket) -> tuple[int, int] | None:
+    """The effective user ID and group ID of the peer process of a connection, or None."""
+    try:
+        if hasattr(socket, 'SO_PEERCRED'):
+            _, uid, gid = UCRED.unpack(connection.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, UCRED.size))
+            return uid, gid
+        if hasattr(socket, 'LOCAL_PEERCRED'):
+            version, uid, count, gid = XUCRED.unpack(connection.getsockopt(0, socket.LOCAL_PEERCRED, XUCRED.size))
+            return (uid, gid) if version == 0 and count > 0 else None
+    except (OSError, struct.error):
+        pass
+    return None
+
+
 class ConfigError(ValueError):
     """The configuration file is not valid."""
 
@@ -72,8 +115,11 @@ class Refused(Exception):
         self.code, self.http_status = code, http_status
 
 
-def load_config(path: Path) -> dict[str, frozenset[str]]:
-    """Read the writer names and the collections of each writer."""
+def load_config(path: Path) -> dict[str, Writer]:
+    """Read the writer names, the collections of each writer, and the user ID and the group ID of its peer.
+
+    The value of a writer is a list of collections, or an object with the field `collections` and the optional
+    fields `uid` and `gid`."""
     try:
         value = json.loads(path.read_text(encoding='utf-8'), object_pairs_hook=unique_keys)
     except (OSError, ValueError) as e:
@@ -82,12 +128,21 @@ def load_config(path: Path) -> dict[str, frozenset[str]]:
     if not isinstance(writers, dict) or set(value) != {'writers'}:
         raise ConfigError('the configuration must be {"writers": {<writer>: [<collection>, ...]}}')
     out = {}
-    for name, collections in writers.items():
+    for name, entry in writers.items():
         if not NAME.fullmatch(name):
             raise ConfigError(f'the writer name {name!r} must match {NAME.pattern}')
+        fields = entry if isinstance(entry, dict) else {'collections': entry}
+        if 'collections' not in fields or not set(fields) <= {'collections', 'uid', 'gid'}:
+            raise ConfigError(f'the writer {name!r} must be a list, or an object with collections, uid and gid')
+        collections = fields['collections']
         if not isinstance(collections, list) or not all(isinstance(c, str) and c for c in collections):
             raise ConfigError(f'the collections of {name!r} must be a list of names')
-        out[name] = frozenset(collections)
+        ids = {k: fields[k] for k in ('uid', 'gid') if k in fields}
+        if not all(type(v) is int and 0 <= v < 1 << 32 for v in ids.values()):
+            raise ConfigError(f'the uid and the gid of {name!r} must be integers from 0 to 4294967295')
+        out[name] = Writer(frozenset(collections), ids.get('uid'), ids.get('gid'))
+        if out[name].checks_peer and not PEER_CREDENTIALS:
+            raise ConfigError(f'the writer {name!r} has a uid or a gid, and this platform gives no peer credentials')
     return out
 
 
@@ -276,6 +331,24 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def log_message(self, format: str, *args) -> None:  # the job file is the record, not stderr
         pass
 
+    def handle(self) -> None:
+        """Check the peer process before the service reads a request. A refused peer gets no response."""
+        peer = peer_credentials(self.connection)
+        if self.server.rule.permits(peer):
+            super().handle()
+            return
+        self.close_connection = True
+        if self.server.jobs.begin():
+            try:
+                record = {'job': uuid.uuid4().hex, 'writer': self.server.writer, 'operation': None,
+                          'collection': None, 'started': now(), 'refused': 'peer_not_permitted',
+                          'peer_uid': peer[0] if peer else None, 'peer_gid': peer[1] if peer else None,
+                          'request_sha256': hashlib.sha256(b'').hexdigest()}
+                record['ended'] = now()
+                self.server.jobs.append(record)
+            finally:
+                self.server.jobs.end()
+
     def do_POST(self) -> None:
         self.call(self.post)
 
@@ -371,11 +444,14 @@ class WriterServer(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
 
     daemon_threads = True
 
-    def __init__(self, path: Path, writer: str, collections: frozenset[str], store_socket: str, jobs: Jobs,
+    def __init__(self, path: Path, writer: str, rule: Writer, store_socket: str, jobs: Jobs,
                  connections: int = CONNECTIONS, idle_timeout: float = IDLE_TIMEOUT):
-        self.writer, self.collections, self.store_socket, self.jobs = writer, collections, store_socket, jobs
+        self.writer, self.rule, self.store_socket, self.jobs = writer, rule, store_socket, jobs
+        self.collections = rule.collections
         self.slots, self.idle_timeout = threading.BoundedSemaphore(connections), idle_timeout
-        old = os.umask(0o177)  # mode 0600: only the user of the service can open the socket
+        # Mode 0600: only the user of the service can open the socket. A writer with a uid or a gid runs as a
+        # different user, so its socket has mode 0666, and the service checks the peer of each connection.
+        old = os.umask(0o111 if rule.checks_peer else 0o177)
         try:
             super().__init__(str(path), Handler)
         finally:
@@ -398,11 +474,11 @@ class WriterServer(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
             self.slots.release()
 
 
-def start(config: dict[str, frozenset[str]], store_socket: str, socket_dir: Path, jobs: Jobs,
+def start(config: dict[str, Writer], store_socket: str, socket_dir: Path, jobs: Jobs,
           connections: int = CONNECTIONS, idle_timeout: float = IDLE_TIMEOUT) -> dict[str, WriterServer]:
     servers = {}
-    for writer, collections in sorted(config.items()):
-        server = WriterServer(socket_dir / f'{writer}.sock', writer, collections, store_socket, jobs,
+    for writer, rule in sorted(config.items()):
+        server = WriterServer(socket_dir / f'{writer}.sock', writer, rule, store_socket, jobs,
                               connections, idle_timeout)
         threading.Thread(target=server.serve_forever, daemon=True).start()
         servers[writer] = server

@@ -6,8 +6,8 @@ The write socket of `aavanam-server` (`--write-socket`, mode `0600`) has no acce
 
 ## How it works
 
-1. The service reads [writers.json](writers.json). The file gives each writer name and the collections that the writer can change. A writer name with no entry has no socket, so it can change no collection.
-2. The service opens one Unix socket for each writer, `<socket-dir>/<writer>.sock`, with mode `0600`. The service knows the writer from the socket of the connection. It ignores a writer name in a request body or in a header. Each writer has at most 8 open connections (`--connections`). The service closes a new connection over that limit at once, so one writer cannot use the threads of the other writers. The service waits at most 30 seconds for each read of a request (`--idle-timeout`).
+1. The service reads [writers.json](writers.json). The file gives each writer name and the collections that the writer can change. A writer name with no entry has no socket, so it can change no collection. The file can also give the user ID and the group ID of each writer process (see "The peer of a connection").
+2. The service opens one Unix socket for each writer, `<socket-dir>/<writer>.sock`. The socket has mode `0600`, or mode `0666` for a writer with a user ID or a group ID. The service knows the writer from the socket of the connection. It ignores a writer name in a request body or in a header. Each writer has at most 8 open connections (`--connections`). The service closes a new connection over that limit at once, so one writer cannot use the threads of the other writers. The service waits at most 30 seconds for each read of a request (`--idle-timeout`).
 3. Each socket has the paths, the request bodies and the result envelopes of the write socket: `POST /v1/op/<operation>`.
 4. The service finds the collection of the call. If the writer has that collection, the service sends the request body to the write socket with no change, and gives the response of the store with no change.
 5. If the writer does not have that collection, the service refuses the call with a typed reason, and it does not call the store.
@@ -15,6 +15,22 @@ The write socket of `aavanam-server` (`--write-socket`, mode `0600`) has no acce
 7. At SIGTERM or Ctrl-C, the service takes no new call. It waits until each active call has its job record in the file, and then it closes the file.
 
 The service does not decide acceptance, and it does not make an activation record. For a gated collection, the writer sends the activation record in its `publish` request, and the store checks it, as before.
+
+## The peer of a connection
+
+The value of a writer in `writers.json` is a list of collections, or an object with these fields:
+
+| Field | Value |
+|---|---|
+| `collections` | The list of collections of the writer. It is necessary |
+| `uid` | The user ID that the writer process must have. It is optional |
+| `gid` | The group ID that the writer process must have. It is optional |
+
+For example: `{"writers": {"catalog-loader": {"uid": 1001, "collections": ["sample-catalog"]}}}`.
+
+If a writer has a `uid` or a `gid`, the service reads the credentials of the peer process of each connection, before it reads a request. Linux gives them with `SO_PEERCRED`, and macOS with `LOCAL_PEERCRED`. The service compares the effective user ID and the effective group ID of the peer. If one of them is different, or if the service cannot read them, the service closes the connection with no response. It appends one job record with the reason `peer_not_permitted`.
+
+Such a writer runs as a different user from the service, so its socket has mode `0666`, and the service checks the peer. A writer with no `uid` and no `gid` has a socket with mode `0600`, and the service does not check its peer. On a platform with no peer credentials, the service does not start if a writer has a `uid` or a `gid`.
 
 ## The collection of a call
 
@@ -51,6 +67,7 @@ A refusal is a JSON object `{"service": "write-service/v1", "refused": <reason>,
 | `operation_not_permitted` | 403 | The operation is not in the table above |
 | `descriptor_not_permitted` | 403 | A `put` request has a snapshot or a layer descriptor |
 | `removed_object` | 403 | A descriptor of a `put` has the reference of a removal record of the store |
+| `peer_not_permitted` | none | The user ID or the group ID of the peer process is not the ID of the writer. The service closes the connection with no response |
 | `unknown_target` | 403 | The snapshot or the candidate of the call is not in the job file |
 | `collection_absent` | 400 | A `create_snapshot` request has no collection name |
 | `malformed_request` | 400 | The body is not a JSON object, it has a duplicate key, or it is nested past the limit of the JSON parser. Or a descriptor of a `put` is not a JSON object, it is nested past that limit, or its `kind` is not a string |
@@ -77,6 +94,7 @@ The job file is in JSON Lines, with one object for each call. The service append
 | `status` | The status of the store result. A permitted call has it |
 | `refused` | The reason of a refusal. A refused call has it |
 | `refs` | The snapshot or the candidate that an `ok` result made |
+| `peer_uid`, `peer_gid` | The effective user ID and group ID of the peer, or null if the service cannot read them. A record with the reason `peer_not_permitted` has them |
 | `started`, `ended` | The start and the end time, in UTC |
 
 ## Run it from a clean checkout
@@ -137,4 +155,6 @@ The first line on stdout gives the socket of each writer. Give each writer proce
 - The check of removed objects and the write are not one transaction. If an operator calls `remove` between the check and the write of a `put`, the `put` adds the object again. Stop the service before you remove objects, and start it again after the removal.
 - The service reads all the removal records of the store for each `put`.
 - A removal record stays after the operator adds the object again (REL-RMV-11). Thus the service refuses a `put` of that object also after that write.
-- The socket of a writer has mode `0600`, so each process of the user of the service can open each socket. The service does not read the credentials of the peer process. Thus, if two writers must not act as each other, run each writer as a different user, and give each user access to its own socket only, for example with a directory for each writer.
+- If two writers must not act as each other, run each writer as a different user, and give each writer a `uid` in `writers.json`. A writer with no `uid` and no `gid` has a socket with mode `0600`, and the service does not check its peer. Thus each process of the user of the service can act as that writer.
+- A `gid` does not separate two writers that have the same group. Use a `uid` for each writer.
+- Each local user can open a socket with mode `0666`. The service refuses each peer that is not the writer, and it appends a job record for each refusal. Give only the writer users search permission on the socket directory.
