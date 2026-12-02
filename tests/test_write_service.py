@@ -160,6 +160,19 @@ class WriteServiceTest(unittest.TestCase):
             self.assertEqual(self.records()[-1]['refused'], 'malformed_request', descriptors)
             self.assertEqual(self.fingerprint(), before)
 
+    def test_a_body_nested_past_the_parser_limit_is_refused(self):
+        depth = 1_000_000  # past the parser limit of each thread stack, and below the body limit
+        nested = '[' * depth + ']' * depth
+        for body in (('{"descriptors": %s}' % nested).encode(), json.dumps({'descriptors': [nested]}).encode()):
+            before, count = self.fingerprint(), len(self.records())
+            status, out = call(self.hours, 'put', {}, body)
+            self.assertEqual((status, out['refused'], out['writer']), (400, 'malformed_request', 'hours-loader'))
+            self.assertEqual(self.fingerprint(), before)  # the service did not call the store
+            records = self.records()
+            self.assertEqual(len(records), count + 1)
+            self.assertEqual((records[-1]['operation'], records[-1]['refused']), ('put', 'malformed_request'))
+            self.assertEqual(records[-1]['request_sha256'], hashlib.sha256(body).hexdigest())
+
     def test_a_store_wide_operation_is_refused(self):
         before = self.fingerprint()
         status, out = call(self.catalog, 'gc_collect', {})
