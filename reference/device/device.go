@@ -42,7 +42,7 @@ const (
 // row (DEV-MIG-5), so an open and a read do not change such a file (DEV-MIG-4).
 const contextEnds = `CREATE TABLE IF NOT EXISTS main.context_ends (id TEXT PRIMARY KEY, expires INTEGER NOT NULL)`
 
-// tables has the tables of both files (DEV-LAY-3, DEV-OUT-1). The indexes are not tables.
+// tables has the tables of both files (DEV-LAY-3, DEV-OUT-5). The indexes are not tables.
 var tables = []string{
 	`CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`,
 	`CREATE TABLE objects (ref BLOB PRIMARY KEY, kind BLOB NOT NULL, logical_id BLOB, collection BLOB,
@@ -116,7 +116,7 @@ type Store struct {
 	// open read contexts (BUN-RMV-4).
 	output *Store
 	// known is the removal count of the device file at the last call of this open (DEV-RMV-2). If the
-	// count changes, a transaction of DEV-RMV-1 removed content, and the open drops its table heads.
+	// count changes, a transaction of DEV-RMV-3 removed content, and the open drops its table heads.
 	known atomic.Int64
 	// ends is true after a read found the table `context_ends` in the file of the store (DEV-MIG-1).
 	ends atomic.Bool
@@ -568,7 +568,7 @@ func (v view) Naming(digest string) []string {
 
 // members is the query of the content of a read context: the closures of its roots (CTX-OPN-2, KND-DEP-3).
 // A device store and its local output store have no removal record (REL-RMV-1), and `gc_collect` removes
-// the `refs` of each object that it removes (DEV-RMV-1). Thus each reference of the closure of a root of an
+// the `refs` of each object that it removes (DEV-RMV-3). Thus each reference of the closure of a root of an
 // open context names an object, and the content has no reference with no object (REL-RMV-8).
 const members = `SELECT DISTINCT c.member FROM main.contexts x, json_each(x.roots) r
 	JOIN main.closures c ON c.root = unhex(substr(r.value, 8)) WHERE x.id = ?1`
@@ -733,7 +733,7 @@ func (v view) TextCandidates(tokens, digests []string) (candidates, unindexed []
 }
 
 // PutTextTokens adds the document of a digest to the text index of the device file (DEV-FTS-2, DEV-FTS-3).
-// The output file has no text index (DEV-OUT-1), so on the local output store it has no effect. A search
+// The output file has no text index (DEV-OUT-5), so on the local output store it has no effect. A search
 // on the local output store then scans each digest that the device file does not index (DEV-OUT-3).
 func (v view) PutTextTokens(digest string, tokens []string) {
 	if v.s.role != "device" || v.TextIndexed(digest) {
@@ -754,7 +754,7 @@ func (v view) PutTextTokens(digest string, tokens []string) {
 }
 
 // The row cache (ops.RowCache). The rows of a table are in `table_rows` of the file of the store
-// (DEV-LAY-3, DEV-OUT-1), from the first use of the table (DEV-LAY-4). The declared columns are in the
+// (DEV-LAY-3, DEV-OUT-5), from the first use of the table (DEV-LAY-4). The declared columns are in the
 // memory of this open of the store. A value of the cache always comes with the payload bytes in the store.
 
 // TableHead returns the head of a table that this open of the store parsed.
@@ -884,7 +884,7 @@ func (v session) Update(fn func(tx ops.Tx)) {
 		}
 	}()
 	// The transaction has the write lock of its file. A `gc_collect` has the write lock of the two files
-	// until it ends (DEV-RMV-1), and it increments the removal count of the device file in its transaction
+	// until it ends (DEV-RMV-3), and it increments the removal count of the device file in its transaction
 	// (DEV-RMV-2). Thus an update that starts after a removal reads the new count here, and the dispatch
 	// runs its call again (LIF-GC-5). This read is the first read of the transaction.
 	if v.seen.known && (view{s: v.s, ctx: v.ctx, q: t}).removals() != v.seen.epoch {
@@ -1054,7 +1054,7 @@ func (t tx) DeleteContexts(ids []string) {
 	}
 }
 
-// The removal methods change only the file of the store (DEV-RMV-1, BUN-RMV-2).
+// The removal methods change only the file of the store (DEV-RMV-3, BUN-RMV-2).
 
 func (t tx) DeleteObjects(refs []string) {
 	if len(refs) > 0 {
@@ -1079,7 +1079,7 @@ func (t tx) DeleteDeferred(refs []string) {
 }
 
 // DeleteBlobs removes the `payloads` row, the `table_rows` rows, the `text_docs` row and the `text_index`
-// row of each digest (DEV-RMV-1). `text_index` keeps no content (DEV-FTS-1), so FTS5 needs the document of
+// row of each digest (DEV-RMV-3). `text_index` keeps no content (DEV-FTS-1), so FTS5 needs the document of
 // a row to remove it. The document is a function of the bytes (DEV-FTS-3), so the store makes it again
 // from the bytes before it removes them.
 func (t tx) DeleteBlobs(digests []string) {
@@ -1143,7 +1143,7 @@ func (t deviceTx) ImportRoots() []string {
 }
 
 // Output returns a reader of the local output store that does not change until the update ends
-// (ops.OutputView, DEV-RMV-1). It starts a BEGIN IMMEDIATE transaction on the output file, so no other
+// (ops.OutputView, DEV-RMV-3). It starts a BEGIN IMMEDIATE transaction on the output file, so no other
 // connection writes to that file. The transaction writes nothing, and it rolls back when the update ends.
 // Each update that has the write lock of the two files takes the lock of the device file first, and only
 // this method takes the two locks. Thus two updates do not wait for each other in a circle.

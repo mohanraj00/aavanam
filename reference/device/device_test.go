@@ -158,7 +158,7 @@ func TestOutputReadsTheDevice(t *testing.T) {
 }
 
 // The text index gives each digest whose document has the tokens as one phrase (DEV-FTS-2, DEV-FTS-4).
-// The output store has no index of its own (DEV-OUT-1).
+// The output store has no index of its own (DEV-OUT-5).
 func TestTextIndex(t *testing.T) {
 	_, dev, out := open(t)
 	ctx := context.Background()
