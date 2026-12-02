@@ -53,6 +53,7 @@ REASON_STATUS = {
     'unsupported_dependents': 'unsupported',
     'capability_unavailable': 'unsupported',
     'read_only_store': 'unsupported',
+    'read_only_mode': 'unsupported',
     'producer_section_absent': 'unsupported',  # PRD-SEC-1
     'unsupported_role': 'unsupported',  # REL-RMV-1, LIF-GC-1
     'reserved_profile': 'unsupported',

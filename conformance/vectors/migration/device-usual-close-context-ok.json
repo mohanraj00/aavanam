@@ -1,0 +1,30 @@
+{
+  "format": "aavanam-vector/v1",
+  "title": "A device store in usual mode closes an open context",
+  "clauses": [
+    "BUN-RO-1",
+    "CTX-LIF-3"
+  ],
+  "provenance": {
+    "type": "spec",
+    "note": "CTX-LIF-3 gives ok with no items for an open context."
+  },
+  "profile": "aavanam/base/v1",
+  "release": "0.6.0",
+  "steps": [
+    {
+      "store": "device",
+      "operation": "close_context",
+      "request": {
+        "context": {
+          "$context": "dc1"
+        }
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": []
+      }
+    }
+  ]
+}

@@ -42,6 +42,26 @@ func fileDigests(t *testing.T, dir string) [2][sha256.Size]byte {
 	return out
 }
 
+func copyReleaseDevice(t *testing.T) string {
+	t.Helper()
+	return copyDevice(t, filepath.Join(release060, "device"))
+}
+
+func copyDevice(t *testing.T, source string) string {
+	t.Helper()
+	dir := t.TempDir()
+	for _, name := range []string{device.DeviceFile, device.OutputFile} {
+		data, err := os.ReadFile(filepath.Join(source, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, name), data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dir
+}
+
 // MIG-VER-1, MIG-VER-2, MIG-VER-4 and DEV-MIG-4: the reader of this version opens the two files that
 // release 0.6.0 wrote. The reads through the read context of that release give the content of the release.
 // The files have no active set (DEV-MIG-1). The open, the reads and the close do not change a byte of the
@@ -64,16 +84,7 @@ func TestRelease060ReadsDoNotChangeTheFiles(t *testing.T) {
 	if contextID == "" || len(bundle.Roots) != 1 || artifact == "" {
 		t.Fatalf("the release store has no context, no root or no artifact: %q, %v, %q", contextID, bundle.Roots, artifact)
 	}
-	dir := t.TempDir()
-	for _, name := range []string{device.DeviceFile, device.OutputFile} {
-		data, err := os.ReadFile(filepath.Join(release060, "device", name))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(dir, name), data, 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
+	dir := copyReleaseDevice(t)
 	before := fileDigests(t, dir)
 	dev, out, err := device.Open(dir)
 	if err != nil {

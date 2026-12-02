@@ -40,7 +40,9 @@ FIXTURES = ROOT / 'fixtures'
 FIXTURE_FIELDS = {'format', 'collection', 'root', 'payloads', 'descriptors'}
 REQUIRED_COUNTS = {'1', '1..n', '1..n list'}
 FIXTURE_EXCLUDED_KINDS = {'supersession'}
-VECTOR_FIELDS = {'format', 'title', 'clauses', 'provenance', 'profile', 'fixture', 'release', 'payloads', 'steps', 'pair', 'acceptance', 'gates', 'sections'}
+DEVICE_LAYOUT = 'aavanam/device-sqlite/v1'
+SIGNED_PROFILE = 'aavanam/signed-bundle/v1'
+VECTOR_FIELDS = {'format', 'title', 'clauses', 'provenance', 'profile', 'fixture', 'release', 'device_read_only', 'payloads', 'steps', 'pair', 'acceptance', 'gates', 'sections'}
 RELEASES = FIXTURES / 'releases'  # the release stores (fixtures/README.md)
 RELEASE_FIELDS = {'format', 'release', 'commit', 'title', 'payloads', 'steps', 'acceptance', 'gates', 'sections'}
 RELEASE_OPERATIONS = {'put', 'create_snapshot', 'create_candidate', 'publish', 'remove', 'open_context', 'export', 'import'}
@@ -390,9 +392,9 @@ def is_entry(value) -> bool:
     return isinstance(value, dict) and isinstance(value.get('status'), str) and is_codes(value.get('reasons'))
 
 
-# The reasons of the whole-operation outcomes that STS-ENV-3 rule 1 names, with STS-MAL-4
+# The reasons of the whole-operation outcomes that STS-ENV-3 rule 1 names, with STS-MAL-5
 WHOLE_OUTCOMES = {'context_expired', 'deadline_exceeded', 'storage_error', 'unsupported_operation', 'reserved_profile',
-                  'read_only_store'}
+                  'read_only_store', 'read_only_mode'}
 
 
 def check_reduction(where: str, operation: str, status: str, codes: list[str], items: list[dict],
@@ -487,7 +489,7 @@ def check_expect(where: str, expect, ops: dict[str, set[str]], reasons: dict[str
         if status not in ops[operation]:
             errors.append(f'{where}: {operation} cannot return {status} (STS-SET-3)')
         elif ops[operation] == {'unsupported'} and expect['reasons'] != ['reserved_profile']:
-            errors.append(f'{where}: {operation} is reserved, so its reason is reserved_profile (STS-MAL-4)')
+            errors.append(f'{where}: {operation} is reserved, so its reason is reserved_profile (STS-MAL-5)')
     elif (status, expect['reasons']) != ('unsupported', ['unsupported_operation']):
         errors.append(f'{where}: operation {operation} has no row, so it is unsupported (STS-SET-3)')
     if valid and items is not None:
@@ -573,6 +575,9 @@ def check_vectors(clauses: set[str], withdrawn: set[str], root: Path = VECTORS) 
             errors.append(f'{where}: the clauses are of more than one profile document')
         elif v.get('profile') != wanted:
             errors.append(f'{where}: profile is not {wanted}, the profile of the documents of its clauses')
+        if 'device_read_only' in v and (
+                v['device_read_only'] is not True or 'release' not in v or wanted not in (DEVICE_LAYOUT, SIGNED_PROFILE)):
+            errors.append(f'{where}: device_read_only must be true and needs a release store and the device layout or signed bundle profile')
         if not isinstance(v.get('title'), str) or not v['title']:
             errors.append(f'{where}: no title')
         cited = v.get('clauses')
@@ -670,10 +675,13 @@ def check_vectors(clauses: set[str], withdrawn: set[str], root: Path = VECTORS) 
                     errors.append(f'{at}: put needs descriptors, each with one of value or raw, and a string as')
                     entries = []
                 items = expect.get('items') if isinstance(expect, dict) else None
-                refused = isinstance(expect, dict) and expect.get('reasons') == ['read_only_store']
-                if refused and items != []:
+                codes = expect.get('reasons') if isinstance(expect, dict) else None
+                if codes == ['read_only_store'] and items != []:
                     errors.append(f'{at}: a put that gives read_only_store has no items (BUN-IMP-6)')
-                elif not refused and (not isinstance(items, list) or len(items) != len(entries)):
+                elif codes == ['read_only_mode'] and items != []:
+                    errors.append(f'{at}: a put that gives read_only_mode has no items (BUN-RO-3)')
+                elif codes not in (['read_only_store'], ['read_only_mode']) and (
+                        not isinstance(items, list) or len(items) != len(entries)):
                     errors.append(f'{at}: put needs one expected item for each descriptor')
                 if status == 'ok':
                     bound |= {e['as'] for e in entries if 'as' in e}

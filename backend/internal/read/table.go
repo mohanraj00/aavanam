@@ -90,7 +90,7 @@ func loadTable(c *ops.Call, ref string, payload check.Payload) (*table, string) 
 	if !ok {
 		return nil, "payload_form"
 	}
-	if cached {
+	if cached && !c.Store.ReadOnly() { // BUN-RO-2: use the parsed payload without adding rows
 		if _, _, ok := cache.TableHead(payload.Digest); !ok {
 			rows := make([][]byte, len(parsed.Rows))
 			for i, row := range parsed.Rows {

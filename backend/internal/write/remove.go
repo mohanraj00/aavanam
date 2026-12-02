@@ -152,9 +152,9 @@ func payloadsOf(r ops.Reader, refs []string, into set) {
 	}
 }
 
-// retainedRoots returns the retained roots of `gc_collect`: LIF-GC-2 for a writer store, and rules 1, 3
-// and 4 of BUN-RMV-1 for a device store. `own` has the objects that the store keeps.
-func retainedRoots(c *ops.Call, tx ops.Tx, own map[string]string) []string {
+// retainedRoots returns the roots of the store and the catalog roots of its local output store
+// (LIF-GC-2, BUN-RMV-4). The caller reads each closure from its own store.
+func retainedRoots(c *ops.Call, tx ops.Tx, output ops.Reader, own map[string]string) ([]string, []string) {
 	requested, named := c.Request.Get("roots")
 	roots := ops.Strings(requested)
 	roots = append(roots, tx.OpenRoots(c.Store.Millis())...) // CTX-LIF-6
@@ -170,17 +170,26 @@ func retainedRoots(c *ops.Call, tx ops.Tx, own map[string]string) []string {
 			_, active, _ := record.ActiveSet()
 			roots = append(roots, active...) // rule 4 (BUN-SET-6)
 		}
-		return roots
+		if output != nil {
+			return roots, catalogRoots(output) // rule 5 (BUN-RMV-4)
+		}
+		return roots, nil
 	}
-	heads := tx.AllHeads()
+	return append(roots, catalogRoots(tx)...), nil
+}
+
+// catalogRoots returns the catalog roots of LIF-GC-2 or BUN-RMV-4.
+func catalogRoots(r ops.Reader) []string {
+	heads := r.AllHeads()
 	collections := make([]string, 0, len(heads))
 	for collection := range heads {
 		collections = append(collections, collection)
 	}
 	sort.Strings(collections)
+	var roots []string
 	for _, collection := range collections {
 		roots = append(roots, heads[collection]) // rule 1
-		if log := tx.Publications(collection); len(log) > 0 {
+		if log := r.Publications(collection); len(log) > 0 {
 			newest := log[len(log)-1] // rule 2
 			roots = append(roots, newest.Receipt)
 			if newest.Activation != "" {
@@ -188,8 +197,8 @@ func retainedRoots(c *ops.Call, tx ops.Tx, own map[string]string) []string {
 			}
 		}
 	}
-	for _, candidate := range tx.Candidates() {
-		if !tx.Published(candidate.ID) { // rule 3
+	for _, candidate := range r.Candidates() {
+		if !r.Published(candidate.ID) { // rule 3
 			roots = append(roots, candidate.Snapshot)
 		}
 	}
@@ -197,7 +206,7 @@ func retainedRoots(c *ops.Call, tx ops.Tx, own map[string]string) []string {
 }
 
 // Collect is the operation `gc_collect`: the removal of the objects and the payload bytes that no retained
-// root reaches, in one update (LIF-GC-1 to LIF-GC-6, BUN-RMV-1, BUN-RMV-2).
+// root reaches, in one update (LIF-GC-1 to LIF-GC-6, BUN-RMV-2, BUN-RMV-4).
 func Collect(c *ops.Call) envelope.Envelope {
 	c.Strict([]ops.Field{ops.Opt("roots", ops.ListOf(ops.IsRef, true))}, []string{"roots"}, nil) // LIF-GC-1
 	var gone []ops.Listed
@@ -221,23 +230,26 @@ func Collect(c *ops.Call) envelope.Envelope {
 		if len(absent) > 0 {
 			ops.FailWith("not_found", absent...)
 		}
-		retained := references(tx, retainedRoots(c, tx, own))
-		named := set{}
-		if c.Store.Output != nil { // BUN-RMV-1 rules 2 and 3: the objects and the open contexts of the local output store
-			var output ops.Reader
+		var output ops.Reader
+		if c.Store.Output != nil {
 			if view, has := tx.(ops.OutputView); has {
 				output, _ = view.Output()
 			}
 			if output == nil {
 				output = c.On(c.Store.Output).S
 			}
+		}
+		roots, outputRoots := retainedRoots(c, tx, output, own)
+		retained := references(tx, roots)
+		named := set{}
+		if output != nil {
 			var kept []string
-			for _, o := range output.OwnObjects() {
+			for _, o := range output.OwnObjects() { // rule 2 (BUN-RMV-4)
 				kept = append(kept, o.Ref)
 			}
-			payloadsOf(output, kept, named) // BUN-RMV-2: the bytes that an object of the local output store names
-			kept = append(kept, output.OpenRoots(c.Store.Output.Millis())...)
-			for ref := range references(output, kept) {
+			payloadsOf(output, kept, named)                                   // BUN-RMV-2: the bytes that an object of the local output store names
+			kept = append(kept, output.OpenRoots(c.Store.Output.Millis())...) // rule 3 (BUN-RMV-4)
+			for ref := range references(output, append(kept, outputRoots...)) {
 				retained[ref] = struct{}{}
 			}
 		}

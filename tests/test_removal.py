@@ -459,7 +459,7 @@ class CollectTest(unittest.TestCase):
             first.close()
             second.close()
 
-    def test_an_import_records_its_roots_with_its_content(self):  # BUN-RMV-1, DEV-UPD-2
+    def test_an_import_records_its_roots_with_its_content(self):  # BUN-RMV-4, DEV-UPD-2
         writer = Store()
         refs = evidence(writer)
         bundle = writer.call('export', {'context': opened(writer, refs['snapshot']), 'roots': [refs['snapshot']]})['bundle']

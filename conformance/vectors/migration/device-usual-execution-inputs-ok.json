@@ -1,0 +1,58 @@
+{
+  "format": "aavanam-vector/v1",
+  "title": "A device store in usual mode accepts execution_inputs",
+  "clauses": [
+    "BUN-RO-1",
+    "LCK-EXE-4",
+    "KND-DEP-3",
+    "BUN-IMP-7"
+  ],
+  "provenance": {
+    "type": "spec",
+    "note": "The release defines the references. LCK-EXE-4 gives the lock and the items of its closure."
+  },
+  "profile": "aavanam/base/v1",
+  "release": "0.6.0",
+  "steps": [
+    {
+      "store": "device",
+      "operation": "execution_inputs",
+      "request": {
+        "context": {
+          "$context": "dc1"
+        },
+        "binding_set": {
+          "$ref": "b1"
+        },
+        "consumer": "sample/consumer/v1",
+        "completeness": "aavanam/closure-only/v1"
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "b1"
+              }
+            }
+          },
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "d1"
+              }
+            }
+          }
+        ],
+        "unordered": true
+      },
+      "lock_store": "output"
+    }
+  ]
+}

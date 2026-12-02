@@ -100,6 +100,7 @@ The reason table:
 | `unsupported_dependents` | `unsupported` | The kind of dependents is not supported (CHG-IMP-1) |
 | `capability_unavailable` | `unsupported` | The read context does not have a capability that the operation or the lock needs (CTX-PRJ-4, LCK-CAP-2) |
 | `read_only_store` | `unsupported` | The store is a device store, and the operation writes to it (BUN-IMP-6) |
+| `read_only_mode` | `unsupported` | The store is open in read-only mode and BUN-RO-3 lists the operation for that role |
 | `producer_section_absent` | `unsupported` | The store is not a writer store, so it has no producer section (PRD-SEC-1) |
 | `unsupported_role` | `unsupported` | The store has a role that the operation does not support (REL-RMV-1, LIF-GC-1, BUN-SET-1) |
 | `reserved_profile` | `unsupported` | The feature is reserved in document 16 and not specified |
@@ -133,7 +134,7 @@ The reason table:
 
 **STS-ENV-3.** The status of an envelope MUST be the status of the first rule that applies. An operation permits `partial` only if its row in the operation table has `partial`.
 
-1. If the operation did not complete as a whole, the status is the status of that outcome, with its reasons. Examples are an unsupported operation (STS-MAL-4), a malformed request (STS-MAL-1), `context_expired`, `deadline_exceeded` and `storage_error`. The items do not change this status.
+1. If the operation did not complete as a whole, the status is the status of that outcome, with its reasons. Examples are an unsupported operation (STS-MAL-5), a malformed request (STS-MAL-1), `context_expired`, `deadline_exceeded` and `storage_error`. The items do not change this status.
 2. If a declared bound stopped the operation, the operation permits `partial`, and one or more items are `ok`, the status is `partial` with reason `bounds_reached`. If one or more items are not `ok`, the envelope also has reason `items_not_ok`.
 3. If a declared bound stopped the operation, and rule 2 does not apply, the status is `failed` with reason `incomplete_result`.
 4. If each item is `ok`, or the item list is empty, the status is `ok`.
@@ -150,7 +151,7 @@ The operation table:
 |---|---|---|
 | `put` | 02 | `ok`, `not_found`, `unsupported`, `failed` |
 | `open_context` | 08 | `ok`, `not_found`, `unresolved`, `ambiguous`, `incompatible`, `unsupported`, `failed` |
-| `close_context` | 08 | `ok`, `failed` |
+| `close_context` | 08 | `ok`, `unsupported`, `failed` |
 | `get` | 09 | `ok`, `not_found`, `unresolved`, `unsupported`, `failed` |
 | `query_data` | 09 | `ok`, `partial`, `not_found`, `unresolved`, `ambiguous`, `incompatible`, `unsupported`, `failed` |
 | `search` | 09 | `ok`, `partial`, `unsupported`, `failed` |
@@ -222,4 +223,6 @@ In step 1, a number is outside I-JSON if it is not finite as an IEEE 754 double,
 
 The store stops at the first check that fails. The result gives the reasons of that check only, with one reason for each affected value. Thus each descriptor has one status, and vectors can expect one result for each input.
 
-**STS-MAL-4.** The store MUST check the operation before its input. If the operation has no row in the operation table, the result is `unsupported` with reason `unsupported_operation`. If its row gives only `unsupported`, the result is `unsupported` with reason `reserved_profile`. A store that declares a profile uses the operation row of the document of that profile in place of this row (RSV-LST-4). In these two cases, the store does not check the input, and STS-MAL-1 does not apply. Next, a device store checks its role (BUN-IMP-6). If it gives `read_only_store`, the store does not check the input either. Then a store that is not a writer store checks its role for an operation of document 19 (PRD-SEC-1). If it gives `producer_section_absent`, the store does not check the input. In the same step, a store checks its role for `remove` and `removals` (REL-RMV-1), for `gc_collect` (LIF-GC-1) and for `activate_set` and `active_set` (BUN-SET-1). If it gives `unsupported_role`, the store does not check the input.
+**STS-MAL-4.** (withdrawn) STS-MAL-5 replaces this clause. STS-MAL-5 adds the read-only mode check and names the role check of SGN-PRF-4. It keeps the other rules of this clause.
+
+**STS-MAL-5.** The store MUST check the operation before its input. If the operation has no row in the operation table, the result is `unsupported` with reason `unsupported_operation`. If its row gives only `unsupported`, the result is `unsupported` with reason `reserved_profile`. A store that declares a profile uses the operation row of the document of that profile in place of this row (RSV-LST-4). In these two cases, the store does not check the input, and STS-MAL-1 does not apply. Next, a device store checks its role (BUN-IMP-6). If it gives `read_only_store`, the store does not check the input either. Then a store that is not a writer store checks its role for an operation of document 19 (PRD-SEC-1). If it gives `producer_section_absent`, the store does not check the input. In the same step, a store checks its role for `remove` and `removals` (REL-RMV-1), for `gc_collect` (LIF-GC-1), for `activate_set` and `active_set` (BUN-SET-1), and for the trust operations of the signed bundle profile (SGN-PRF-4). If it gives `unsupported_role`, the store does not check the input. After the role checks and before input validation, a store in read-only mode MUST apply BUN-RO-3.

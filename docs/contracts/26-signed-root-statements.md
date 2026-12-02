@@ -50,7 +50,7 @@ The operation table of the profile:
 | `declare_statement_root` | 26 | `ok`, `incompatible`, `unsupported`, `failed` |
 | `rotate_statement_keys` | 26 | `ok`, `incompatible`, `unsupported`, `failed` |
 
-**SGN-PRF-4.** Only a device store keeps a root key and a key set (BUN-IMP-5). `declare_statement_root` and `rotate_statement_keys` on a writer store or on a local output store MUST give status `unsupported` with one reason, `unsupported_role`. The store checks the role after the operation (STS-MAL-4) and before the request. The result has no items, and the store does not change. BUN-IMP-6 does not apply to the two operations: they are permitted on a device store, and they change no object and no bytes. A local output store uses the root key, the key set and the compromise marks of its device store for each check of this document. It does not change them. A writer store has no root key. Thus an `import` of a bundle with a statement on a writer store gives `trust_root_absent` (SGN-IMP-2).
+**SGN-PRF-4.** Only a device store keeps a root key and a key set (BUN-IMP-5). `declare_statement_root` and `rotate_statement_keys` on a writer store or on a local output store MUST give status `unsupported` with one reason, `unsupported_role`. The store checks the role after the operation (STS-MAL-5) and before the request. The result has no items, and the store does not change. BUN-IMP-6 does not apply to the two operations: they are permitted on a device store, and they change no object and no bytes. A local output store uses the root key, the key set and the compromise marks of its device store for each check of this document. It does not change them. A writer store has no root key. Thus an `import` of a bundle with a statement on a writer store gives `trust_root_absent` (SGN-IMP-2).
 
 ### The statement of a bundle
 
@@ -170,7 +170,7 @@ If not, the result has status `failed` and one reason, `unsigned_content`. The `
 
 **SGN-IMP-5.** If each check passes, the result is the result of the same import with no statement on a store with no root key (BUN-IMP-3). The store does not keep the statement, and the result does not have it. A device store that later exports gives a bundle with no `statement` (SGN-STM-3).
 
-**SGN-IMP-6.** A compromise mark and a change of the key set apply to each later import. They do not remove or mark the content of an earlier import. The application knows the key of each bundle that it imported. After a compromise mark, the application decides which content it keeps, and it removes the other content with `gc_collect` (BUN-RMV-1).
+**SGN-IMP-6.** A compromise mark and a change of the key set apply to each later import. They do not remove or mark the content of an earlier import. The application knows the key of each bundle that it imported. After a compromise mark, the application decides which content it keeps, and it removes the other content with `gc_collect` (BUN-RMV-4).
 
 ### The rows of a device file
 
@@ -182,4 +182,4 @@ If not, the result has status `failed` and one reason, `unsigned_content`. The `
 | `statement_keys` | The RFC 8785 text of the key set document of the last `ok` `rotate_statement_keys` that changed the store, with its `signature`. A file with no such row has no key set |
 | `statement_compromised` | The RFC 8785 text of the list of the key IDs with a compromise mark, in ascending order of their code points. A file with no such row has no compromise mark |
 
-**SGN-DEV-2.** A store adds or changes these rows only in the `BEGIN IMMEDIATE` transaction of an `ok` `declare_statement_root` or `rotate_statement_keys` that changes the trust state. The two operations change no other row and no table. An import does not add, change or delete these rows (DEV-UPD-3), and `gc_collect` does not delete them (DEV-RMV-1). A file of an earlier version of the layout has none of these rows (DEV-MIG-1), and a store adds them to such a file only as this clause states (DEV-MIG-2). A reader of an earlier version of the layout does not read these rows. That reader does not do the checks of this document.
+**SGN-DEV-2.** A store adds or changes these rows only in the `BEGIN IMMEDIATE` transaction of an `ok` `declare_statement_root` or `rotate_statement_keys` that changes the trust state. The two operations change no other row and no table. An import does not add, change or delete these rows (DEV-UPD-3), and `gc_collect` does not delete them (DEV-RMV-1). A file of an earlier version of the layout has none of these rows (DEV-MIG-1), and a store adds them to such a file only as this clause states (DEV-MIG-5). A reader of an earlier version of the layout does not read these rows. That reader does not do the checks of this document.

@@ -85,12 +85,12 @@ The optional filter field `contains_any` is a compatible addition for 1.x (DSC-F
 
 Minor version 17 adds the operations `activate_set` and `active_set` (BUN-SET-1 to BUN-SET-7). This is a compatible addition, a new operation. These are the reasons:
 
-- An earlier 1.x release gives `unsupported` with `unsupported_operation` for the two operations (STS-MAL-4). It does not give a different result for an operation that it has.
-- A device store with no active set gives the results of minor version 16 for each operation. Rule 4 of BUN-RMV-1 adds a retained root of `gc_collect` only if the store has an active set.
+- An earlier 1.x release gives `unsupported` with `unsupported_operation` for the two operations (STS-MAL-5). It does not give a different result for an operation that it has.
+- At minor version 17, a device store with no active set gives the results of minor version 16 for each operation. Rule 4 of BUN-RMV-4 adds a retained root of `gc_collect` only if the store has an active set.
 - The request forms of the other operations, the statuses, the reasons, the canonical form and the bundle forms do not change. The device layout adds one optional `meta` row (DEV-SET-1), as "The device layout" permits.
 - Each vector outcome of 1.0.0 stays.
 
-A device store of release 1.0.0 opens a device file that has the `meta` row `active_set`, and it does not read the row. Its `gc_collect` does not keep the roots of the active set, unless they are retained roots of BUN-RMV-1 rules 1 to 3.
+A device store of release 1.0.0 opens a device file that has the `meta` row `active_set`, and it does not read the row. Its `gc_collect` does not keep the roots of the active set, unless they are retained roots of BUN-RMV-4 rules 1 to 3.
 
 ### Minor version 18 adds a text search filter
 
@@ -100,9 +100,13 @@ The optional `filter` field of `search_text` is a compatible addition for 1.x (C
 
 Minor version 19 reserves the operations `declare_statement_root` and `rotate_statement_keys` for the profile `aavanam/signed-bundle/v1` (RSV-LST-6). This is a compatible addition, two new operations. These are the reasons:
 
-- A store that does not declare the profile gives `unsupported` with `reserved_profile` for the two operations (RSV-RSP-1). An earlier 1.x release gives `unsupported` with `unsupported_operation` (STS-MAL-4). No earlier result that is `ok` changes.
+- A store that does not declare the profile gives `unsupported` with `reserved_profile` for the two operations (RSV-RSP-1). An earlier 1.x release gives `unsupported` with `unsupported_operation` (STS-MAL-5). No earlier result that is `ok` changes.
 - For a store that does not declare the profile, a bundle with the field `statement` gives `failed` with `field_type`, as on an earlier release (BUN-IMP-1, MIG-TRF-2).
 - The request forms of the other operations, the statuses, the canonical form and the bundle forms of the base profile do not change. No vector outcome of an earlier release changes.
+
+### Minor version 20 adds a read-only mode of the device store
+
+Minor version 20 adds optional read-only mode for the device store and the local output store (BUN-RO-1 to BUN-RO-4). It adds the reason `read_only_mode` and permits `unsupported` for `close_context` in this mode (BUN-RO-3). This is a compatible addition. A caller selects the mode at the open. In usual mode, a device store keeps the closure of the retained roots of the local output catalog (BUN-RMV-4). "The device layout" gives the SQLite rules.
 
 ## The bundle forms
 
@@ -156,9 +160,17 @@ Status: stable. Identity: `aavanam/device-sqlite/v1` (document 21).
 The evidence:
 
 - CI runs each vector on the device store of `reference/`, with the vectors of `reference/conformance/passing.txt` (`make check-device`). The vectors of `devices` import bundles into the two files and read them. The vectors `migration/device-delta-import-ok.json` and `migration/device-read-ok.json` open the two files of release 0.6.0 and read them.
-- No vector cites a clause of document 21, and a vector does not examine the tables, the column types or the bytes of a file. The Go tests of `reference/device` and `reference/internal/devicetest` check these parts: `layout_test.go` for the tables and the column types, and `release_test.go` for the files of release 0.6.0.
+- The vector `migration/device-read-only-refused.json` checks reads and the import refusal in read-only mode on the files of release 0.6.0. The other read-only vectors in `migration` check all other refusals in BUN-RO-3 and the check order in STS-MAL-5. The Go tests of `reference/device` and `reference/internal/devicetest` also check the tables, the column types and the file bytes.
 
-Compatible additions: a later version of the layout can add a table or a `meta` row. The three `meta` rows of the trust state of signed bundles are such an addition (SGN-DEV-1). A reader of an earlier version does not read them. A store of the later version opens a file of an earlier version (DEV-MIG-1, DEV-MIG-2). A reader of an earlier version reads a file of a later version, as DEV-LAY-6 states for the table `context_ends`.
+Compatible additions: a later version of the layout can add a table or a `meta` row. The three `meta` rows of the trust state of signed bundles are such an addition (SGN-DEV-1). A reader of an earlier version does not read them. A store of the later version opens a file of an earlier version (DEV-MIG-1, DEV-MIG-5). A reader of an earlier version reads a file of a later version, as DEV-LAY-6 states for the table `context_ends`.
+
+In the device layout, the mode of BUN-RO-1 applies to both files (DEV-RO-1). The caller selects the mode at the open. Existing callers use the usual mode.
+
+The output file can have catalog tables for candidates and publications (DEV-OUT-4). A store adds each table with its first row. An earlier output file with no catalog tables opens with an empty catalog.
+
+The Go device store supports `aavanam/device-sqlite/v1` files. This includes files from before `context_ends`. The Python reference store supports its device and output files from release 0.5.0 and later. These files have SQLite `user_version` 0. Python can read files that have no `removal_epoch` or `removals` table. Both implementations need the `capabilities` column of `contexts` to read a saved context.
+
+SQLite can create `-wal` and `-shm` files when it opens a write-ahead log database in a writable directory. DEV-RO-1 permits these files during a read-only open. The open fails if SQLite needs these files and cannot use or create them. A read-only open preserves the bytes of both database files.
 
 An incompatible change of the layout makes a new identity, for example `aavanam/device-sqlite/v2` (DEV-PRF-1).
 
@@ -192,7 +204,7 @@ The Go tools read a tag `v1.X.Y` as a promise of compatibility for each exported
 | `backend/core/jsontext` | Stable | The JSON value of `Store.Call` |
 | `backend/core/kinds` | Stable | The kind registry and `Profiles`, which `ops.New` and `ops.Store` use |
 | `backend/core/canon` | Stable | The canonical form and the reference digest (IDN-CAN-1, IDN-CAN-2) |
-| `reference/device` | Stable | The device store: `Create`, `Open` and the methods of `Store` |
+| `reference/device` | Stable | The device store: `Create`, `Open`, `OpenReadOnly` and the methods of `Store` |
 | `backend/core/check`, `backend/core/text` | Experimental | Operations of the core that `reference/device` also uses. `ops.Store.Call` is their stable entry point |
 | `backend/core/memstore`, `backend/core/storagetest` | Experimental | A storage and a test suite for tests |
 | `backend/conformance` | Experimental | The line protocol between the runner and a driver |

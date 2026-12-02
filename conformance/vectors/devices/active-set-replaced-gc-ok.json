@@ -2,7 +2,7 @@
   "format": "aavanam-vector/v1",
   "title": "After a later activate_set replaces the active set, gc_collect removes the content that only the old set kept",
   "clauses": [
-    "BUN-RMV-1",
+    "BUN-RMV-4",
     "BUN-SET-4",
     "BUN-SET-6",
     "LIF-GC-5",

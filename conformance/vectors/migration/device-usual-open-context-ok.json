@@ -1,0 +1,43 @@
+{
+  "format": "aavanam-vector/v1",
+  "title": "A device store in usual mode opens a read context",
+  "clauses": [
+    "BUN-RO-1",
+    "CTX-OPN-1",
+    "CTX-OPN-2"
+  ],
+  "provenance": {
+    "type": "spec",
+    "note": "The release defines the snapshot. CTX-OPN-2 gives one item for its root."
+  },
+  "profile": "aavanam/base/v1",
+  "release": "0.6.0",
+  "steps": [
+    {
+      "store": "device",
+      "operation": "open_context",
+      "request": {
+        "roots": [
+          {
+            "$ref": "s1"
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "s1"
+              }
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

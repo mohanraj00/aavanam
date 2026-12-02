@@ -39,11 +39,11 @@ var (
 )
 
 // Removal runs the contract tests of the removal methods of a storage (REL-RMV-4, LIF-GC-5, CTX-LIF-2).
-// `writer` tells if the storage is the storage of a writer store: it has a catalog and removal records.
-// A device store and a local output store have none (REL-RMV-1, BUN-RMV-2).
-func Removal(t *testing.T, open Open, writer bool) {
+// Only a writer store has removal records (REL-RMV-1). A writer store and a local output store have
+// a catalog (PUB-HED-1, DEV-OUT-4).
+func Removal(t *testing.T, open Open, writer, catalog bool) {
 	t.Run("RemovalKeepsTheRefs", func(t *testing.T) { removalKeepsRefs(t, open(t), writer) })
-	t.Run("Collection", func(t *testing.T) { collection(t, open(t), writer) })
+	t.Run("Collection", func(t *testing.T) { collection(t, open(t), catalog) })
 	t.Run("ContextLife", func(t *testing.T) { contextLife(t, open(t)) })
 	t.Run("RemovalIsAtomic", func(t *testing.T) { removalIsAtomic(t, open(t)) })
 }
@@ -209,14 +209,14 @@ func removalKeepsRefs(t *testing.T, s Backing, writer bool) {
 
 // LIF-GC-5: `gc_collect` takes objects with their `refs`, their stored closures, their deferred records,
 // the bytes that no object names and the candidates of the removed snapshots.
-func collection(t *testing.T, s Backing, writer bool) {
+func collection(t *testing.T, s Backing, catalog bool) {
 	fill(s)
 	update(s, func(tx ops.Tx) {
 		tx.PutObject(objectLayer)
 		tx.PutContext("ended", ops.ContextRecord{Roots: []string{refSnap, refLayer}}) // the storage keeps the closures
-		if writer {
-			tx.PutCandidate(ops.Candidate{ID: refArt, Snapshot: refSnap, Collection: "col", Policy: "p"})
+		if catalog {
 			tx.PutCandidate(ops.Candidate{ID: refSet, Snapshot: refSet, Collection: odd, Policy: "p"})
+			tx.PutCandidate(ops.Candidate{ID: refArt, Snapshot: refSnap, Collection: "col", Policy: "p"})
 			tx.Publish(ops.Publication{Candidate: refArt, Receipt: refSet, Collection: "col", Head: refSnap})
 			tx.Publish(ops.Publication{Candidate: refUnit, Receipt: refSet, Collection: odd, Head: refSet})
 		}
@@ -232,7 +232,7 @@ func collection(t *testing.T, s Backing, writer bool) {
 	if !r.HasSnapshot("col") || !r.HasLayer("base-col") {
 		t.Fatal("the store does not have the snapshot or the layer")
 	}
-	if writer {
+	if catalog {
 		if got := r.AllHeads(); !reflect.DeepEqual(got, map[string]string{"col": refSnap, odd: refSet}) {
 			t.Errorf("the heads of the store: %v", got)
 		}
@@ -251,7 +251,7 @@ func collection(t *testing.T, s Backing, writer bool) {
 		tx.DeleteDeferred(gone)
 		tx.DeleteBlobs([]string{digestQ, refArt}) // a digest that the store does not have changes nothing
 		tx.DeleteCandidates(nil)
-		if writer {
+		if catalog {
 			tx.DeleteCandidates([]string{refArt})
 		}
 		tx.DeleteObjects(nil)
@@ -288,7 +288,7 @@ func collection(t *testing.T, s Backing, writer bool) {
 	if got := refsOf(r.OwnObjects()); !reflect.DeepEqual(got, []string{refArt, refSet}) {
 		t.Errorf("the objects of the store: %v", got)
 	}
-	if writer {
+	if catalog {
 		if got := r.Candidates(); len(got) != 1 || got[0].ID != refSet {
 			t.Errorf("the candidates after the removal: %+v", got)
 		}

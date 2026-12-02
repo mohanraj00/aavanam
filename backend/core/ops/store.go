@@ -39,6 +39,11 @@ var Sections = []string{"serving", "evidence"}
 // writes has the operations that a device store refuses (BUN-IMP-6).
 var writes = map[string]bool{"put": true, "create_snapshot": true, "create_candidate": true, "publish": true}
 
+// modeWrites has the additional operations that can write to the device or output file (BUN-RO-3).
+var modeWrites = map[string]bool{"import": true, "open_context": true, "close_context": true,
+	"execution_inputs": true, "build_inputs": true, "activate_set": true, "gc_collect": true,
+	"declare_statement_root": true, "rotate_statement_keys": true}
+
 // storeReads has the operations that read the store and its catalog, not a read context (LIF-ITM-4).
 var storeReads = map[string]bool{"snapshot_changes": true, "item_history": true}
 
@@ -181,6 +186,12 @@ type Store struct {
 func New(role Role, storage Storage, registry *Registry) *Store {
 	return &Store{Role: role, Storage: storage, registry: registry, policies: map[string]Validator{},
 		cache: map[string]jsontext.Value{}, memo: map[memoKey]any{}}
+}
+
+// ReadOnly reports whether the backing store opened in read-only mode (BUN-RO-1).
+func (s *Store) ReadOnly() bool {
+	mode, ok := s.Storage.(interface{ ReadOnly() bool })
+	return ok && mode.ReadOnly()
 }
 
 // Accept registers the validator of an acceptance policy (PUB-RCP-1).
@@ -389,7 +400,7 @@ func empty(operation string) []jsontext.Member {
 const attempts = 4
 
 // Call returns the envelope of one call. The operation is the JSON value that names it. The request is
-// JSON text that no decoder changed (NET-TRN-2). The order of the checks is the order of STS-MAL-4.
+// JSON text that no decoder changed (NET-TRN-2). The order of the checks is the order of STS-MAL-5.
 func (s *Store) Call(ctx context.Context, operation jsontext.Value, request []byte) envelope.Envelope {
 	return s.run(ctx, operation, request, nil)
 }
@@ -465,16 +476,18 @@ func (s *Store) once(ctx context.Context, name string, operation jsontext.Value,
 	}()
 	switch {
 	case s.Role == Device && writes[name]:
-		Fail("read_only_store") // BUN-IMP-6: after STS-MAL-4, before the request
+		Fail("read_only_store") // BUN-IMP-6: after STS-MAL-5, before the request
 	case strings.HasPrefix(name, "producer_") && s.Role != Writer:
-		Fail("producer_section_absent") // PRD-SEC-1: after STS-MAL-4, before the request
+		Fail("producer_section_absent") // PRD-SEC-1: after STS-MAL-5, before the request
 	case (name == "remove" || name == "removals") && s.Role != Writer, name == "gc_collect" && s.Role == Output,
 		(name == "activate_set" || name == "active_set") && s.Role != Device:
-		Fail("unsupported_role") // REL-RMV-1, LIF-GC-1, BUN-SET-1: after STS-MAL-4, before the request
+		Fail("unsupported_role") // REL-RMV-1, LIF-GC-1, BUN-SET-1: after STS-MAL-5, before the request
 	case trustOperations[name] && s.Role != Device:
-		Fail("unsupported_role") // SGN-PRF-4: after STS-MAL-4, before the request
+		Fail("unsupported_role") // SGN-PRF-4: after STS-MAL-5, before the request
 	case handler == nil:
 		Fail("unsupported_operation") // a store that does not have each operation of the base profile
+	case (writes[name] || modeWrites[name]) && s.ReadOnly():
+		Fail("read_only_mode") // BUN-RO-3: after the role checks, before request validation
 	}
 	if formError != nil {
 		Fail(formError.Codes...) // NET-TRN-2

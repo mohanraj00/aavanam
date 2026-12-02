@@ -3,7 +3,7 @@
   "title": "A device store gives unsupported_role for remove and does not read the request",
   "clauses": [
     "REL-RMV-1",
-    "STS-MAL-4"
+    "STS-MAL-5"
   ],
   "provenance": {
     "type": "spec",

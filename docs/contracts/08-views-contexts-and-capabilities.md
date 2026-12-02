@@ -61,7 +61,7 @@ A `put`, a `publish`, an `import` (BUN-UPD-3) and a `gc_collect` (LIF-GC-5) do n
 
 **CTX-LIF-5.** After a read context ends, each operation that names its identity in the field `context` MUST give status `failed` with one reason, `context_expired`, and no items. An identity that the store did not give has the same result. The store checks this after the form of the request and before the other checks of the request. An ended context does not open again, and the store MUST NOT give its identity to a different context. To continue, the application opens a new context.
 
-**CTX-LIF-6.** Each member of an open read context is a retained root of `gc_collect` (LIF-GC-2, BUN-RMV-1). Thus `gc_collect` does not remove an object or bytes that an open context reads, and each operation in an open context gives the same result before and after it. After a context ends, it retains no object.
+**CTX-LIF-6.** Each member of an open read context is a retained root of `gc_collect` (LIF-GC-2, BUN-RMV-4). Thus `gc_collect` does not remove an object or bytes that an open context reads, and each operation in an open context gives the same result before and after it. After a context ends, it retains no object.
 
 ### Projected contexts and capabilities
 

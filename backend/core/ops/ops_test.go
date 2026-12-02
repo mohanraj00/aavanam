@@ -296,7 +296,7 @@ func call(s *ops.Store, operation, request string) string {
 	return e.Status + " " + strings.Join(codes, ",") + context + items
 }
 
-// STS-MAL-4: the operation, then the role of the store, then the input.
+// STS-MAL-5: the operation, then the role of the store, then the input.
 func TestCheckOrder(t *testing.T) {
 	ok := func(c *ops.Call) envelope.Envelope { return c.Result(nil) }
 	handlers := map[string]ops.Handler{"put": ok, "get": ok, "producer_get": ok, "item_history": ok, "remove": ok, "removals": ok,

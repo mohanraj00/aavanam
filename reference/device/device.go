@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -38,7 +39,7 @@ const (
 
 // contextEnds is the table of the end of the declared life of a read context (DEV-LAY-6). A file of an
 // earlier version of the layout does not have it. The store adds it in the transaction that adds its first
-// row (DEV-MIG-2), so an open and a read do not change such a file (DEV-MIG-4).
+// row (DEV-MIG-5), so an open and a read do not change such a file (DEV-MIG-4).
 const contextEnds = `CREATE TABLE IF NOT EXISTS main.context_ends (id TEXT PRIMARY KEY, expires INTEGER NOT NULL)`
 
 // tables has the tables of both files (DEV-LAY-3, DEV-OUT-1). The indexes are not tables.
@@ -103,15 +104,16 @@ func Create(dir string) error {
 
 // Store is one store of the layout: the device store, or its local output store.
 type Store struct {
-	db      *sql.DB
-	role    string
-	schemas []string // the schemas that a read uses: "main", and "device" for the local output store
+	db       *sql.DB
+	role     string
+	readOnly bool
+	schemas  []string // the schemas that a read uses: "main", and "device" for the local output store
 	// heads has the declared columns and the number of rows of each table that this open of the store
 	// parsed (ops.RowCache). The layout has no column for them (DEV-LAY-3), so a new open parses the
 	// payload of a table one time, and reads its rows from `table_rows` after that.
 	heads sync.Map // digest, then tableHead
 	// output is the local output store of the device store, or nil. `gc_collect` reads its objects and its
-	// open read contexts (BUN-RMV-1).
+	// open read contexts (BUN-RMV-4).
 	output *Store
 	// known is the removal count of the device file at the last call of this open (DEV-RMV-2). If the
 	// count changes, a transaction of DEV-RMV-1 removed content, and the open drops its table heads.
@@ -149,16 +151,31 @@ type tableHead struct {
 // Open opens the device store and the local output store of a directory. It checks the `meta` rows
 // and the declared type of `objects.kind` in each file (DEV-PRF-2, DEV-LAY-2 rule 2).
 func Open(dir string) (device, output *Store, err error) {
+	return openStores(dir, false)
+}
+
+// OpenReadOnly opens both existing files without write access (DEV-RO-1).
+// For an operation that needs a context, use the identity of an existing open context (BUN-RO-4).
+func OpenReadOnly(dir string) (device, output *Store, err error) {
+	return openStores(dir, true)
+}
+
+func openStores(dir string, readOnly bool) (device, output *Store, err error) {
 	// The attachment is a file URI. A relative path in it would give a URI authority, so the path is absolute.
 	if dir, err = filepath.Abs(dir); err != nil {
 		return nil, nil, err
 	}
 	devicePath, outputPath := filepath.Join(dir, DeviceFile), filepath.Join(dir, OutputFile)
-	options := "?_pragma=busy_timeout(10000)&_txlock=immediate" // DEV-UPD-1: BEGIN IMMEDIATE
-	device = &Store{db: sql.OpenDB(connector{dsn: devicePath + options}), role: "device", schemas: []string{"main"}}
+	dsn := func(path string) string {
+		if readOnly {
+			return (&url.URL{Scheme: "file", Path: path, RawQuery: "mode=ro&_pragma=busy_timeout(10000)"}).String()
+		}
+		return path + "?_pragma=busy_timeout(10000)&_txlock=immediate" // DEV-UPD-1: BEGIN IMMEDIATE
+	}
+	device = &Store{db: sql.OpenDB(connector{dsn: dsn(devicePath)}), role: "device", readOnly: readOnly, schemas: []string{"main"}}
 	// DEV-OUT-2: the output file reads the device file through a read-only attachment.
 	attach := (&url.URL{Scheme: "file", Path: devicePath, RawQuery: "mode=ro"}).String()
-	output = &Store{db: sql.OpenDB(connector{dsn: outputPath + options, attach: attach}), role: "output",
+	output = &Store{db: sql.OpenDB(connector{dsn: dsn(outputPath), attach: attach}), role: "output", readOnly: readOnly,
 		schemas: []string{"main", "device"}}
 	for _, s := range []*Store{device, output} {
 		if err = s.checkLayout(); err != nil {
@@ -170,6 +187,9 @@ func Open(dir string) (device, output *Store, err error) {
 	device.output = output
 	return device, output, nil
 }
+
+// ReadOnly reports the mode of this open (DEV-RO-1).
+func (s *Store) ReadOnly() bool { return s.readOnly }
 
 // Close closes the connections of the store.
 func (s *Store) Close() error { return s.db.Close() }
@@ -430,20 +450,14 @@ func (v view) HasLayer(collection string) bool {
 	return false
 }
 
-// A device store and its local output store have no catalog, no section, no gate and no producer
-// section (BUN-IMP-6, PRD-SEC-1).
+// Only the local output store has a catalog (DEV-OUT-4). Neither store has a section, a gate or
+// a producer section (PUB-SEC-1, PRD-SEC-1).
 
 func (v view) Removals() []ops.RemovalRecord                { return nil }
 func (v view) HasRemoval(string) bool                       { return false }
 func (v view) RemovedRefs() []string                        { return nil }
-func (v view) AllHeads() map[string]string                  { return map[string]string{} }
-func (v view) Candidates() []ops.Candidate                  { return nil }
-func (v view) Heads([]string) map[string]string             { return map[string]string{} }
 func (v view) Section(string) (string, bool)                { return "", false }
 func (v view) Gated(string) bool                            { return false }
-func (v view) Candidate(string) (ops.Candidate, bool)       { return ops.Candidate{}, false }
-func (v view) Published(string) bool                        { return false }
-func (v view) Publications(string) []ops.Publication        { return nil }
 func (v view) ProducerObject(string, string) ([]byte, bool) { return nil, false }
 func (v view) ProducerRemoved(string, string) bool          { return false }
 func (v view) ProducerRemovals(string) []ops.Removal        { return nil }
@@ -557,35 +571,40 @@ func (v view) Naming(digest string) []string {
 // the `refs` of each object that it removes (DEV-RMV-1). Thus each reference of the closure of a root of an
 // open context names an object, and the content has no reference with no object (REL-RMV-8).
 const members = `SELECT DISTINCT c.member FROM main.contexts x, json_each(x.roots) r
-	JOIN main.closures c ON c.root = unhex(substr(r.value, 8)) WHERE x.id = ?`
+	JOIN main.closures c ON c.root = unhex(substr(r.value, 8)) WHERE x.id = ?1`
+
+// uncachedRoots selects the context roots whose closures the store must walk
+// (DEV-LAY-4, BUN-RO-2 and MIG-STG-4).
+const uncachedRoots = `SELECT r.value FROM main.contexts x, json_each(x.roots) r WHERE x.id = ?1
+	AND NOT EXISTS (SELECT 1 FROM main.closures c WHERE c.root = unhex(substr(r.value, 8)))`
 
 func (v view) IsMember(context, ref string) bool {
-	var n int
-	err := v.q.QueryRowContext(v.ctx, `SELECT 1 FROM (`+members+`) WHERE member = ? LIMIT 1`, context, key(ref)).Scan(&n)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		ops.Raise(err)
+	// An empty string means a cache hit. Check the hit and the missing roots in
+	// one query so a concurrent cache fill cannot hide a member.
+	roots := v.strings(`SELECT '' FROM (`+members+`) WHERE member = ?2 UNION ALL `+uncachedRoots, context, key(ref))
+	if len(roots) == 0 {
+		return false
 	}
-	return err == nil
+	if slices.Contains(roots, "") {
+		return true
+	}
+	_, found := ops.ClosureIn(v, roots)[ref]
+	return found
 }
 
 func (v view) Members(context string) []string {
-	rows, err := v.q.QueryContext(v.ctx, members+` ORDER BY c.member`, context)
-	if err != nil {
-		ops.Raise(err)
+	// Check for missing roots first. A concurrent cache fill can then add rows
+	// to the second query, and the set below removes duplicates.
+	roots := v.strings(uncachedRoots, context)
+	out := v.own(members+` ORDER BY c.member`, context)
+	if len(roots) == 0 {
+		return out
 	}
-	defer rows.Close()
-	var out []string
-	for rows.Next() {
-		var b []byte
-		if err := rows.Scan(&b); err != nil {
-			ops.Raise(err)
-		}
-		out = append(out, refOf(b))
+	all := ops.ClosureIn(v, roots)
+	for _, ref := range out {
+		all[ref] = struct{}{}
 	}
-	if err := rows.Err(); err != nil {
-		ops.Raise(err)
-	}
-	return out
+	return ops.Sorted(all)
 }
 
 // hexList returns the JSON list of the hexadecimal digits of each reference, for `json_each`.
@@ -981,8 +1000,6 @@ var errNoCatalog = errors.New("a device store has no catalog, no section, no gat
 
 func (t tx) PutRemoval(ops.RemovalRecord)               { ops.Raise(errNoCatalog) }
 func (t tx) DeclareSection(string, string)              { ops.Raise(errNoCatalog) }
-func (t tx) PutCandidate(ops.Candidate)                 { ops.Raise(errNoCatalog) }
-func (t tx) Publish(ops.Publication)                    { ops.Raise(errNoCatalog) }
 func (t tx) PutProducerObject(string, string, []byte)   { ops.Raise(errNoCatalog) }
 func (t tx) DeleteProducerObject(string, string)        { ops.Raise(errNoCatalog) }
 func (t tx) PutProducerRemoval(string, ops.Removal)     { ops.Raise(errNoCatalog) }
@@ -1020,7 +1037,7 @@ func (t tx) PutContext(id string, record ops.ContextRecord) {
 	t.exec(`INSERT INTO main.contexts (id, roots, capabilities) VALUES (?, ?, ?)`, id, list(record.Roots),
 		list(record.Capabilities))
 	if record.Expires != 0 { // DEV-LAY-6: only a context with a declared life has a row
-		t.exec(contextEnds) // DEV-MIG-2: a file of an earlier version gets the table with its first row
+		t.exec(contextEnds) // DEV-MIG-5: a file of an earlier version gets the table with its first row
 		t.exec(`INSERT INTO main.context_ends (id, expires) VALUES (?, ?)`, id, record.Expires)
 	}
 }
@@ -1091,14 +1108,7 @@ func (t tx) DeleteBlobs(digests []string) {
 	}
 }
 
-// DeleteCandidates has no candidate to remove: a device store has no catalog (BUN-RMV-2).
-func (t tx) DeleteCandidates(ids []string) {
-	if len(ids) > 0 {
-		ops.Raise(errNoCatalog)
-	}
-}
-
-// ImportRoots returns each root of each `imports` row (ops.ImportLog, BUN-RMV-1).
+// ImportRoots returns each root of each `imports` row (ops.ImportLog, BUN-RMV-4).
 func (t deviceTx) ImportRoots() []string {
 	rows, err := t.q.QueryContext(t.ctx, `SELECT roots FROM main.imports ORDER BY seq`)
 	if err != nil {
@@ -1168,7 +1178,7 @@ func (v view) ActiveSet() (string, []string, bool) {
 
 // PutActiveSet adds or replaces the `meta` row `active_set` in the transaction of `activate_set`, and
 // changes no other row (ops.ActiveSetWriter, DEV-SET-2). The first such transaction adds the row to a
-// file of an earlier version (DEV-MIG-2).
+// file of an earlier version (DEV-MIG-5).
 func (t deviceTx) PutActiveSet(id string, roots []string) {
 	record := canon.Canonical(jsontext.O(jsontext.M("set_id", jsontext.S(id)), jsontext.M("roots", jsontext.Strings(roots))))
 	t.exec(`INSERT INTO main.meta (key, value) VALUES ('active_set', ?)

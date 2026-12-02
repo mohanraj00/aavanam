@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"database/sql"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -13,6 +14,8 @@ import (
 
 	"github.com/mohanraj00/aavanam/backend/core/ops"
 	"github.com/mohanraj00/aavanam/backend/core/storagetest"
+	"modernc.org/sqlite"
+	sqlite3 "modernc.org/sqlite/lib"
 )
 
 func open(t *testing.T) (string, *Store, *Store) {
@@ -30,6 +33,72 @@ func open(t *testing.T) (string, *Store, *Store) {
 }
 
 func ref(n byte) string { return "sha256:" + strings.Repeat(string("0123456789abcdef"[n]), 64) }
+
+// DEV-RO-1: SQLite refuses a write on each main connection, even in a writable directory.
+func TestReadOnlyConnections(t *testing.T) {
+	dir := t.TempDir()
+	if dev, out, err := OpenReadOnly(dir); err == nil {
+		dev.Close()
+		out.Close()
+		t.Fatal("a directory with no database files opened")
+	}
+	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {
+		t.Fatalf("a refused open changed the empty directory: %v, %v", entries, err)
+	}
+	if err := Create(dir); err != nil {
+		t.Fatal(err)
+	}
+	dev, out, err := OpenReadOnly(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dev.Close()
+	defer out.Close()
+	for _, s := range []*Store{dev, out} {
+		_, err := s.db.Exec("INSERT INTO meta (key, value) VALUES ('test', 'write')")
+		var failure *sqlite.Error
+		if !errors.As(err, &failure) || failure.Code() != sqlite3.SQLITE_READONLY {
+			t.Errorf("%s file: write gave %v, want SQLITE_READONLY", s.role, err)
+		}
+	}
+}
+
+// DEV-RO-1: the open fails if SQLite needs to create WAL sidecar files and cannot create them.
+func TestReadOnlyWALInDirectoryWithoutWritePermission(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root can write to the directory")
+	}
+	dir := t.TempDir()
+	if err := Create(dir); err != nil {
+		t.Fatal(err)
+	}
+	checkFiles := func() {
+		t.Helper()
+		entries, err := os.ReadDir(dir)
+		if err != nil || len(entries) != 2 || entries[0].Name() != DeviceFile || entries[1].Name() != OutputFile {
+			t.Fatalf("want only the two database files, got %v, %v", entries, err)
+		}
+	}
+	checkFiles()
+	before := fileDigests(t, dir)
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := os.Chmod(dir, 0o700); err != nil {
+			t.Error(err)
+		}
+	})
+	if dev, out, err := OpenReadOnly(dir); err == nil {
+		dev.Close()
+		out.Close()
+		t.Fatal("the WAL files opened without sidecars or permission to create them")
+	}
+	checkFiles()
+	if fileDigests(t, dir) != before {
+		t.Error("the refused open changed a database file")
+	}
+}
 
 // A file with a different `meta` row is not a store of the layout (DEV-PRF-2).
 func TestOpenChecksMeta(t *testing.T) {
@@ -188,14 +257,14 @@ func TestOpenRelativeDirectory(t *testing.T) {
 	}
 }
 
-// The contract of the removal methods of a storage, on the device file and on the output file. A device
-// store and a local output store have no catalog and no removal record (BUN-RMV-2, DEV-RMV-1).
+// The contract of the removal methods of a storage, on the device file and on the output file.
+// Only the output file has a catalog (DEV-OUT-4). Neither file has removal records (REL-RMV-1).
 func TestRemovalContract(t *testing.T) {
 	t.Run("Device", func(t *testing.T) {
-		storagetest.Removal(t, func(t *testing.T) storagetest.Backing { _, dev, _ := open(t); return dev }, false)
+		storagetest.Removal(t, func(t *testing.T) storagetest.Backing { _, dev, _ := open(t); return dev }, false, false)
 	})
 	t.Run("Output", func(t *testing.T) {
-		storagetest.Removal(t, func(t *testing.T) storagetest.Backing { _, _, out := open(t); return out }, false)
+		storagetest.Removal(t, func(t *testing.T) storagetest.Backing { _, _, out := open(t); return out }, false, true)
 	})
 }
 
@@ -213,7 +282,7 @@ func fileDigests(t *testing.T, dir string) [2][sha256.Size]byte {
 	return out
 }
 
-// DEV-MIG-1, DEV-MIG-2, DEV-MIG-4 and DEV-LAY-6: a file of an earlier version of the layout has no table
+// DEV-MIG-1, DEV-MIG-5, DEV-MIG-4 and DEV-LAY-6: a file of an earlier version of the layout has no table
 // `context_ends`. The open and the reads do not change a byte of the two files, and each context of the
 // file has no declared life. An update with no declared life does not add the table. The update that adds
 // the first row of the table adds the table, and the table `contexts` keeps its three columns.
@@ -283,13 +352,13 @@ func TestEarlierFileGetsContextEndsWithItsFirstRow(t *testing.T) {
 			tx.DeleteContexts([]string{"plain"})
 		})
 		if tables(s) != 0 {
-			t.Errorf("%s: an update with no declared life added the table context_ends (DEV-MIG-2)", s.role)
+			t.Errorf("%s: an update with no declared life added the table context_ends (DEV-MIG-5)", s.role)
 		}
 		s.Session(context.Background()).Update(func(tx ops.Tx) {
 			tx.PutContext("new", ops.ContextRecord{Expires: 5})
 		})
 		if tables(s) != 1 {
-			t.Errorf("%s: the update that adds the first row did not add the table context_ends (DEV-MIG-2)", s.role)
+			t.Errorf("%s: the update that adds the first row did not add the table context_ends (DEV-MIG-5)", s.role)
 		}
 		r := s.Session(context.Background())
 		if record, ok := r.Context("old"); !ok || record.Expires != 0 {

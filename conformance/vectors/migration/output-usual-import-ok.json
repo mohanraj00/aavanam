@@ -1,0 +1,71 @@
+{
+  "format": "aavanam-vector/v1",
+  "title": "A local output store in usual mode imports a delta bundle",
+  "clauses": [
+    "BUN-RO-1",
+    "MIG-TRF-1",
+    "BUN-IMP-8",
+    "BUN-DLT-4",
+    "BUN-DLT-5"
+  ],
+  "provenance": {
+    "type": "spec",
+    "note": "The device store has the base roots of the delta bundle. BUN-DLT-5 gives the four new descriptors."
+  },
+  "profile": "aavanam/base/v1",
+  "release": "0.6.0",
+  "steps": [
+    {
+      "store": "output",
+      "operation": "import",
+      "request": {
+        "bundle": {
+          "$bundle": "x2"
+        }
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "s2"
+              }
+            }
+          },
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "u2"
+              }
+            }
+          },
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "b2"
+              }
+            }
+          },
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "d2"
+              }
+            }
+          }
+        ],
+        "unordered": true
+      }
+    }
+  ]
+}

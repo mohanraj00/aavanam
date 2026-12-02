@@ -1,0 +1,90 @@
+{
+  "format": "aavanam-vector/v1",
+  "title": "A local output store in usual mode creates a candidate",
+  "clauses": [
+    "BUN-RO-1",
+    "BUN-IMP-8",
+    "DEV-OUT-4",
+    "PUB-HED-1",
+    "PUB-CND-2",
+    "PUB-CND-3",
+    "PUB-CND-4"
+  ],
+  "provenance": {
+    "type": "spec",
+    "note": "The local output store reads the snapshot of its device store (BUN-IMP-8). Its catalog has no head (PUB-HED-1). PUB-CND-3 gives the candidate identity."
+  },
+  "profile": "aavanam/device-sqlite/v1",
+  "release": "0.6.0",
+  "steps": [
+    {
+      "store": "output",
+      "operation": "put",
+      "request": {
+        "descriptors": [
+          {
+            "as": "output_chk",
+            "value": {
+              "descriptor_profile": "aavanam/base/v1",
+              "kind": "check",
+              "subject": {
+                "$ref": "d1"
+              },
+              "check_profile": "sample/check/v1",
+              "outcome": "pass",
+              "scope": {},
+              "origin": "example/checker"
+            }
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "chk"
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "store": "output",
+      "operation": "create_candidate",
+      "request": {
+        "snapshot": {
+          "$ref": "s1"
+        },
+        "checks": [
+          {
+            "$ref": "chk"
+          }
+        ],
+        "policy": "example/review-board/v1",
+        "expected_head": null
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "candidate": {
+                "$ref": "k1"
+              },
+              "collection": "sample-manual"
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

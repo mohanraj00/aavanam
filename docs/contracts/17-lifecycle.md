@@ -85,7 +85,7 @@ If the request has `kinds`, only a candidate whose kind is in `kinds` gives an i
 
 ### Retained roots and removal
 
-**LIF-GC-1.** `gc_collect` removes the objects and the payload bytes that no retained root reaches. A writer store and a device store support it. On a local output store, `gc_collect` MUST give status `unsupported` with one reason, `unsupported_role`. The store checks the role after the operation (STS-MAL-4) and before the request. The request can have the field `roots`, a set of references (KND-SCH-5), with zero or more values. If the request has a different field, the result is `failed` with `unknown_field`. If a value occurs again in `roots`, the result is `failed` with `field_count`. If `roots` is not a list of references, the result is `failed` with `field_type`. The store checks these in this order, as in PUB-CND-1. The result has no items, and the store does not change.
+**LIF-GC-1.** `gc_collect` removes the objects and the payload bytes that no retained root reaches. A writer store and a device store support it. On a local output store, `gc_collect` MUST give status `unsupported` with one reason, `unsupported_role`. The store checks the role after the operation (STS-MAL-5) and before the request. The request can have the field `roots`, a set of references (KND-SCH-5), with zero or more values. If the request has a different field, the result is `failed` with `unknown_field`. If a value occurs again in `roots`, the result is `failed` with `field_count`. If `roots` is not a list of references, the result is `failed` with `field_type`. The store checks these in this order, as in PUB-CND-1. The result has no items, and the store does not change.
 
 **LIF-GC-2.** The retained roots of a writer store are these objects, and no other object:
 
@@ -95,7 +95,7 @@ If the request has `kinds`, only a candidate whose kind is in `kinds` gives an i
 4. Each member of each open read context (CTX-LIF-6).
 5. Each value of `roots`.
 
-BUN-RMV-1 gives the retained roots of a device store. The retained set is the closure of the retained roots (KND-DEP-3). The closure follows the kept `refs` of a removed object (REL-RMV-8).
+BUN-RMV-4 gives the retained roots of a device store. The retained set is the closure of the retained roots (KND-DEP-3). The closure follows the kept `refs` of a removed object (REL-RMV-8).
 
 **LIF-GC-3.** A snapshot that a later head replaced is not a retained root. A lock, a layer (LYR-DEF-3), a retrieval index (IDX-DEF-1) and a descriptor that no snapshot names yet are not retained roots either. A check of a candidate is in the retained set only if a retained root reaches it, for example through a RelationSet of the snapshot of the candidate. The application names each such object in `roots` to keep it, or it keeps a read context open on it. A lease that keeps a root for a declared period stays reserved (RSV-LST-1). An application SHOULD NOT call `gc_collect` while a writer prepares a snapshot. If it does, the next write of that writer gives `missing_target` or `unknown_ref` for a removed object, and the writer writes the object again.
 

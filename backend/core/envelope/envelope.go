@@ -83,7 +83,7 @@ type Envelope struct {
 	Reasons   []Reason
 	Operation jsontext.Value // the operation name, or null if the call gave no name
 	Context   jsontext.Value // the identity of the read context, or null
-	HasItems  bool           // an envelope of STS-MAL-4 has no item list
+	HasItems  bool           // an envelope of STS-MAL-5 has no item list
 	Items     []Item
 	Fields    []jsontext.Member // the fields that the operation adds, for example `document`
 }
