@@ -440,7 +440,7 @@ def main(argv: list[str] | None = None) -> int:
     finally:
         for server in servers.values():
             server.shutdown()  # no new connection
-        jobs.drain(STORE_TIMEOUT + 10)  # each active call appends its record before the file closes
+        jobs.drain(2 * STORE_TIMEOUT + 10)  # a put calls the store two times, then appends its record
         for server in servers.values():
             server.server_close()
             os.unlink(server.server_address)
