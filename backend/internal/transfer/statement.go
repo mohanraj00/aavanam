@@ -174,7 +174,7 @@ func isDigests(v jsontext.Value) bool { return ops.IsRefs(v) && !ops.HasDuplicat
 
 // isStatement checks the form of a statement (SGN-STM-1).
 func isStatement(v jsontext.Value) bool {
-	if !only(v, []string{"format", "roots", "time", "key_id", "signature"}, []string{"base", "filter", "withheld"}) ||
+	if !only(v, []string{"format", "roots", "time", "key_id", "signature"}, []string{"base", "filter", "withheld", "requires"}) ||
 		!jsontext.IsIJSON(v) {
 		return false
 	}
@@ -188,6 +188,9 @@ func isStatement(v jsontext.Value) bool {
 		return false
 	}
 	if withheld, ok := v.Get("withheld"); ok && !isDigests(withheld) {
+		return false
+	}
+	if requires, ok := v.Get("requires"); ok && !isDigests(requires) { // SGN-STM-5: one or more references, no duplicate
 		return false
 	}
 	return isTime(field(v, "time")) && isKeyID(field(v, "key_id")) && isSignature(field(v, "signature"))
@@ -395,6 +398,8 @@ type trustError string
 func (e trustError) Error() string { return string(e) }
 
 const errNoTrust = trustError("the storage of the device store has no trust state (SGN-KEY-1)")
+
+const errNoRequirements = trustError("the storage of the device store has no requirement record (SGN-SET-1)")
 
 // DeclareStatementRoot is the operation `declare_statement_root` (SGN-KEY-2, SGN-KEY-3).
 func DeclareStatementRoot(c *ops.Call) envelope.Envelope {

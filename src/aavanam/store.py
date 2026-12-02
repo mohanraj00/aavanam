@@ -93,6 +93,7 @@ CREATE TABLE IF NOT EXISTS removals (sequence INTEGER PRIMARY KEY, ref TEXT NOT 
 CREATE TABLE IF NOT EXISTS imports (seq INTEGER PRIMARY KEY, roots TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS active_set (id INTEGER PRIMARY KEY CHECK (id = 1), set_id TEXT NOT NULL, roots TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS statement_trust (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS requirements (root TEXT NOT NULL, required TEXT NOT NULL, PRIMARY KEY (root, required));
 CREATE TABLE IF NOT EXISTS removal_epoch (id INTEGER PRIMARY KEY CHECK (id = 1), epoch INTEGER NOT NULL);
 INSERT OR IGNORE INTO removal_epoch VALUES (1, 0);
 """
@@ -471,10 +472,11 @@ def is_digests(value) -> bool:
 
 def is_statement(value) -> bool:
     """The form of a statement (SGN-STM-1)."""
-    return (isinstance(value, dict) and set(value) - {'base', 'filter', 'withheld'} == {'format', 'roots', 'time', 'key_id', 'signature'}
+    return (isinstance(value, dict) and set(value) - {'base', 'filter', 'withheld', 'requires'} == {'format', 'roots', 'time', 'key_id', 'signature'}
             and is_ijson(value)
             and value['format'] == STATEMENT_FORMAT and is_refs(value['roots']) and ('base' not in value or is_refs(value['base']))
             and ('filter' not in value or is_filter(value['filter'])) and ('withheld' not in value or is_digests(value['withheld']))
+            and ('requires' not in value or is_digests(value['requires']))  # SGN-STM-5: one or more references, no duplicate
             and is_time(value['time']) and is_key_id(value['key_id']) and is_signature(value['signature']))
 
 
@@ -887,17 +889,18 @@ class Store:
                            ('producer_removals', "producer || ' ' || sequence || ' ' || key || ' ' || time || ' ' || reason"),
                            ('removals', "sequence || ' ' || ref || ' ' || kind || ' ' || time || ' ' || reason"),
                            ('active_set', "set_id || ' ' || roots"),
-                           ('statement_trust', "key || ' ' || value")):
-            if table in ('active_set', 'removals', 'statement_trust') and not self.has_table(table):
+                           ('statement_trust', "key || ' ' || value"),
+                           ('requirements', "root || ' ' || required")):
+            if table in ('active_set', 'removals', 'statement_trust', 'requirements') and not self.has_table(table):
                 continue
             for (value,) in self.db.execute(f'SELECT {key} FROM {table} ORDER BY {key}'):
                 h.update(f'{table}:{value}\n'.encode())
         return h.hexdigest()
 
-    def write(self, objects: dict[str, dict], blobs: dict[str, bytes], withheld=frozenset(), imported=None) -> None:
+    def write(self, objects: dict[str, dict], blobs: dict[str, bytes], withheld=frozenset(), imported=None, requirements=()) -> None:
         """Write the objects and bytes in one transaction: all or none (STS-MAL-2). `imported` has the roots of an
         import on a device store. The transaction also records them, so no `gc_collect` of a different open reads the
-        content with no imported root (BUN-RMV-4)."""
+        content with no imported root (BUN-RMV-4). `requirements` has the pairs of the import (SGN-SET-1)."""
         self.begin()
         try:
             batch = objects  # BUN-IMP-10: keep each descriptor for failure attribution
@@ -940,6 +943,7 @@ class Store:
             self.db.executemany('INSERT OR IGNORE INTO deferred VALUES (?, ?)', deferred)
             if imported is not None:
                 self.db.execute('INSERT INTO imports (roots) VALUES (?)', (json.dumps(imported),))
+            self.db.executemany('INSERT OR IGNORE INTO requirements VALUES (?, ?)', requirements)  # SGN-SET-1: no pair two times
             self.db.execute('COMMIT')
             self.gone = None  # a put of a removed descriptor adds the object again (REL-RMV-11)
         except BaseException:
@@ -1429,7 +1433,7 @@ class Store:
         return out
 
     def commit_batch(self, operation: str, checked: list, data: dict[str, bytes], whole: list[dict] = (), withheld=frozenset(),
-                     imported=None) -> dict:
+                     imported=None, requirements=()) -> dict:
         """Write the batch if each descriptor passed, or return the refusal (STS-ENV-5, STS-MAL-2)."""
         bad = [c for c in checked if 'status' in c] + list(whole)
         if bad:
@@ -1440,7 +1444,7 @@ class Store:
         blobs = {p['digest']: data[p['digest']] for c in checked for p in d.payloads(c) if p['digest'] in data}
         try:
             if imported is not None:
-                self.write(objects, blobs, withheld, imported)
+                self.write(objects, blobs, withheld, imported, requirements)
             elif withheld:
                 self.write(objects, blobs, withheld)
             else:
@@ -1814,7 +1818,11 @@ class Store:
         if 'statement' in bundle and not absent and not any('status' in c for c in checked):
             self.signed_content(bundle['statement'], checked, data)  # SGN-IMP-4: after the checks of BUN-IMP-2
         imported = bundle['roots'] if self.role == 'device' else None  # BUN-RMV-4: the roots of each ok import
-        out = self.commit_batch('import', checked, data, absent, withheld, imported)
+        statement = bundle.get('statement') or {}
+        # SGN-SET-1: only a device store keeps the pairs of each root of the statement with each required root
+        requirements = [(r, q) for r in statement['roots'] for q in statement['requires']] \
+            if self.role == 'device' and 'requires' in statement else []
+        out = self.commit_batch('import', checked, data, absent, withheld, imported, requirements)
         if out['status'] != 'ok':  # BUN-IMP-4
             return self.envelope('import', out['status'], out['reasons'], [])
         return self.envelope('import', 'ok', [], out['items'])
@@ -2686,10 +2694,30 @@ class Store:
             status, reasons = summary(outcomes, 'activate_set')
             raise Failure(status, reasons)
         value = (request['set_id'], json.dumps(roots))
+
+        def change():
+            self.requirement_check(roots)  # SGN-SET-3: in the transaction of BUN-SET-4
+            self.db.execute('INSERT OR REPLACE INTO active_set (id, set_id, roots) VALUES (1, ?, ?)', value)
         if self.db.execute('SELECT set_id, roots FROM active_set WHERE id = 1').fetchone() != value:
             # BUN-SET-4: begin() runs the call again if a different open removed content after the checks.
-            self.transaction(lambda: self.db.execute('INSERT OR REPLACE INTO active_set (id, set_id, roots) VALUES (1, ?, ?)', value))
+            self.transaction(change)
+        else:
+            self.requirement_check(roots)  # the store does not change, so one read is enough
         return self.envelope('activate_set', 'ok', [], [item(ref=r) for r in roots])
+
+    def requirement_check(self, roots: list[str]) -> None:
+        """The check of SGN-SET-3: refuse the set if a root has a required root that is not in the set. A store that
+        does not declare the profile, and a file with no table, have no pair (SGN-SET-4, SGN-DEV-3)."""
+        if SIGNED_PROFILE not in self.profiles or not self.has_table('requirements'):
+            return
+        marks = ','.join('?' * len(roots))
+        pairs = self.db.execute(f'SELECT root, required FROM requirements WHERE root IN ({marks})', roots).fetchall()
+        given, missing = set(roots), {}
+        for root, required in pairs:
+            if required not in given:
+                missing.setdefault(root, []).append(required)
+        if missing:  # one reason for each root, in the order of `roots`; the root, then its missing roots in ascending order
+            raise Failure('incompatible', [reason('requirement_missing', [r, *sorted(missing[r])]) for r in roots if r in missing])
 
     def op_active_set(self, request: dict) -> dict:
         strict(request, {})  # BUN-SET-5
@@ -2716,6 +2744,7 @@ class Store:
                 refs = [(r,) for r, _ in gone]
                 self.db.executemany('DELETE FROM objects WHERE ref = ?', refs)
                 self.db.executemany('DELETE FROM deferred WHERE ref = ?', refs)
+                self.db.executemany('DELETE FROM requirements WHERE root = ?', refs)  # SGN-SET-2: the pairs of a removed root
                 for (source,) in self.db.execute('SELECT DISTINCT source FROM edges').fetchall():
                     if source not in retained:  # also the kept refs of a removed object that no retained root reaches
                         self.db.execute('DELETE FROM edges WHERE source = ?', (source,))

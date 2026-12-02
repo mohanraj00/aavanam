@@ -92,6 +92,10 @@ class SignatureTest(unittest.TestCase):
         for field in ('format', 'roots', 'time', 'key_id', 'signature'):
             self.assertFalse(store.is_statement({k: v for k, v in good.items() if k != field}), field)
         self.assertTrue(store.is_statement({**good, 'key_id': 'k' * 128}))
+        ref = 'sha256:' + 'a' * 64
+        self.assertTrue(store.is_statement({**good, 'requires': [ref]}))  # SGN-STM-5
+        for value in ([], [ref, ref], ['r'], ref, None):
+            self.assertFalse(store.is_statement({**good, 'requires': value}), value)
         self.assertFalse(store.is_statement([good]))
 
     def test_key_set_form(self):  # SGN-KEY-4
@@ -154,6 +158,44 @@ class TrustStateTest(unittest.TestCase):
         self.assertEqual((out['status'], [r['code'] for r in out['reasons']]), ('failed', ['signature_invalid']))
         self.assertEqual(device.fingerprint(), before)
         self.assertEqual(set(device.trust()), {'root'})
+
+
+class RequirementTest(unittest.TestCase):
+    """The requirement record of a device store (SGN-SET-1 to SGN-SET-3). The vectors compare the refs of a reason
+    as a set, so this test checks their order."""
+
+    def test_the_order_of_the_reasons_and_of_the_refs(self):  # SGN-SET-3
+        device = Store(role='device', profiles=[SIGNED])
+        a, b, c, x, y = ('sha256:' + ch * 64 for ch in 'abcef')
+        device.db.executemany('INSERT INTO requirements VALUES (?, ?)', [(c, y), (c, x), (a, y), (b, a)])
+        with self.assertRaises(store.Failure) as refused:
+            device.requirement_check([c, b, a])
+        self.assertEqual(refused.exception.status, 'incompatible')
+        self.assertEqual([(r['code'], r['refs']) for r in refused.exception.reasons],
+                         [('requirement_missing', [c, x, y]), ('requirement_missing', [a, y])])  # roots order, then ascending
+        device.requirement_check([a, b, c, x, y])  # each required root is in the set
+
+    def test_no_pair_without_the_profile(self):  # SGN-SET-4, SGN-PRF-1
+        device = Store(role='device', profiles=[])
+        a, b = ('sha256:' + ch * 64 for ch in 'ab')
+        device.db.execute('INSERT INTO requirements VALUES (?, ?)', (a, b))
+        device.requirement_check([a])
+
+    def test_the_record_stays_in_the_file(self):  # SGN-SET-2, STS-MAL-2
+        with tempfile.TemporaryDirectory() as folder:
+            paths = [str(Path(folder) / name) for name in ('device.sqlite', 'output.sqlite')]
+            device = Store(paths[0], role='device', output_path=paths[1], profiles=[SIGNED])
+            before = device.fingerprint()
+            a, b = ('sha256:' + ch * 64 for ch in 'ab')
+            device.transaction(lambda: device.db.execute('INSERT INTO requirements VALUES (?, ?)', (a, b)))
+            changed = device.fingerprint()
+            self.assertNotEqual(before, changed)  # the record is a part of the store state
+            device.close()
+            again = Store(paths[0], role='device', output_path=paths[1], profiles=[SIGNED])
+            self.assertEqual(again.fingerprint(), changed)
+            with self.assertRaises(store.Failure):
+                again.requirement_check([a])
+            again.close()
 
 
 if __name__ == '__main__':
