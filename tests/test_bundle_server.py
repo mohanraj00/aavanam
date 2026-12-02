@@ -112,7 +112,27 @@ class BundleServerTest(unittest.TestCase):
     def test_a_missing_statement_fails(self):  # SGN-IMP-2, rule 2
         before = self.state()
         (self.mirror / 'statements' / 'sha256' / self.digest[7:]).unlink()
-        self.assert_refused(self.fetch(), 'store', 'statement_required', before)
+        self.assert_refused(self.fetch(), 'client', 'statement_required', before)
+        store = Store(self.device, role='device')  # the store refuses it too
+        try:
+            bundle = json.loads((self.mirror / 'bundles' / 'sha256' / self.digest[7:]).read_bytes())
+            self.assertEqual(store.call('import', {'bundle': bundle})['reasons'][0]['code'], 'statement_required')
+        finally:
+            store.close()
+        self.assertEqual(self.state(), before)
+
+    def test_a_store_with_no_root_key_is_refused(self):  # SGN-IMP-2, rule 1: such a store does not check the source
+        for name, make in (('new.sqlite', False), ('untrusted.sqlite', True)):
+            self.device = str(Path(self.folder) / name)
+            if make:
+                Store(self.device, role='device').close()
+            before = self.state() if make else None
+            out = self.fetch()
+            self.assertEqual((out['status'], out['by'], out['reason']), ('refused', 'client', 'trust_root_absent'), out)
+            if make:
+                self.assertEqual(self.state(), before)
+            else:
+                self.assertFalse(Path(self.device).exists())  # the client made no store
 
     def test_a_statement_for_a_different_bundle_fails(self):  # SGN-IMP-2, rule 6: the signature covers the roots
         before = self.state()
@@ -134,7 +154,7 @@ class BundleServerTest(unittest.TestCase):
                 self.send_header('Content-Length', '1000')
                 self.end_headers()
                 try:
-                    for _ in range(50):  # one byte each 0.1 s: each read is fast, but the full body needs 100 s
+                    for _ in range(300):  # one byte each 0.1 s: each read is fast, but the full body needs 100 s
                         self.wfile.write(b' ')
                         self.wfile.flush()
                         time.sleep(0.1)
@@ -153,7 +173,7 @@ class BundleServerTest(unittest.TestCase):
         started = time.monotonic()
         out = self.fetch('--timeout', '1', server=f'http://127.0.0.1:{server.server_address[1]}')
         self.assert_refused(out, 'client', 'timeout', before)
-        self.assertLess(time.monotonic() - started, 30)
+        self.assertLess(time.monotonic() - started, 10)  # the sender sends for 30 s
 
     def test_an_index_of_a_different_form_is_refused(self):
         before = self.state()

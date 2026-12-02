@@ -3,7 +3,9 @@
 The client trusts neither the server nor its index. It imports a bundle only after these checks:
 
 1. The SHA-256 digest of the bundle bytes is the digest in the path.
-2. The device store checks the signed root statement against its key set, then the bundle against the statement
+2. The device store has a root key, and the bundle has a statement. Without a root key, a store imports a bundle
+   with no check of its source (SGN-IMP-2, rule 1), so the client refuses to import.
+3. The device store checks the signed root statement against its key set, then the bundle against the statement
    (SGN-IMP-2), before it reads a descriptor (SGN-IMP-3).
 
 If a step fails, the client does not import, so the store does not change. It prints one JSON line with a typed reason.
@@ -62,18 +64,24 @@ def fetch(server: str, path: str, limit: int, timeout: float, missing_ok: bool =
     connection_class = http.client.HTTPSConnection if url.scheme == 'https' else http.client.HTTPConnection
     connection = connection_class(url.hostname, url.port, timeout=timeout)
     late = threading.Event()
+    sockets = []
 
     def stop():  # the time limit is for the full response, so a slow sender cannot keep the client
         late.set()
-        if connection.sock is not None:
-            try:
-                connection.sock.shutdown(socket.SHUT_RDWR)
-            except OSError:
-                pass
+        for sock in sockets + [connection.sock]:
+            if sock is not None:
+                try:
+                    sock.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass
     timer = threading.Timer(timeout, stop)
     timer.start()
     try:
         connection.request('GET', url.path.rstrip('/') + path)
+        # A response that closes the connection takes the socket from the connection, so keep a reference to it.
+        sockets.append(connection.sock)
+        if late.is_set():
+            stop()
         response = connection.getresponse()
         if response.status == 404 and missing_ok:
             return None
@@ -83,7 +91,7 @@ def fetch(server: str, path: str, limit: int, timeout: float, missing_ok: bool =
         if length is not None and length.isdigit() and int(length) > limit:
             raise Refused('too_large')
         body = bytearray()
-        while chunk := response.read1(65536):
+        while not late.is_set() and (chunk := response.read1(65536)):
             body += chunk
             if len(body) > limit:
                 raise Refused('too_large')
@@ -114,7 +122,7 @@ def newest(server: str, feed: str, limit: int, timeout: float) -> str:
 
 def get_bundle(server: str, hexdigest: str, limit: int, timeout: float) -> dict:
     """The bundle with its statement, after the digest check. A bundle with no statement on the server has no
-    statement field. The store then decides: a store with a root key refuses it (SGN-IMP-2, rule 2)."""
+    statement field, and the client refuses to import it."""
     data = fetch(server, f'/bundles/sha256/{hexdigest}', limit, timeout)
     if hashlib.sha256(data).hexdigest() != hexdigest:
         raise Refused('digest_mismatch')
@@ -129,6 +137,8 @@ def get_bundle(server: str, hexdigest: str, limit: int, timeout: float) -> dict:
 
 def run_fetch(args) -> dict:
     out = {'feed': args.feed}
+    if not args.store.is_file():  # do not make a new store: a new store has no root key
+        return {**out, 'status': 'refused', 'by': 'client', 'reason': 'trust_root_absent'}
     try:
         hexdigest = newest(args.server, args.feed, args.max_bytes, args.timeout)
         out['bundle'] = 'sha256:' + hexdigest
@@ -137,6 +147,12 @@ def run_fetch(args) -> dict:
         return {**out, 'status': 'refused', 'by': 'client', 'reason': refused.reason}
     store = Store(str(args.store), role='device')
     try:
+        # A store with no root key imports a bundle with no check of its source (SGN-IMP-2, rule 1). The client
+        # gets the bundle from a server that it does not trust, so it requires the root key and the statement.
+        if 'root' not in store.trust():
+            return {**out, 'status': 'refused', 'by': 'client', 'reason': 'trust_root_absent'}
+        if 'statement' not in bundle:
+            return {**out, 'status': 'refused', 'by': 'client', 'reason': 'statement_required'}
         result = store.call('import', {'bundle': bundle})
     finally:
         store.close()

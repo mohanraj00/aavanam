@@ -3,7 +3,7 @@
 This example moves a bundle from a catalog server to a reader laptop through a server that the reader does not trust, for example a download mirror or a cache. The reader imports the bundle only after two checks:
 
 1. The SHA-256 digest of the bundle bytes is the digest in the path.
-2. The device store checks the signed root statement of the bundle (document 26).
+2. The device store checks the signed root statement of the bundle (document 26). The client imports only into a store with a root key, and only a bundle with a statement.
 
 The example uses the Python standard library and the `aavanam` package only. It has three parts:
 
@@ -29,13 +29,14 @@ A different path, or a file that is not in the folder, gets 404.
 
 1. It reads the index and finds the digest of the feed.
 2. It gets the bundle bytes and checks their SHA-256 digest against the digest in the path.
-3. It gets the statement. If the server has no statement (404), the bundle has no statement field.
-4. It calls `import` on the device store with the bundle and its statement. The store does the checks of SGN-IMP-2 before it reads a descriptor (SGN-IMP-3):
+3. It gets the statement. If the server has no statement (404), the client refuses the bundle (`statement_required`).
+4. It checks that the device store has a root key (`trust_root_absent`). A store with no root key imports a bundle with no check of its source (SGN-IMP-2, rule 1), so the client does not use it. The client does not make a new store.
+5. It calls `import` on the device store with the bundle and its statement. The store does the checks of SGN-IMP-2 before it reads a descriptor (SGN-IMP-3):
    1. A store with a root key refuses a bundle with no statement (`statement_required`).
    2. The key of the statement must be a signing key of the key set of the store (`compromised_key`, `unknown_key`).
    3. The signature must pass the check of SGN-SIG-2 (`signature_invalid`).
    4. The roots, the base, the filter and the withheld digests of the bundle must be those of the statement (`statement_mismatch`).
-5. The client refuses a body above `--max-bytes` (default 64 MiB) and a response that is not complete after `--timeout` seconds (default 60). The time limit is for the full response, so a server that sends one byte at a time cannot keep the client. The client follows no redirect.
+6. The client refuses a body above `--max-bytes` (default 64 MiB) and a response that is not complete after `--timeout` seconds (default 60). The time limit is for the full response, so a server that sends one byte at a time cannot keep the client. The client follows no redirect.
 
 The index tells the client which bundle is the newest, but the client does not trust it. A changed index can point to an earlier bundle. That bundle imports again if its key is in the key set, because a statement has no end of life (SGN-STM-4). The application reads the `time` of the statement to select the roots that it uses.
 
@@ -51,6 +52,8 @@ The index tells the client which bundle is the newest, but the client does not t
 | `digest_mismatch` | Client | The SHA-256 digest of the bundle bytes is not the digest in the path |
 | `bundle_invalid` | Client | The bundle is not a JSON object, or it has a `statement` field. An export gives no statement (SGN-STM-3) |
 | `statement_invalid` | Client | The statement is not JSON |
+| `statement_required` | Client | The server has no statement for the bundle |
+| `trust_root_absent` | Client | The device store does not exist, or it has no root key. Run `client.py trust` first |
 | A reason code of the store | Store | The store refused the import. For example `statement_required`, `signature_invalid` or `statement_mismatch` (SGN-PRF-2). The client prints the first reason |
 
 The client refuses JSON with a duplicate key, because two JSON readers can read two different values for it.
@@ -122,7 +125,8 @@ If the mirror changes a root, writes the bundle under the digest of its new byte
 - A correct bundle and statement import, and the store has the new roots.
 - A changed byte fails the digest check, and the store does not change.
 - Changed roots with a correct digest fail the statement check, and the store does not change.
-- A missing statement fails, because the store has a root key and requires a statement for each `import`.
+- A missing statement fails. The store also refuses the bundle, because it has a root key and requires a statement for each `import`.
+- A store that does not exist, or a store with no root key, is refused, and the client makes no store.
 - A statement with changed roots fails the signature check.
 - A body above the size limit is refused, and a slow response is refused after the time limit.
 - An index of a different form, or with no entry for the feed, is refused.
