@@ -27,7 +27,7 @@ func TestEnvelopeText(t *testing.T) {
 	e := New(jsontext.Value{}, "unsupported", R("unsupported_operation"))
 	want := `{"context":null,"operation":null,"operation_profile":"aavanam/base/v1","reasons":[{"capabilities":[],"code":"unsupported_operation","refs":[]}],"status":"unsupported"}`
 	if got := string(e.JSON()); got != want {
-		t.Errorf("an envelope of STS-MAL-4:\n got  %s\n want %s", got, want)
+		t.Errorf("an envelope of STS-MAL-5:\n got  %s\n want %s", got, want)
 	}
 	e = New(jsontext.S("get"), "ok").WithItems(nil).WithContext("ctx-\xed\xa0\x80")
 	want = `{"context":"ctx-\ud800","items":[],"operation":"get","operation_profile":"aavanam/base/v1","reasons":[],"status":"ok"}`

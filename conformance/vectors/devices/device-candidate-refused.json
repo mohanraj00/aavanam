@@ -3,7 +3,7 @@
   "title": "create_candidate on a device store is refused",
   "clauses": [
     "BUN-IMP-6",
-    "STS-MAL-4"
+    "STS-MAL-5"
   ],
   "provenance": {
     "type": "spec",

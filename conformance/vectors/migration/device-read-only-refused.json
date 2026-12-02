@@ -1,0 +1,173 @@
+{
+  "format": "aavanam-vector/v1",
+  "title": "A read-only device store reads an existing context and refuses writes",
+  "clauses": [
+    "BUN-RO-1",
+    "DEV-RO-1",
+    "BUN-RO-2",
+    "BUN-RO-3",
+    "BUN-RO-4",
+    "STS-MAL-5",
+    "MIG-STG-4",
+    "CRD-TXT-4"
+  ],
+  "provenance": {
+    "type": "spec",
+    "note": "The release store definition gives the content and the open context. BUN-RO-2 gives the usual read results. BUN-RO-3 gives the import refusal."
+  },
+  "profile": "aavanam/device-sqlite/v1",
+  "release": "0.6.0",
+  "steps": [
+    {
+      "operation": "get",
+      "request": {
+        "context": {
+          "$context": "dc1"
+        },
+        "refs": [
+          {
+            "$ref": "s1"
+          },
+          {
+            "$ref": "u1"
+          },
+          {
+            "$ref": "b1"
+          },
+          {
+            "$ref": "d1"
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "s1"
+              }
+            }
+          },
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "u1"
+              }
+            }
+          },
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "b1"
+              }
+            }
+          },
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "d1"
+              }
+            }
+          }
+        ],
+        "store_unchanged": true
+      },
+      "store": "device"
+    },
+    {
+      "operation": "read",
+      "request": {
+        "context": {
+          "$context": "dc1"
+        },
+        "ref": {
+          "$ref": "d1"
+        }
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "d1"
+              },
+              "kind": "artifact",
+              "data": "Q2hlY2sgdGhlIHB1bXAgc2VhbCBldmVyeSB3ZWVrLgo="
+            }
+          }
+        ],
+        "store_unchanged": true
+      },
+      "store": "device"
+    },
+    {
+      "operation": "search_text",
+      "request": {
+        "context": {
+          "$context": "dc1"
+        },
+        "query": "seal"
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "d1"
+              },
+              "snapshots": [
+                {
+                  "$ref": "s1"
+                }
+              ],
+              "selector": {
+                "selector_profile": "aavanam/bytes/v1",
+                "start": 15,
+                "end": 19
+              }
+            }
+          }
+        ],
+        "store_unchanged": true
+      },
+      "store": "device"
+    },
+    {
+      "store": "device",
+      "operation": "import",
+      "request": {
+        "bundle": {
+          "$bundle": "x2"
+        }
+      },
+      "expect": {
+        "status": "unsupported",
+        "reasons": [
+          "read_only_mode"
+        ],
+        "items": [],
+        "store_unchanged": true
+      }
+    }
+  ],
+  "device_read_only": true,
+  "pair": "migration/device-delta-import-ok"
+}

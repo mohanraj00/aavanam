@@ -128,7 +128,7 @@ func TestCallGivesTheEnvelopeOfTheStore(t *testing.T) {
 	}
 }
 
-// NET-SCP-2: a name with no row gives the envelope of STS-MAL-4, and the server does not check the body.
+// NET-SCP-2: a name with no row gives the envelope of STS-MAL-5, and the server does not check the body.
 func TestNameThatIsNotInTheBinding(t *testing.T) {
 	s := start(t, nil, api.Config{MaxBodyBytes: 8})
 	for name, reason := range map[string]string{"sample_operation": "unsupported_operation", "lease_acquire": "reserved_profile",
@@ -241,7 +241,7 @@ func TestAbout(t *testing.T) {
 	want := `{"api":"aavanam-read/v1","api_minor":1,"deadline_ms":2000,"max_body_bytes":1000,` +
 		`"operations":["close_context","compare","context_bundle","coverage","evidence","export","get","impact","item_history","list_items",` +
 		`"observations","open_context","publications","query_data","read","render","search","search_text","snapshot_changes"],` +
-		`"profile":"aavanam/base/v1","profile_minor":19}`
+		`"profile":"aavanam/base/v1","profile_minor":20}`
 	if status != 200 || kind != "application/json" || body != want {
 		t.Errorf("the description: HTTP %d %s\n got  %s\n want %s", status, kind, body, want)
 	}

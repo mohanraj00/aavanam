@@ -2,7 +2,7 @@
   "format": "aavanam-vector/v1",
   "title": "gc_collect with roots that do not name the active set keeps each object and the bytes of the active set",
   "clauses": [
-    "BUN-RMV-1",
+    "BUN-RMV-4",
     "BUN-SET-6",
     "LIF-GC-6"
   ],

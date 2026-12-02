@@ -3,7 +3,7 @@
   "title": "declare_statement_root on a writer store gives unsupported_role before the check of the request",
   "clauses": [
     "SGN-PRF-4",
-    "STS-MAL-4"
+    "STS-MAL-5"
   ],
   "provenance": {
     "type": "spec",

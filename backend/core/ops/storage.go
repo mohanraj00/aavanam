@@ -304,7 +304,7 @@ type TextIndex interface {
 }
 
 // ImportLog is an optional part of a Tx of a device store: the record of each `ok` import (DEV-UPD-2). The
-// record is not content of the store, and only `gc_collect` reads it (BUN-RMV-1).
+// record is not content of the store, and only `gc_collect` reads it (BUN-RMV-4).
 type ImportLog interface {
 	// PutImport adds the record of one import, with the roots of the bundle in the order of the bundle.
 	PutImport(roots []string)
@@ -352,7 +352,7 @@ type TrustUpdate interface {
 
 // OutputView is an optional part of a Tx of a device store: a reader of its local output store that does
 // not change until the update ends. `gc_collect` reads the retained roots of the local output store from
-// it (BUN-RMV-1). Without it, the operation reads the local output store through a session of its own.
+// it (BUN-RMV-4). Without it, the operation reads the local output store through a session of its own.
 type OutputView interface {
 	// Output returns the reader, or false for a device store with no local output store.
 	Output() (Reader, bool)

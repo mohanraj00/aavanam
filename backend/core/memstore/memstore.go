@@ -51,7 +51,7 @@ type state struct {
 	removals   map[string][]ops.Removal
 	entries    map[logKey][]ops.Entry
 	gone       []ops.RemovalRecord // the removal records of the Evidence section (REL-RMV-5)
-	imports    [][]string          // the roots of each `ok` import of a device store (BUN-RMV-1)
+	imports    [][]string          // the roots of each `ok` import of a device store (BUN-RMV-4)
 	active     *activeSet          // the active set of a device store, or nil (BUN-SET-1)
 	trust      map[string]string   // the trust state of a device store, by its part (SGN-KEY-1)
 	tokens     map[string][]uint64 // derived: the different word tokens of a text digest, in ascending order

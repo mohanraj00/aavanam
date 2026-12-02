@@ -1,0 +1,215 @@
+{
+  "format": "aavanam-vector/v1",
+  "title": "A local output store in usual mode publishes a candidate",
+  "clauses": [
+    "BUN-RO-1",
+    "BUN-IMP-8",
+    "DEV-OUT-4",
+    "PUB-HED-1",
+    "PUB-CND-2",
+    "PUB-CND-3",
+    "PUB-CND-4",
+    "PUB-RCP-2",
+    "PUB-HED-3",
+    "PUB-HED-4",
+    "PUB-LOG-2",
+    "PUB-HED-5",
+    "PUB-LOG-3",
+    "PUB-LOG-4"
+  ],
+  "provenance": {
+    "type": "spec",
+    "note": "The validator accepts the receipt (PUB-RCP-2). The expected head is null and the collection has no head (PUB-HED-1). PUB-HED-3 records the publication and PUB-HED-4 gives published. PUB-HED-4 and PUB-HED-5 give already_published on the repeat. PUB-LOG-2 and PUB-LOG-3 give one record with a null activation and a null previous head."
+  },
+  "profile": "aavanam/device-sqlite/v1",
+  "release": "0.6.0",
+  "steps": [
+    {
+      "store": "output",
+      "operation": "put",
+      "request": {
+        "descriptors": [
+          {
+            "as": "output_chk",
+            "value": {
+              "descriptor_profile": "aavanam/base/v1",
+              "kind": "check",
+              "subject": {
+                "$ref": "d1"
+              },
+              "check_profile": "sample/check/v1",
+              "outcome": "pass",
+              "scope": {},
+              "origin": "example/checker"
+            }
+          },
+          {
+            "as": "output_r1",
+            "value": {
+              "descriptor_profile": "aavanam/base/v1",
+              "kind": "receipt",
+              "producer": "example/review-board",
+              "subjects": [
+                {
+                  "$ref": "d1"
+                }
+              ],
+              "payload": {
+                "$payload": "receipt1"
+              }
+            }
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "chk"
+              }
+            }
+          },
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "r1"
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "store": "output",
+      "operation": "create_candidate",
+      "request": {
+        "snapshot": {
+          "$ref": "s1"
+        },
+        "checks": [
+          {
+            "$ref": "chk"
+          }
+        ],
+        "policy": "example/review-board/v1",
+        "expected_head": null
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "candidate": {
+                "$ref": "k1"
+              },
+              "collection": "sample-manual"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "store": "output",
+      "operation": "publish",
+      "request": {
+        "candidate": {
+          "$ref": "k1"
+        },
+        "receipt": {
+          "$ref": "r1"
+        }
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "candidate": {
+                "$ref": "k1"
+              },
+              "disposition": "published",
+              "head": {
+                "$ref": "s1"
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "store": "output",
+      "operation": "publish",
+      "request": {
+        "candidate": {
+          "$ref": "k1"
+        },
+        "receipt": {
+          "$ref": "r1"
+        }
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "candidate": {
+                "$ref": "k1"
+              },
+              "disposition": "already_published",
+              "head": {
+                "$ref": "s1"
+              }
+            }
+          }
+        ],
+        "store_unchanged": true
+      }
+    },
+    {
+      "store": "output",
+      "operation": "publications",
+      "request": {
+        "collection": "sample-manual"
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "candidate": {
+                "$ref": "k1"
+              },
+              "receipt": {
+                "$ref": "r1"
+              },
+              "activation": null,
+              "previous_head": null,
+              "head": {
+                "$ref": "s1"
+              }
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

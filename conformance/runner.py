@@ -699,7 +699,7 @@ STORE_READS = {'snapshot_changes', 'item_history'}  # the operations that read n
 def context_problems(operation: str, step: dict, request: dict, expect: dict, actual: dict) -> list[str]:
     """Return the problems of the envelope field `context` (CTX-OPN-2, CTX-OPN-3)."""
     if NOT_READ & set(expect['reasons']):
-        return []  # STS-MAL-4: the store does not read the input.
+        return []  # STS-MAL-5: the store does not read the input.
     context = actual.get('context')
     if operation == 'open_context':
         if expect['status'] == 'ok' and not isinstance(context, str):
@@ -992,7 +992,8 @@ def run_vector(adapter, vid: str, vector: dict) -> list[str]:
     except (ValueError, OSError) as e:
         raise VectorError(f'{vid}: {e}') from None
     adapter.reset()
-    declared = [vector['profile']] if vector.get('profile', BASE_PROFILE) != BASE_PROFILE else []
+    profile = vector.get('profile', BASE_PROFILE)
+    declared = [profile] if profile not in (BASE_PROFILE, check_spec.DEVICE_LAYOUT) else []
     if problem := declare_problem(adapter, declared):
         return [problem]
     # The stores that the adapter made from a stored form of the release (MIG-VER-1). A restored store is a new
@@ -1000,7 +1001,12 @@ def run_vector(adapter, vid: str, vector: dict) -> list[str]:
     restored: dict[str, dict] = {}
     if planned and hasattr(adapter, 'restore'):
         try:
-            restored = adapter.restore(release)
+            if vector.get('device_read_only'):
+                restored = adapter.restore(release, device_read_only=True)
+                if 'device' not in restored or 'output' not in restored:
+                    return ['the adapter did not restore the device and output stores in read-only mode (BUN-RO-1, DEV-RO-1)']
+            else:
+                restored = adapter.restore(release)
         except Exception as e:  # noqa: BLE001  a stored form that does not open fails this vector only
             return [f'the adapter did not open the stores of release {release}: {e!r} (MIG-VER-1)']
     expander = Expander(vid, vector)

@@ -59,7 +59,7 @@ The topics `DRV` and `CNF` have no clauses yet.
 
 ### Removal from the Evidence section
 
-**REL-RMV-1.** `remove` removes one object of the Evidence section from a writer store, and `removals` gives the log of the removals. Only a writer store has sections (PUB-SEC-1). On a device store and on a local output store, the two operations MUST give status `unsupported` with one reason, `unsupported_role`. The store checks the role after the operation (STS-MAL-4) and before the request. The result has no items, and the store does not change.
+**REL-RMV-1.** `remove` removes one object of the Evidence section from a writer store, and `removals` gives the log of the removals. Only a writer store has sections (PUB-SEC-1). On a device store and on a local output store, the two operations MUST give status `unsupported` with one reason, `unsupported_role`. The store checks the role after the operation (STS-MAL-5) and before the request. The result has no items, and the store does not change.
 
 **REL-RMV-2.** The request of `remove` has the fields `ref`, a reference, and `reason`, a string of 1 to 1024 characters that agrees with I-JSON (KND-SCH-4). If the request has a different field, the result is `failed` with `unknown_field`. If a field is absent, the result is `failed` with `field_count`. If a field has a value of a different form, the result is `failed` with `field_type`. The store checks these in this order. The result has no items, and the store does not change (STS-MAL-2).
 

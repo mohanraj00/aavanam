@@ -2,7 +2,7 @@
   "format": "aavanam-vector/v1",
   "title": "gc_collect on a device store removes the content of an import that no retained root reaches",
   "clauses": [
-    "BUN-RMV-1",
+    "BUN-RMV-4",
     "BUN-RMV-2",
     "LIF-GC-5",
     "LIF-GC-7"

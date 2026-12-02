@@ -52,7 +52,7 @@ func update(s *Store, fn func(tx ops.Tx)) { s.Session(context.Background()).Upda
 func TestStorageContract(t *testing.T) {
 	storagetest.Storage(t, func(t *testing.T) storagetest.Backing { return open(t) })
 	storagetest.Core(t, func(t *testing.T) storagetest.Backing { return open(t) })
-	storagetest.Removal(t, func(t *testing.T) storagetest.Backing { return open(t) }, true)
+	storagetest.Removal(t, func(t *testing.T) storagetest.Backing { return open(t) }, true, true)
 }
 
 func TestMigrateIsIdempotent(t *testing.T) {

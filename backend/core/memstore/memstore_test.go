@@ -207,7 +207,7 @@ func TestUpdatesFromManyGoroutines(t *testing.T) {
 // The contract that each storage of the core passes.
 func TestStorageContract(t *testing.T) {
 	storagetest.Storage(t, func(*testing.T) storagetest.Backing { return New() })
-	storagetest.Removal(t, func(*testing.T) storagetest.Backing { return New() }, true)
+	storagetest.Removal(t, func(*testing.T) storagetest.Backing { return New() }, true, true)
 }
 
 // SGN-IMP-1: the session of a device store, and the session of its local output store, read the trust state

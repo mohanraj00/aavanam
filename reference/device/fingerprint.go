@@ -1,6 +1,7 @@
 package device
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
@@ -9,20 +10,36 @@ import (
 
 // Fingerprint returns a digest of the content of the file of the store: the objects, the bytes, the
 // deferred checks, the `meta` row of the active set (DEV-SET-1) and the `meta` rows of the trust state
-// (SGN-DEV-1). The read contexts, the import records
-// and the derived tables have no effect on it.
+// (SGN-DEV-1), and the catalog of the output file (DEV-OUT-4). The read contexts, the import
+// records and the derived tables have no effect on it.
 // If the store cannot read the file, the text tells the error, and it is not a digest.
 func (s *Store) Fingerprint() string {
 	var lines []string
-	queries := []struct{ table, query string }{
+	type query struct{ table, sql string }
+	queries := []query{
 		{"objects", `SELECT ref, kind, canonical FROM main.objects`},
 		{"payloads", `SELECT digest, size, data FROM main.payloads`},
 		{"deferred", `SELECT digest, ref, x'' FROM main.deferred`},
 		{"active_set", `SELECT key, x'', CAST(value AS BLOB) FROM main.meta WHERE key = 'active_set'`},
 		{"trust", `SELECT CAST(key AS BLOB), CAST(value AS BLOB), x'' FROM main.meta WHERE key LIKE 'statement\_%' ESCAPE '\'`},
 	}
+	catalog := []query{
+		{"candidates", `SELECT id, snapshot, json_array(hex(collection), hex(policy), hex(expected_head))
+			FROM main.candidates`},
+		{"publications", `SELECT candidate, seq, json_array(hex(receipt), hex(activation), hex(collection),
+			hex(previous_head), hex(head)) FROM main.publications`},
+	}
+	for _, q := range catalog {
+		has, err := s.hasCatalogTable(context.Background(), s.db, q.table)
+		if err != nil {
+			return "error: " + err.Error()
+		}
+		if has {
+			queries = append(queries, q)
+		}
+	}
 	for _, q := range queries {
-		rows, err := s.db.Query(q.query)
+		rows, err := s.db.Query(q.sql)
 		if err != nil {
 			return "error: " + err.Error()
 		}

@@ -16,7 +16,7 @@ from aavanam import Store  # noqa: E402
 from aavanam.store import raw_form  # noqa: E402
 
 
-def release_stores(release: str, folder: str, stores: dict, roles=('writer', 'device')) -> tuple[dict, dict]:
+def release_stores(release: str, folder: str, stores: dict, roles=('writer', 'device'), *, device_read_only=False) -> tuple[dict, dict]:
     """Replace the stores of `roles` with stores on copies of the files of a release store, in `folder`.
     Return the stores and the context identities of each new store. The fixture files do not change."""
     source = ROOT / 'fixtures' / 'releases' / release / 'reference'
@@ -31,7 +31,8 @@ def release_stores(release: str, folder: str, stores: dict, roles=('writer', 'de
             shutil.copyfile(source / f'{name}.sqlite', path)
             contexts[name] = recorded.get(name, {})
         if role == 'device':
-            stores['device'] = Store(paths['device'], debug=debug, role='device', output_path=paths['output'], profiles=profiles)
+            stores['device'] = Store(paths['device'], debug=debug, role='device', output_path=paths['output'],
+                                     profiles=profiles, read_only=device_read_only)
             stores['output'] = stores['device'].output
         else:
             stores[role] = Store(paths[role], debug=debug, role=role, profiles=profiles)
@@ -57,12 +58,12 @@ class StoreAdapter:
             self.copies = None
         self.__init__(profiles)
 
-    def restore(self, release: str) -> dict:
+    def restore(self, release: str, *, device_read_only=False) -> dict:
         """Open copies of the three files that the reference store of a release wrote (MIG-VER-1). Return the
         context identities of each store, by the handles of the release. The runner calls it after reset()."""
         self.reset(self.stores['writer'].profiles)
         self.copies = tempfile.TemporaryDirectory(prefix='aavanam-release-')
-        self.stores, contexts = release_stores(release, self.copies.name, self.stores)
+        self.stores, contexts = release_stores(release, self.copies.name, self.stores, device_read_only=device_read_only)
         return contexts
 
     def declare(self, profiles) -> None:

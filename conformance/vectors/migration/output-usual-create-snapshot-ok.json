@@ -1,0 +1,41 @@
+{
+  "format": "aavanam-vector/v1",
+  "title": "A local output store in usual mode writes a snapshot",
+  "clauses": [
+    "BUN-RO-1",
+    "BUN-IMP-8",
+    "PUB-SNP-1",
+    "PUB-SNP-3"
+  ],
+  "provenance": {
+    "type": "spec",
+    "note": "BUN-IMP-8 permits the inherited member. PUB-SNP-3 gives the new snapshot revision."
+  },
+  "profile": "aavanam/base/v1",
+  "release": "0.6.0",
+  "steps": [
+    {
+      "store": "output",
+      "operation": "create_snapshot",
+      "request": {
+        "collection": "sample-local-copy",
+        "units": [
+          {
+            "$ref": "u1"
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      },
+      "as_ref": "local_snapshot"
+    }
+  ]
+}

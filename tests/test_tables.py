@@ -38,11 +38,11 @@ class TablesTest(unittest.TestCase):
 
     def test_a_vector_has_the_profile_of_its_clauses(self):
         vectors = {v.relative_to(check_spec.VECTORS).as_posix(): json.loads(v.read_text()) for v in check_spec.VECTORS.rglob('*.json')}
+        profiles = {'LYR': 'aavanam/layer/v1', 'IDX': 'aavanam/semantic-index/v1',
+                    'DEV': check_spec.DEVICE_LAYOUT, 'SGN': 'aavanam/signed-bundle/v1'}
         for name, vector in vectors.items():
-            wanted = ('aavanam/layer/v1' if any(c.startswith('LYR-') for c in vector['clauses'])
-                      else 'aavanam/semantic-index/v1' if any(c.startswith('IDX-') for c in vector['clauses'])
-                      else 'aavanam/signed-bundle/v1' if any(c.startswith('SGN-') for c in vector['clauses']) else check_spec.BASE_PROFILE)
-            self.assertEqual(vector['profile'], wanted, name)
+            declared = {profiles[c[:3]] for c in vector['clauses'] if c[:3] in profiles}
+            self.assertEqual(declared or {check_spec.BASE_PROFILE}, {vector['profile']}, name)
 
     def test_a_vector_with_a_different_profile_is_a_problem(self):
         source = json.loads((check_spec.VECTORS / 'layers/open-ok.json').read_text())

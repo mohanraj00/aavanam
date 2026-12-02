@@ -2,7 +2,7 @@
   "format": "aavanam-vector/v1",
   "title": "gc_collect with no roots on a device store keeps each imported root",
   "clauses": [
-    "BUN-RMV-1",
+    "BUN-RMV-4",
     "LIF-GC-6"
   ],
   "provenance": {

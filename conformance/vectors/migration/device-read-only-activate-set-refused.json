@@ -1,0 +1,40 @@
+{
+  "format": "aavanam-vector/v1",
+  "title": "A read-only device store refuses activate_set",
+  "clauses": [
+    "BUN-RO-1",
+    "DEV-RO-1",
+    "BUN-RO-3",
+    "STS-MAL-5"
+  ],
+  "provenance": {
+    "type": "spec",
+    "note": "BUN-RO-3 gives the refusal for this operation and role. The store leaves both stores unchanged."
+  },
+  "profile": "aavanam/device-sqlite/v1",
+  "release": "0.6.0",
+  "steps": [
+    {
+      "store": "device",
+      "operation": "activate_set",
+      "request": {
+        "set_id": "2026-12-01",
+        "roots": [
+          {
+            "$ref": "s1"
+          }
+        ]
+      },
+      "expect": {
+        "status": "unsupported",
+        "reasons": [
+          "read_only_mode"
+        ],
+        "items": [],
+        "store_unchanged": true
+      }
+    }
+  ],
+  "device_read_only": true,
+  "pair": "migration/device-usual-activate-set-ok"
+}

@@ -1,0 +1,49 @@
+{
+  "format": "aavanam-vector/v1",
+  "title": "A read-only device store with the signed bundle profile refuses rotate_statement_keys",
+  "clauses": [
+    "BUN-RO-1",
+    "BUN-RO-3",
+    "SGN-PRF-4",
+    "STS-MAL-5"
+  ],
+  "provenance": {
+    "type": "spec",
+    "note": "BUN-RO-3 gives the refusal before the store checks the key set or looks for a root key. The positive pair declares the root key in the usual mode."
+  },
+  "profile": "aavanam/signed-bundle/v1",
+  "release": "0.6.0",
+  "steps": [
+    {
+      "store": "device",
+      "operation": "rotate_statement_keys",
+      "request": {
+        "key_set": {
+          "$signed": {
+            "format": "aavanam-statement-keys/v1",
+            "version": 1,
+            "keys": [
+              {
+                "key_id": "k1",
+                "public_key": {
+                  "$key": "k1"
+                }
+              }
+            ]
+          },
+          "key": "root"
+        }
+      },
+      "expect": {
+        "status": "unsupported",
+        "reasons": [
+          "read_only_mode"
+        ],
+        "items": [],
+        "store_unchanged": true
+      }
+    }
+  ],
+  "device_read_only": true,
+  "pair": "statements/rotate-keys-repeat-ok"
+}

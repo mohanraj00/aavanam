@@ -46,12 +46,12 @@ func (f *files) open() (map[string]conformance.Backing, error) {
 	if err := device.Create(f.dir); err != nil {
 		return nil, err
 	}
-	return f.use()
+	return f.use(device.Open)
 }
 
 // stored replaces the two files with copies of the two files of the folder `from`, which an earlier
 // release wrote, and it opens the copies (MIG-VER-1, DEV-MIG-1). The files of `from` do not change.
-func (f *files) stored(from string) (map[string]conformance.Backing, error) {
+func (f *files) stored(from string, open func(string) (*device.Store, *device.Store, error)) (map[string]conformance.Backing, error) {
 	if err := f.remove(); err != nil {
 		return nil, err
 	}
@@ -64,12 +64,12 @@ func (f *files) stored(from string) (map[string]conformance.Backing, error) {
 			return nil, err
 		}
 	}
-	return f.use()
+	return f.use(open)
 }
 
 // use opens the two files of the directory.
-func (f *files) use() (map[string]conformance.Backing, error) {
-	dev, out, err := device.Open(f.dir)
+func (f *files) use(open func(string) (*device.Store, *device.Store, error)) (map[string]conformance.Backing, error) {
+	dev, out, err := open(f.dir)
 	if err != nil {
 		return nil, err
 	}
@@ -120,7 +120,15 @@ func main() {
 		*dir = temp
 	}
 	f := &files{dir: *dir}
-	s := &conformance.Core{Open: f.open, Stored: f.stored}
+	s := &conformance.Core{
+		Open: f.open,
+		Stored: func(path string) (map[string]conformance.Backing, error) {
+			return f.stored(path, device.Open)
+		},
+		StoredReadOnly: func(path string) (map[string]conformance.Backing, error) {
+			return f.stored(path, device.OpenReadOnly)
+		},
+	}
 	if err := s.Reset(); err != nil {
 		fmt.Fprintln(os.Stderr, "aavanam-device:", err)
 		os.Exit(2)

@@ -3,7 +3,7 @@
   "title": "An operation with no row in the operation table is unsupported",
   "clauses": [
     "STS-SET-3",
-    "STS-MAL-4"
+    "STS-MAL-5"
   ],
   "provenance": {
     "type": "spec",
