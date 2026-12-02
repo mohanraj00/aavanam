@@ -40,6 +40,10 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'src'))  # the reference implementation of the checkout
+from aavanam.descriptors import Refusal as DescriptorRefusal, check as normal_form  # noqa: E402
+from aavanam.jsontext import FormError, parse, revision  # noqa: E402
+
 SERVICE = 'write-service/v1'
 NAME = re.compile(r'[a-z0-9][a-z0-9-]{0,62}')  # a writer name is also the file name of its socket
 PATH = re.compile(r'/v1/op/([a-z_]{1,64})')
@@ -157,7 +161,8 @@ def collection_of(operation: str, request: dict, jobs: Jobs) -> str | None:
     """The collection that a call writes, or None for `put`.
 
     - `put` writes content-addressed objects. It changes no collection until a snapshot names the objects. A
-      `put` cannot write a descriptor that names a collection (see `put_collection`).
+      `put` cannot write a descriptor that names a collection (see `put_collection`), or a removed object (see
+      `put_revisions`).
     - `create_snapshot` names its collection in the field `collection`.
     - `create_candidate` names a snapshot, and `publish` names a candidate. The job file gives their collection.
     """
@@ -196,6 +201,35 @@ def put_collection(request: dict) -> None:
         if kind in COLLECTION_KINDS:
             raise Refused('descriptor_not_permitted')
     return None
+
+
+def put_revisions(request: dict) -> set[str]:
+    """The revision of each descriptor of a `put` (IDN-CAN-2): of its normal form, or of its JSON value if a check
+    of the normal form fails. The store refuses a text that it cannot parse, so such a text has no revision."""
+    out = set()
+    for text in request.get('descriptors', []):
+        try:
+            value = parse(text)
+        except FormError:
+            continue
+        try:
+            out.add(revision(normal_form(value)))
+        except DescriptorRefusal:
+            out.add(revision(value))
+    return out
+
+
+def removed_refs(store_socket: str) -> set[str]:
+    """The reference of each removal record of the store (REL-RMV-6)."""
+    try:
+        status, _, reply = forward(store_socket, '/v1/op/removals', b'{}')
+        result = json.loads(reply)
+    except (OSError, http.client.HTTPException, ValueError, RecursionError):
+        raise Refused('removals_unavailable', 502) from None
+    items = result.get('items') if isinstance(result, dict) and result.get('status') == 'ok' else None
+    if status != 200 or not isinstance(items, list):
+        raise Refused('removals_unavailable', 502)
+    return {i['ref'] for i in items if isinstance(i, dict) and isinstance(i.get('ref'), str)}
 
 
 def result_refs(operation: str, result: dict) -> list[str]:
@@ -293,6 +327,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
             allowed = self.server.collections
             if not allowed or (collection is not None and collection not in allowed):
                 raise Refused('collection_not_permitted')
+            # A `put` adds a removed object again (REL-RMV-11), and the object then has no collection. Thus the service
+            # refuses it for each writer. An operator adds a removed object again on the write socket directly.
+            revisions = put_revisions(request) if operation == 'put' else set()
+            if revisions and revisions & removed_refs(self.server.store_socket):
+                raise Refused('removed_object')
             try:
                 status, media_type, reply = forward(self.server.store_socket, self.path, body)
             except (OSError, http.client.HTTPException):
