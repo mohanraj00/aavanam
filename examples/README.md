@@ -10,6 +10,8 @@ The folder [browse_page](browse_page/README.md) has a read-only page that browse
 
 The folder [write_service](write_service/README.md) has a service in front of the write socket of a store. It gives each writer a permission for a list of collections and writes a job record for each call. It needs Go, because one command starts the backend driver with a write socket and the storage in memory. The test [tests/test_write_service.py](../tests/test_write_service.py) runs it, and `make check-backend-mem` runs that test.
 
+The folder [bundle_server](bundle_server/README.md) has a bundle server and its client. The server serves each bundle and its signed root statement by the SHA-256 digest of the bundle bytes, and it holds no signing key. The client checks the digest, and the device store checks the statement before the import (document 26). The test [tests/test_bundle_server.py](../tests/test_bundle_server.py) runs it.
+
 ## Run an example from a clean checkout
 
 You need Python 3.14 or later. The [README](../README.md#try-it) gives the reason. This page describes release 1.0.0.
