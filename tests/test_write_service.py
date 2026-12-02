@@ -6,6 +6,7 @@ there. In other runs, the test skips unless AAVANAM_CONFORM_BIN gives a built dr
 """
 from __future__ import annotations
 
+import base64
 import hashlib
 import http.server
 import json
@@ -160,6 +161,60 @@ class WriteServiceTest(unittest.TestCase):
             self.assertEqual(self.records()[-1]['refused'], 'malformed_request', descriptors)
             self.assertEqual(self.fingerprint(), before)
 
+    def test_a_body_nested_past_the_parser_limit_is_refused(self):
+        depth = 1_000_000  # past the parser limit of each thread stack, and below the body limit
+        nested = '[' * depth + ']' * depth
+        for body in (('{"descriptors": %s}' % nested).encode(), json.dumps({'descriptors': [nested]}).encode()):
+            before, count = self.fingerprint(), len(self.records())
+            status, out = call(self.hours, 'put', {}, body)
+            self.assertEqual((status, out['refused'], out['writer']), (400, 'malformed_request', 'hours-loader'))
+            self.assertEqual(self.fingerprint(), before)  # the service did not call the store
+            records = self.records()
+            self.assertEqual(len(records), count + 1)
+            self.assertEqual((records[-1]['operation'], records[-1]['refused']), ('put', 'malformed_request'))
+            self.assertEqual(records[-1]['request_sha256'], hashlib.sha256(body).hexdigest())
+
+    def test_a_put_of_a_removed_object_is_refused(self):
+        def source(text: str) -> dict:
+            raw = text.encode()
+            digest = 'sha256:' + hashlib.sha256(raw).hexdigest()
+            descriptor = {'descriptor_profile': 'aavanam/base/v1', 'kind': 'source',
+                          'payload': {'digest': digest, 'media_type': 'text/plain', 'size': len(raw)}}
+            return {'descriptors': [json.dumps(descriptor)], 'payloads': {digest: base64.b64encode(raw).decode()}}
+
+        removed = source('The river atlas was on shelf 4.\n')
+        status, out = call(self.catalog, 'put', removed)
+        self.assertEqual((status, out['status']), (200, 'ok'))
+        ref = out['items'][0]['ref']
+        put = lambda **fields: call(self.catalog, 'put', {'descriptors': [json.dumps(
+            {'descriptor_profile': 'aavanam/base/v1', **fields})]})[1]['items'][0]['ref']
+        check = put(kind='check', subject=ref, check_profile='sample/check/v1', outcome='pass', scope={},
+                    origin='sample-checker')
+        knowledge = put(kind='knowledge-unit', binding_set=put(kind='binding-set'),
+                        relation_sets=[put(kind='relation-set', members=[check])])
+        status, _ = call(self.catalog, 'create_snapshot', {'collection': 'sample-catalog', 'units': [knowledge]})
+        self.assertEqual(status, 200)  # the closure of the snapshot has the source
+        status, out = call(self.stack.store_socket, 'remove', {'ref': ref, 'reason': 'The operator removed it.'})
+        self.assertEqual((status, out['status']), (200, 'ok'))  # an operator calls `remove` on the write socket
+
+        other = source('The reading room opens at 9.\n')
+        both = {'descriptors': other['descriptors'] + removed['descriptors'],
+                'payloads': {**other['payloads'], **removed['payloads']}}
+        for socket_path, writer in ((self.hours, 'hours-loader'), (self.catalog, 'catalog-loader')):
+            for request in (removed, both):
+                before, count = self.fingerprint(), len(self.records())
+                status, out = call(socket_path, 'put', request)
+                self.assertEqual((status, out['refused'], out['writer']), (403, 'removed_object', writer))
+                self.assertEqual(self.fingerprint(), before)  # the service did not call the store
+                records = self.records()
+                self.assertEqual(len(records), count + 1)
+                self.assertEqual((records[-1]['writer'], records[-1]['operation'], records[-1]['collection'],
+                                  records[-1]['refused']), (writer, 'put', None, 'removed_object'))
+                self.assertNotIn('status', records[-1])
+        status, out = call(self.hours, 'put', other)  # an object that no removal record names
+        self.assertEqual((status, out['status']), (200, 'ok'))
+        self.assertEqual(self.records()[-1]['status'], 'ok')
+
     def test_a_store_wide_operation_is_refused(self):
         before = self.fingerprint()
         status, out = call(self.catalog, 'gc_collect', {})
@@ -281,7 +336,7 @@ class SlowStore(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
 class StopTest(unittest.TestCase):
     """The service runs in front of a test write socket, with no store driver."""
 
-    def test_a_truncated_store_response_gives_one_record(self):
+    def test_a_truncated_store_response_gives_one_record_for_each_call(self):
         with tempfile.TemporaryDirectory(prefix='aavanam-cut-') as folder:
             root = pathlib.Path(folder)
             (root / 'writers').mkdir()
@@ -294,15 +349,19 @@ class StopTest(unittest.TestCase):
                 stdout=subprocess.PIPE, text=True)
             try:
                 ready = json.loads(service.stdout.readline())
-                connection = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-                connection.settimeout(10)
-                connection.connect(ready['sockets']['catalog-loader'])
-                body = b'{"descriptors": []}'
-                connection.sendall(b'POST /v1/op/put HTTP/1.1\r\nContent-Length: %d\r\n\r\n' % len(body) + body)
-                head, body = read_reply(connection)
-                connection.close()
-                self.assertTrue(head.startswith(b'HTTP/1.1 502'), head)
-                self.assertEqual(json.loads(body)['refused'], 'store_unavailable')
+                descriptor = json.dumps({'descriptor_profile': 'aavanam/base/v1', 'kind': 'binding-set'})
+                # a put with no descriptor needs no removal records; a put with a descriptor reads them first
+                for request, reason in (({'descriptors': []}, 'store_unavailable'),
+                                        ({'descriptors': [descriptor]}, 'removals_unavailable')):
+                    connection = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+                    connection.settimeout(10)
+                    connection.connect(ready['sockets']['catalog-loader'])
+                    body = json.dumps(request).encode()
+                    connection.sendall(b'POST /v1/op/put HTTP/1.1\r\nContent-Length: %d\r\n\r\n' % len(body) + body)
+                    head, body = read_reply(connection)
+                    connection.close()
+                    self.assertTrue(head.startswith(b'HTTP/1.1 502'), head)
+                    self.assertEqual(json.loads(body)['refused'], reason)
                 service.send_signal(signal.SIGTERM)
                 self.assertEqual(service.wait(timeout=30), 0)
             finally:
@@ -311,9 +370,10 @@ class StopTest(unittest.TestCase):
                 service.stdout.close()
                 store.shutdown()
                 store.server_close()
-            [record] = [json.loads(line) for line in jobs.read_text(encoding='utf-8').splitlines()]
-            self.assertEqual((record['writer'], record['operation'], record['refused']),
-                             ('catalog-loader', 'put', 'store_unavailable'))
+            records = [json.loads(line) for line in jobs.read_text(encoding='utf-8').splitlines()]
+            self.assertEqual([(r['writer'], r['operation'], r['refused']) for r in records],
+                             [('catalog-loader', 'put', 'store_unavailable'),
+                              ('catalog-loader', 'put', 'removals_unavailable')])
 
     def test_a_stop_waits_for_the_record_of_an_active_call(self):
         with tempfile.TemporaryDirectory(prefix='aavanam-stop-') as folder:
