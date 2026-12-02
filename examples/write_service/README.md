@@ -40,7 +40,7 @@ A refusal is a JSON object `{"service": "write-service/v1", "refused": <reason>,
 | `descriptor_not_permitted` | 403 | A `put` request has a snapshot or a layer descriptor |
 | `unknown_target` | 403 | The snapshot or the candidate of the call is not in the job file |
 | `collection_absent` | 400 | A `create_snapshot` request has no collection name |
-| `malformed_request` | 400 | The body is not a JSON object, or it has a duplicate key. Or a descriptor of a `put` is not a JSON object, or its `kind` is not a string |
+| `malformed_request` | 400 | The body is not a JSON object, it has a duplicate key, or it is nested past the limit of the JSON parser. Or a descriptor of a `put` is not a JSON object, it is nested past that limit, or its `kind` is not a string |
 | `unknown_path` | 404 | The path is not `/v1/op/<operation>` |
 | `length_required` | 411 | The request has no `Content-Length` |
 | `request_timeout` | 408 | The body did not arrive in the idle timeout |
