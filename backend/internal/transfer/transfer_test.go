@@ -22,6 +22,7 @@ import (
 	"github.com/mohanraj00/aavanam/backend/internal/read"
 	"github.com/mohanraj00/aavanam/backend/internal/transfer"
 	"github.com/mohanraj00/aavanam/backend/internal/write"
+	"github.com/mohanraj00/aavanam/backend/signature"
 )
 
 // imports is the record of each `ok` import of a device store (DEV-UPD-2).
@@ -164,8 +165,12 @@ func signedText(t *testing.T, key ed25519.PrivateKey, text string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	signature := base64.StdEncoding.EncodeToString(ed25519.Sign(key, transfer.SignedBytes(value)))
-	return text[:len(text)-1] + `,"signature":"` + signature + `"}`
+	message, signedErr := signature.SignedBytes(value)
+	if signedErr != nil {
+		t.Fatal(signedErr)
+	}
+	signed := base64.StdEncoding.EncodeToString(ed25519.Sign(key, message))
+	return text[:len(text)-1] + `,"signature":"` + signed + `"}`
 }
 
 // SGN-IMP-1, SGN-IMP-2: a device store on the storage in memory does the checks of a signed bundle with the
