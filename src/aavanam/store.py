@@ -2106,22 +2106,18 @@ class Store:
         hits = {entry['ref'] for entry in items if entry['status'] == 'ok'}
         if not hits:
             return items
-        # One walk back from the matches gives each object whose closure has a match, so the store does not walk
-        # the closure of each unit. The walks of the outcomes share one set of seen objects, so each walk visits an
-        # object one time, also if many units share one closure. A path from a unit of the context to a match goes
-        # only through members and the objects that the context reported in `removed` (REL-RMV-8, REL-RMV-9,
-        # REL-RMV-13). A later removal ends the context (REL-RMV-4). Thus the walk back does not go to the objects
-        # outside the context.
-        above = self.walk(hits, set(), members | members.removed, forward=False)
+        # The filter checks each unit of the context. The walks of the outcomes go forward from the units, through
+        # the references only, and share one set of seen objects. Thus each walk visits an object one time, also if
+        # many units share one closure, and no walk goes to an object outside the closure of the context.
         units = sorted(('logical_id' not in desc, desc.get('logical_id', ''), unit)
-                       for unit, desc in self.records(members, {'knowledge-unit'}) if unit in above)
+                       for unit, desc in self.records(members, {'knowledge-unit'}))
         outcomes = {}
         if units:
             checked = self.filtered(flt, [unit for _, _, unit in units], members)
             seen = set()
 
             def give(starts: list[str], outcome) -> None:
-                for ref in hits & self.walk(starts, seen, above):
+                for ref in hits & self.walk(starts, seen):
                     outcomes[ref] = outcome
 
             give([unit for unit, outcome in checked if outcome is True], True)  # a match of one unit keeps the item
@@ -2218,19 +2214,19 @@ class Store:
                 memo[ref] = full[0] if len(full) == 1 else set().union(*full)
         return {unit: memo[unit] for unit in units}
 
-    def walk(self, start, seen: set[str], within: set[str] | None = None, forward: bool = True) -> set[str]:
-        """The start objects and each object that their references reach (forward), or each object whose references
-        reach them, that is not in `seen` and is in `within`. The walk adds them to `seen`, so walks that share it
-        visit each object one time. The walk follows the kept `refs` of a removed object (REL-RMV-8)."""
-        out = {r for r in start if r not in seen and (within is None or r in within)}
+    def walk(self, start, seen: set[str]) -> set[str]:
+        """The start objects and each object that their references reach, that are not in `seen`. The walk adds them
+        to `seen`, so walks that share it visit each object one time. The walk follows the kept `refs` of a removed
+        object (REL-RMV-8)."""
+        out = {r for r in start if r not in seen}
         seen |= out
-        todo, step = deque(out), self.targets if forward else self.sources
+        todo = deque(out)
         while todo:
-            for other in step(todo.popleft()):
-                if other not in seen and (within is None or other in within):
-                    seen.add(other)
-                    out.add(other)
-                    todo.append(other)
+            for target in self.targets(todo.popleft()):
+                if target not in seen:
+                    seen.add(target)
+                    out.add(target)
+                    todo.append(target)
         return out
 
     def distances(self, start, members: set[str], forward: bool) -> dict[str, int]:

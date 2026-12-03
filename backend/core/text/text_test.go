@@ -648,13 +648,14 @@ func TestSharedClosureWorkIsNotSquare(t *testing.T) {
 	t.Logf("search_text %d, %d; semantic_search %d, %d", text20, text40, semantic20, semantic40)
 }
 
-// The walk back from the matches of a filtered search_text does not read the edges of a unit outside the
-// read context (CRD-TXT-9, CTX-OPN-4).
+// A filtered search_text does not read the edges of a unit outside the read context, and no read gives a
+// reference to such a unit (CRD-TXT-9, CTX-OPN-4).
 func TestFilterWalkStaysInTheContext(t *testing.T) {
-	_, _, reads := sharedClosure(t, 20, 0)
-	_, _, outsideReads := sharedClosure(t, 20, 40)
-	if outsideReads != reads {
-		t.Errorf("search_text read the edges %d times with 40 units outside the context, want %d", outsideReads, reads)
+	edges, _, reads := sharedClosure(t, 20, 0)
+	outsideEdges, _, outsideReads := sharedClosure(t, 20, 40)
+	if outsideReads != reads || outsideEdges != edges {
+		t.Errorf("search_text read the edges %d times and got %d references with 40 units outside the context, want %d and %d",
+			outsideReads, outsideEdges, reads, edges)
 	}
 }
 

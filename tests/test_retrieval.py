@@ -177,11 +177,12 @@ class SharedClosureTest(unittest.TestCase):
         self.assertLess(text40, 2.2 * text20)
         self.assertLess(semantic40, 2.2 * semantic20)
 
-    def test_the_walk_back_stays_in_the_context(self):  # CRD-TXT-9, CTX-OPN-4
-        _, reads, found, _ = self.work(20)
-        _, outside_reads, outside_found, _ = self.work(20, outside=40)
+    def test_units_outside_the_context_add_no_work(self):  # CRD-TXT-9, CTX-OPN-4
+        (edges, _), reads, found, _ = self.work(20)
+        (outside_edges, _), outside_reads, outside_found, _ = self.work(20, outside=40)
         self.assertEqual({**outside_found, 'context': None}, {**found, 'context': None})  # each store opens its own context
-        self.assertEqual(outside_reads, reads)  # no read of the edges of a unit outside the context
+        # No read gives the edges of a unit outside the context, and no read gives a reference to such a unit.
+        self.assertEqual((outside_reads, outside_edges), (reads, edges))
 
     def test_the_walk_back_goes_through_a_removed_object(self):  # CRD-TXT-9, REL-RMV-8
         """The evidence record in the relation set of a unit is removed. The closure of the unit keeps the subject of

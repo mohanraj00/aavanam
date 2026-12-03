@@ -350,29 +350,12 @@ func filterTextMatches(c *ops.Call, flt jsontext.Value, items []envelope.Item, m
 	if len(hits) == 0 {
 		return items
 	}
-	// One walk back from the matches gives each object whose closure has a match, so the store does not walk
-	// the closure of each unit. The walks of the outcomes share one set of seen objects, so each walk visits an
-	// object one time, also if many units share one closure. A path from a unit of the context to a match goes
-	// only through members and objects with a removal record (REL-RMV-8, REL-RMV-13), so the walk back does
-	// not go to the objects outside the context.
-	starts := make([]string, 0, len(hits))
-	for ref := range hits {
-		starts = append(starts, ref)
-	}
-	within := make(map[string]struct{}, len(members))
-	for _, ref := range members {
-		within[ref] = struct{}{}
-	}
-	for _, record := range c.S.Removals() {
-		within[record.Ref] = struct{}{}
-	}
-	above := walk(c, starts, map[string]struct{}{}, within, false)
+	// The filter checks each unit of the context. The walks of the outcomes go forward from the units, through
+	// the references only, and share one set of seen objects. Thus each walk visits an object one time, also if
+	// many units share one closure, and no walk goes to an object outside the closure of the context.
 	var units []string
 	unitIDs := map[string]string{}
 	for _, ref := range members {
-		if _, ok := above[ref]; !ok {
-			continue
-		}
 		desc, ok := c.Descriptor(ref)
 		if !ok || check.Kind(desc) != "knowledge-unit" {
 			continue
@@ -389,7 +372,7 @@ func filterTextMatches(c *ops.Call, flt jsontext.Value, items []envelope.Item, m
 		})
 		seen := map[string]struct{}{}
 		give := func(starts []string, outcome filter.Outcome) {
-			for ref := range walk(c, starts, seen, above, true) {
+			for ref := range walk(c, starts, seen) {
 				if _, ok := hits[ref]; ok {
 					hits[ref] = outcome
 				}
@@ -518,22 +501,17 @@ func Matches(words, query []Word) [][2]int {
 	return out
 }
 
-// walk adds to seen the starts and each object that their references reach (forward), or each object whose
-// references reach them, and returns the objects that it adds. It takes only the objects of within, if within
-// is not nil, and it does not go past an object of seen. Walks that share seen visit each object one time.
-// The walk follows the kept `refs` of a removed object (KND-DEP-2, REL-RMV-8).
-func walk(c *ops.Call, starts []string, seen, within map[string]struct{}, forward bool) map[string]struct{} {
+// walk adds to seen the starts and each object that their references reach, and returns the objects that it
+// adds. It does not go past an object of seen, so walks that share seen visit each object one time. The walk
+// follows the kept `refs` of a removed object (KND-DEP-2, REL-RMV-8).
+func walk(c *ops.Call, starts []string, seen map[string]struct{}) map[string]struct{} {
 	out := map[string]struct{}{}
 	var todo []string
 	take := func(ref string) {
-		if _, done := seen[ref]; done {
-			return
+		if _, done := seen[ref]; !done {
+			seen[ref], out[ref] = struct{}{}, struct{}{}
+			todo = append(todo, ref)
 		}
-		if _, in := within[ref]; within != nil && !in {
-			return
-		}
-		seen[ref], out[ref] = struct{}{}, struct{}{}
-		todo = append(todo, ref)
 	}
 	for _, ref := range starts {
 		take(ref)
@@ -541,12 +519,8 @@ func walk(c *ops.Call, starts []string, seen, within map[string]struct{}, forwar
 	for len(todo) > 0 {
 		ref := todo[len(todo)-1]
 		todo = todo[:len(todo)-1]
-		next := c.S.Sources(ref)
-		if forward {
-			next = c.S.Targets(ref)
-		}
-		for _, other := range next {
-			take(other)
+		for _, target := range c.S.Targets(ref) {
+			take(target)
 		}
 	}
 	return out
