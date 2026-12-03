@@ -4,13 +4,13 @@
   "clauses": [
     "SGN-STM-1",
     "SGN-STM-5",
-    "SGN-SET-1",
+    "SGN-SET-5",
     "BUN-RAW-3",
     "BUN-SET-4"
   ],
   "provenance": {
     "type": "spec",
-    "note": "The bundle of a raw bundle has the statement of the manifest (SGN-STM-1, BUN-RAW-3). The statement of s_note1 requires s_cat1, so the import adds the pair (SGN-SET-1). The set [s_cat1, s_note1] has s_cat1, so it activates (BUN-SET-4)."
+    "note": "The bundle of a raw bundle has the statement of the manifest (SGN-STM-1, BUN-RAW-3). The statement of s_note1 requires s_cat1, so the import adds the pair (SGN-SET-5). The set [s_cat1, s_note1] has s_cat1, so it activates (BUN-SET-4)."
   },
   "profile": "aavanam/signed-bundle/v1",
   "payloads": {

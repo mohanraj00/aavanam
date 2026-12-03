@@ -113,7 +113,7 @@ Minor version 20 adds optional read-only mode for the device store and the local
 Minor version 21 permits the status `incompatible` for `activate_set`. Only a device store that declares the profile `aavanam/signed-bundle/v1` gives it, with the reason `requirement_missing` of that profile (SGN-SET-3). This is a compatible addition. These are the reasons:
 
 - A store that does not declare the profile has no requirement record. Its `activate_set` gives the results of minor version 20.
-- A pair of the record comes only from a statement with the field `requires` (SGN-SET-1). A store of an earlier minor version of the profile refuses such a statement with `failed` and `field_type`. Thus a set that activated before still activates, unless a later import adds a requirement.
+- A pair of the record comes only from a statement with the field `requires` (SGN-SET-5). A store of an earlier minor version of the profile refuses such a statement with `failed` and `field_type`. Thus a set that activated before still activates, unless a later import adds a requirement.
 
 ## The bundle forms
 
@@ -156,7 +156,7 @@ The evidence:
 - The vectors do not examine each edge of the signature rule. `conformance/signature-cases.json` has these cases, with the tests of RFC 8032, section 7.1. `tests/test_statements.py` and the Go tests of `backend/internal/transfer` read the file, so the two signature checks agree on each case.
 - The Go tests of `reference/device` check the `meta` rows of the trust state (SGN-DEV-1).
 
-Minor version 1 of the profile adds the optional field `requires` of a statement, the reason `requirement_missing` and the requirement record of a device store (SGN-PRF-5, SGN-SET-1 to SGN-SET-4). This is a compatible addition, a new optional field of a statement and a new reason. A statement with no `requires` keeps its meaning. A store of minor version 0 refuses a statement with `requires`, with `failed` and `field_type`.
+Minor version 1 of the profile adds the optional field `requires` of a statement, the reason `requirement_missing` and the requirement record of a device store (SGN-PRF-5, SGN-SET-2 to SGN-SET-5). This is a compatible addition, a new optional field of a statement and a new reason. A statement with no `requires` keeps its meaning. A store of minor version 0 refuses a statement with `requires`, with `failed` and `field_type`. Before a release, the record changed from one row for each pair (SGN-DEV-3) to one entry for each statement (SGN-SET-5, SGN-DEV-4). No release has the table `requirements`, so no store reads it.
 
 Limits: the store only checks signatures. A statement does not show that a bundle is the newest one (SGN-STM-4). The Go function that returns the signed bytes is in an `internal` package. The Python function is `aavanam.store.signed_bytes`.
 
@@ -171,7 +171,7 @@ The evidence:
 - CI runs each vector on the device store of `reference/`, with the vectors of `reference/conformance/passing.txt` (`make check-device`). The vectors of `devices` import bundles into the two files and read them. The vectors `migration/device-delta-import-ok.json` and `migration/device-read-ok.json` open the two files of release 0.6.0 and read them.
 - The vector `migration/device-read-only-refused.json` checks reads and the import refusal in read-only mode on the files of release 0.6.0. The other read-only vectors in `migration` check all other refusals in BUN-RO-3 and the check order in STS-MAL-5. The Go tests of `reference/device` and `reference/internal/devicetest` also check the tables, the column types and the file bytes.
 
-Compatible additions: a later version of the layout can add a table or a `meta` row. The three `meta` rows of the trust state of signed bundles are such an addition (SGN-DEV-1). The table `requirements` of the requirement record is another one (SGN-DEV-3). A reader of an earlier version does not read them. A store of the later version opens a file of an earlier version (DEV-MIG-1, DEV-MIG-5). A reader of an earlier version reads a file of a later version, as DEV-LAY-6 states for the table `context_ends`.
+Compatible additions: a later version of the layout can add a table or a `meta` row. The three `meta` rows of the trust state of signed bundles are such an addition (SGN-DEV-1). The tables `requirement_roots` and `required_roots` of the requirement record are another one (SGN-DEV-4). A reader of an earlier version does not read them. A store of the later version opens a file of an earlier version (DEV-MIG-1, DEV-MIG-5). A reader of an earlier version reads a file of a later version, as DEV-LAY-6 states for the table `context_ends`.
 
 In the device layout, the mode of BUN-RO-1 applies to both files (DEV-RO-1). The caller selects the mode at the open. Existing callers use the usual mode.
 
@@ -207,7 +207,7 @@ The Go tools read a tag `v1.X.Y` as a promise of compatibility for each exported
 | Package | Status | Reason |
 |---|---|---|
 | `backend/pg` | Stable | The PostgreSQL storage: `Open`, `Migrate` and the methods of `Store` |
-| `backend/api` | Stable | The handlers of the read binding and of the write listener, and their `Config` |
+| `backend/api` | Stable | The handlers of the read binding and of the write listener, and their `Config`. `Registry`, the registry of each operation of the core for `ops.New` |
 | `backend/core/ops` | Stable | `Store`, `New`, `NewRegistry`, `Registry`, `Role`, `Store.Call`, `Session`, `Reader`, `Tx`, `Storage` and `Validator`. The stable entry points use these types |
 | `backend/core/envelope` | Stable | The result envelope of `Store.Call` (document 03) |
 | `backend/core/jsontext` | Stable | The JSON value of `Store.Call` |
@@ -218,6 +218,8 @@ The Go tools read a tag `v1.X.Y` as a promise of compatibility for each exported
 | `backend/core/memstore`, `backend/core/storagetest` | Experimental | A storage and a test suite for tests |
 | `backend/conformance` | Experimental | The line protocol between the runner and a driver |
 | `backend/bench/measure`, `backend/bench/suite`, `backend/bench/synth` | Experimental | The budget bench |
+
+An application that embeds the store uses only stable packages: `api.Registry` gives the operations, `pg.Open` gives the storage, and `ops.New` makes the store. `backend/pg` is the only stable storage. `backend/core/memstore` stays experimental.
 
 `backend/core/ops` also exports helpers that the operations of the core use, for example `Fail` and `IsRef`. The Go promise applies to them too, so a 1.x release keeps them.
 

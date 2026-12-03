@@ -3,7 +3,7 @@
   "title": "A statement can require a root that the store does not have, and the set activates after the import of that root",
   "clauses": [
     "SGN-STM-5",
-    "SGN-SET-1",
+    "SGN-SET-5",
     "SGN-SET-3",
     "BUN-SET-4"
   ],

@@ -2,13 +2,13 @@
   "format": "aavanam-vector/v1",
   "title": "A later import of the same root adds the requirements of its statement",
   "clauses": [
-    "SGN-SET-1",
+    "SGN-SET-5",
     "SGN-SET-2",
     "SGN-SET-3"
   ],
   "provenance": {
     "type": "spec",
-    "note": "The second statement of s_note1 requires s_cat2, so the import adds the pair of s_note1 and s_cat2 (SGN-SET-1). The set [s_cat1, s_note1] misses s_cat2 (SGN-SET-3)."
+    "note": "The second statement of s_note1 requires s_cat2, so the import adds the pair of s_note1 and s_cat2 (SGN-SET-5). The set [s_cat1, s_note1] misses s_cat2 (SGN-SET-3)."
   },
   "profile": "aavanam/signed-bundle/v1",
   "payloads": {

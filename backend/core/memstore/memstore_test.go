@@ -2,6 +2,7 @@ package memstore
 
 import (
 	"context"
+	"fmt"
 	"reflect"
 	"strings"
 	"sync"
@@ -247,5 +248,49 @@ func TestSessionReadsTheActiveSet(t *testing.T) {
 	id, roots, has := s.Session(context.Background()).(ops.ActiveSetReader).ActiveSet()
 	if !has || id != "night-1" || len(roots) != 1 {
 		t.Errorf("the session reads the active set %q %v %v", id, roots, has)
+	}
+}
+
+// SGN-SET-5: an entry keeps each root and each required root one time. The record grows with the number of
+// different values, not with the number of pairs or of repeated values. DeleteRequired removes a root from
+// each entry, then each entry with no root (SGN-SET-2).
+func TestRequirementEntries(t *testing.T) {
+	s := New()
+	value := func(i int) string { return fmt.Sprintf("sha256:%064x", i) }
+	list := func(from, count, repeat int) (out []string) {
+		for r := 0; r < repeat; r++ {
+			for i := from; i < from+count; i++ {
+				out = append(out, value(i))
+			}
+		}
+		return out
+	}
+	size := func() (roots, required int) {
+		for _, e := range s.st.requires {
+			roots, required = roots+len(e.roots), required+len(e.required)
+		}
+		return roots, required
+	}
+	first, second := value(9001), value(9002)
+	update(s, func(tx ops.Tx) { tx.(ops.RequirementWriter).PutRequired(first, list(1, 1, 800), list(2001, 800, 1)) })
+	if r, q := size(); r != 1 || q != 800 {
+		t.Fatalf("one root 800 times and 800 required roots keep %d and %d values, not 1 and 800", r, q)
+	}
+	update(s, func(tx ops.Tx) {
+		tx.(ops.RequirementWriter).PutRequired(second, list(1001, 800, 1), list(2001, 800, 1))
+	})
+	if r, q := size(); r != 801 || q != 1600 {
+		t.Fatalf("800 different roots and 800 required roots keep %d and %d values, not 801 and 1600", r, q)
+	}
+	view := s.Session(context.Background()).(ops.Requirements)
+	if got := view.Required(value(1500)); !reflect.DeepEqual(got, list(2001, 800, 1)) {
+		t.Fatalf("the required roots of a root: %d values", len(got))
+	}
+	update(s, func(tx ops.Tx) { tx.(ops.RequirementWriter).DeleteRequired(list(1001, 800, 1)) })
+	if _, has := s.st.requires[second]; has || len(view.Required(value(1500))) != 0 {
+		t.Fatal("an entry with no root stays")
+	}
+	if got := s.Session(context.Background()).(ops.Requirements).Required(value(1)); len(got) != 800 {
+		t.Fatalf("DeleteRequired changed a different entry: %d required roots", len(got))
 	}
 }

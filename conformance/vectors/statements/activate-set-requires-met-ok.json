@@ -4,7 +4,7 @@
   "clauses": [
     "SGN-STM-1",
     "SGN-STM-5",
-    "SGN-SET-1",
+    "SGN-SET-5",
     "SGN-SET-3",
     "SGN-SET-4",
     "BUN-SET-4",
@@ -12,7 +12,7 @@
   ],
   "provenance": {
     "type": "spec",
-    "note": "The statement of the branch notes requires the catalog root s_cat1 (SGN-STM-5). The import adds the pair of s_note1 and s_cat1 (SGN-SET-1). The set has s_cat1, so s_note1 has no missing requirement (SGN-SET-3), and BUN-SET-4 gives ok with one item for each root. active_set gives the set (BUN-SET-5)."
+    "note": "The statement of the branch notes requires the catalog root s_cat1 (SGN-STM-5). The import adds the pair of s_note1 and s_cat1 (SGN-SET-5). The set has s_cat1, so s_note1 has no missing requirement (SGN-SET-3), and BUN-SET-4 gives ok with one item for each root. active_set gives the set (BUN-SET-5)."
   },
   "profile": "aavanam/signed-bundle/v1",
   "payloads": {

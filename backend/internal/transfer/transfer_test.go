@@ -214,7 +214,7 @@ func TestSignedImportOnTheStorageInMemory(t *testing.T) {
 	step("an import on a storage with no trust state", "import", unsigned, "failed", "storage_error")
 }
 
-// SGN-SET-1 to SGN-SET-3: a device store on the storage in memory keeps the pairs of each import with
+// SGN-SET-2 to SGN-SET-5: a device store on the storage in memory keeps the pairs of each import with
 // requires, checks them in activate_set with the missing roots in ascending order, and removes the pairs of
 // a root that gc_collect removes.
 func TestRequirementsOnTheStorageInMemory(t *testing.T) {

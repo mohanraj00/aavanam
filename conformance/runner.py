@@ -180,12 +180,17 @@ class Expander:
         return value
 
     def bundle(self, name: str, fault: str | None, form: str | None = None, encoder: str | None = None,
-               statement: dict | None = None, other: str | None = None):
+               statement: dict | None = None, other: str | None = None, repeat: int | None = None):
         """Return the bundle, or a raw form of it as bytes if `form` is `raw` (BUN-RAW-3). With `statement`,
-        the bundle has a statement that the runner makes and signs before it plants a fault (SGN-STM-2)."""
+        the bundle has a statement that the runner makes and signs before it plants a fault (SGN-STM-2). With
+        `repeat`, the list `roots` of the bundle and of its statement has each root `repeat` times (BUN-MAN-1)."""
         if name not in self.bundles or (other is not None and other not in self.bundles):
             raise VectorError(f'{self.vid}: bundle handle {name if name not in self.bundles else other} is not bound')
+        if repeat is not None and (type(repeat) is not int or repeat < 2):
+            raise VectorError(f'{self.vid}: repeat_roots of bundle {name} is not an integer of 2 or more')
         value = copy.deepcopy(self.bundles[name])
+        if repeat:
+            value['roots'] = value['roots'] * repeat
         if statement is not None:
             # The statement is the statement of the bundle `of`, or of this bundle with no fault. Thus a fault
             # of the bundle comes after the signature, as a change by a different party does (SGN-IMP-2).
@@ -195,7 +200,10 @@ class Expander:
             if isinstance(statement, dict) and 'requires' in statement:
                 statement = {**statement, 'requires': self.value(statement['requires'], {})}
             try:
-                value['statement'] = statement_of(copy.deepcopy(self.bundles[source]), statement)
+                source = copy.deepcopy(self.bundles[source])
+                if repeat:  # the statement has the roots of the bundle, as the same list (SGN-STM-2)
+                    source['roots'] = source['roots'] * repeat
+                value['statement'] = statement_of(source, statement)
             except VectorError as e:
                 raise VectorError(f'{self.vid}: {e}') from None
         if form not in (None, 'raw') or encoder not in (None, 'store') or (encoder and (form != 'raw' or fault)) \
@@ -294,7 +302,8 @@ class Expander:
                 raise VectorError(f'{self.vid}: context handle {v["$context"]} is not bound')
             return self.contexts[v['$context']]
         if '$bundle' in v:
-            return self.bundle(v['$bundle'], v.get('fault'), v.get('form'), v.get('encoder'), v.get('statement'), v.get('with'))
+            return self.bundle(v['$bundle'], v.get('fault'), v.get('form'), v.get('encoder'), v.get('statement'), v.get('with'),
+                               v.get('repeat_roots'))
         if '$key' in v:  # the public key of a test key (SGN-SIG-3)
             return base64.b64encode(signer.public_key(signer.seed_of(v['$key']))).decode()
         if '$signed' in v:  # a signed object, for example a key set document (SGN-KEY-4)

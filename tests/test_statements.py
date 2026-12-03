@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -10,6 +12,9 @@ from pathlib import Path
 import support
 from aavanam import ed25519, store
 from support import Store
+
+sys.path.insert(0, str(support.ROOT / 'conformance'))
+import signer  # noqa: E402  the test keys of the vectors
 
 # The shared cases of the signature check. A test of the Go backend reads the same file, so the two checks
 # agree (conformance/signature_cases.py).
@@ -160,14 +165,32 @@ class TrustStateTest(unittest.TestCase):
         self.assertEqual(set(device.trust()), {'root'})
 
 
+def entry(db, statement: str, roots: list[str], required: list[str]) -> None:
+    """Add one entry of the requirement record: one row for each root and for each required root (SGN-DEV-4)."""
+    db.executemany('INSERT OR IGNORE INTO requirement_roots VALUES (?, ?)', [(statement, r) for r in roots])
+    db.executemany('INSERT OR IGNORE INTO required_roots VALUES (?, ?)', [(statement, q) for q in required])
+
+
+def sign(value: dict, key: str) -> dict:
+    """The signed object with the signature of the test key `key` (SGN-SIG-1, SGN-SIG-2)."""
+    return {**value, 'signature': base64.b64encode(signer.sign(signer.seed_of(key), store.signed_bytes(value))).decode()}
+
+
+def public(key: str) -> str:
+    return base64.b64encode(signer.public_key(signer.seed_of(key))).decode()
+
+
 class RequirementTest(unittest.TestCase):
-    """The requirement record of a device store (SGN-SET-1 to SGN-SET-3). The vectors compare the refs of a reason
-    as a set, so this test checks their order."""
+    """The requirement record of a device store (SGN-SET-2 to SGN-SET-5). The vectors compare the refs of a reason
+    as a set, so this test checks their order. It also checks that the record grows with the number of different
+    values of a statement, and not with the number of pairs or of repeated values."""
 
     def test_the_order_of_the_reasons_and_of_the_refs(self):  # SGN-SET-3
         device = Store(role='device', profiles=[SIGNED])
-        a, b, c, x, y = ('sha256:' + ch * 64 for ch in 'abcef')
-        device.db.executemany('INSERT INTO requirements VALUES (?, ?)', [(c, y), (c, x), (a, y), (b, a)])
+        a, b, c, x, y, s1, s2, s3 = ('sha256:' + ch * 64 for ch in 'abcef123')
+        entry(device.db, s1, [c, a], [y])
+        entry(device.db, s2, [c], [x])
+        entry(device.db, s3, [b], [a])
         with self.assertRaises(store.Failure) as refused:
             device.requirement_check([c, b, a])
         self.assertEqual(refused.exception.status, 'incompatible')
@@ -177,8 +200,8 @@ class RequirementTest(unittest.TestCase):
 
     def test_no_pair_without_the_profile(self):  # SGN-SET-4, SGN-PRF-1
         device = Store(role='device', profiles=[])
-        a, b = ('sha256:' + ch * 64 for ch in 'ab')
-        device.db.execute('INSERT INTO requirements VALUES (?, ?)', (a, b))
+        a, b, s = ('sha256:' + ch * 64 for ch in 'ab1')
+        entry(device.db, s, [a], [b])
         device.requirement_check([a])
 
     def test_the_record_stays_in_the_file(self):  # SGN-SET-2, STS-MAL-2
@@ -186,8 +209,8 @@ class RequirementTest(unittest.TestCase):
             paths = [str(Path(folder) / name) for name in ('device.sqlite', 'output.sqlite')]
             device = Store(paths[0], role='device', output_path=paths[1], profiles=[SIGNED])
             before = device.fingerprint()
-            a, b = ('sha256:' + ch * 64 for ch in 'ab')
-            device.transaction(lambda: device.db.execute('INSERT INTO requirements VALUES (?, ?)', (a, b)))
+            a, b, s = ('sha256:' + ch * 64 for ch in 'ab1')
+            device.transaction(lambda: entry(device.db, s, [a], [b]))
             changed = device.fingerprint()
             self.assertNotEqual(before, changed)  # the record is a part of the store state
             device.close()
@@ -197,6 +220,71 @@ class RequirementTest(unittest.TestCase):
                 again.requirement_check([a])
             again.close()
 
+    def signed_import(self, count: int, repeat: int, required: int) -> tuple[Store, dict, list[str], list[str]]:
+        """Import a bundle of `count` artifacts, each one a root `repeat` times, with a statement that requires
+        `required` references. Return the store, the statement, the roots and the SQL of the record writes."""
+        writer, texts, payloads, roots = Store(), [], {}, []
+        for i in range(count):
+            value, data = support.payload(f'Note {i}: the branch keeps a copy.\n')
+            descriptor = {'descriptor_profile': 'aavanam/base/v1', 'kind': 'artifact', 'artifact_type': 'sample/document/v1', 'payload': value}
+            roots.append(support.put_ref(writer, descriptor, data))
+            texts.append(json.dumps(descriptor))
+            payloads.update(data)
+        device = Store(role='device', profiles=[SIGNED])
+        self.assertEqual(device.call('declare_statement_root', {'root_key': public('root')})['status'], 'ok')
+        keys = {'format': 'aavanam-statement-keys/v1', 'version': 1, 'keys': [{'key_id': 'k1', 'public_key': public('k1')}]}
+        self.assertEqual(device.call('rotate_statement_keys', {'key_set': sign(keys, 'root')})['status'], 'ok')
+        statement = sign({'format': 'aavanam-root-statement/v1', 'roots': roots * repeat, 'time': '2026-05-01T08:00:00Z', 'key_id': 'k1',
+                          'requires': ['sha256:' + hashlib.sha256(str(i).encode()).hexdigest() for i in range(required)]}, 'k1')
+        bundle = {'format': 'aavanam-bundle/v1', 'roots': roots * repeat, 'descriptors': texts, 'payloads': payloads, 'statement': statement}
+        writes = []
+        device.db.set_trace_callback(lambda sql: writes.append(sql) if sql.startswith('INSERT') and 'requir' in sql else None)
+        self.bundle = bundle
+        out = device.call('import', {'bundle': bundle})
+        device.db.set_trace_callback(None)
+        self.assertEqual(out['status'], 'ok', out['reasons'])
+        return device, statement, roots, writes
+
+    def rows(self, device: Store) -> tuple[int, int]:
+        return tuple(device.db.execute(f'SELECT count(*) FROM {table}').fetchone()[0] for table in ('requirement_roots', 'required_roots'))
+
+    def test_repeated_roots_add_each_value_one_time(self):  # SGN-SET-5: the case of the issue, one root 800 times
+        device, statement, roots, writes = self.signed_import(1, 800, 800)
+        self.assertEqual(self.rows(device), (1, 800))
+        self.assertEqual(len(writes), 1 + 800)  # one write for each different value, not 800 times 800
+        digest = 'sha256:' + hashlib.sha256(store.signed_bytes(statement)).hexdigest()
+        self.assertEqual({s for (s,) in device.db.execute('SELECT statement FROM requirement_roots UNION SELECT statement FROM required_roots')}, {digest})
+        with self.assertRaises(store.Failure) as refused:
+            device.requirement_check(roots)
+        self.assertEqual([len(r['refs']) for r in refused.exception.reasons], [1 + 800])  # one reason, each required root one time
+
+    def test_different_roots_add_n_plus_m_rows(self):  # SGN-SET-5, SGN-DEV-4
+        device, statement, roots, writes = self.signed_import(800, 1, 800)
+        self.assertEqual(self.rows(device), (800, 800))
+        self.assertEqual(len(writes), 800 + 800)  # 640000 pairs, but 1600 values
+        required = statement['requires']
+        device.requirement_check(roots[:3] + required)
+        with self.assertRaises(store.Failure) as refused:
+            device.requirement_check(roots[:2] + required[1:])
+        self.assertEqual([r['refs'] for r in refused.exception.reasons], [[roots[0], required[0]], [roots[1], required[0]]])
+
+    def test_a_replay_adds_no_row_and_gc_removes_the_entry(self):  # SGN-SET-2, SGN-SET-5
+        device, statement, roots, _ = self.signed_import(2, 2, 3)
+        self.assertEqual(self.rows(device), (2, 3))
+        out = device.call('import', {'bundle': self.bundle})  # the same statement again (BUN-IMP-3)
+        self.assertEqual(out['status'], 'ok', out['reasons'])
+        self.assertEqual(self.rows(device), (2, 3))
+        out = device.call('gc_collect', {'roots': [roots[1]]})
+        self.assertEqual(out['status'], 'ok', out['reasons'])
+        self.assertEqual(self.rows(device), (1, 3))  # roots[0] left the entry, and roots[1] keeps it
+        device.requirement_check([roots[0]])  # roots[0] has no pair now
+        self.assertEqual(device.call('import', {'bundle': self.bundle})['status'], 'ok')
+        self.assertEqual(self.rows(device), (2, 3))  # the entry exists, and the import adds roots[0] to it again
+        with self.assertRaises(store.Failure):
+            device.requirement_check([roots[0]])
+        self.assertEqual(device.call('gc_collect', {'roots': [roots[1]]})['status'], 'ok')
+        self.assertEqual(device.call('gc_collect', {'roots': []})['status'], 'ok')
+        self.assertEqual(self.rows(device), (0, 0))  # an entry with no root goes
 
 if __name__ == '__main__':
     unittest.main()

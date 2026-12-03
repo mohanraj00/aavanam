@@ -3,13 +3,13 @@
   "title": "activate_set activates a set that has each required root of each root",
   "clauses": [
     "SGN-STM-5",
-    "SGN-SET-1",
+    "SGN-SET-5",
     "SGN-SET-3",
     "BUN-SET-4"
   ],
   "provenance": {
     "type": "spec",
-    "note": "The statement of s_map1 requires s_cat1. The statement of s_note1 requires s_cat1 and s_map1, so the store has two pairs of s_note1 (SGN-SET-1). The set [s_map1, s_cat1, s_note1] has each required root, so it activates (BUN-SET-4)."
+    "note": "The statement of s_map1 requires s_cat1. The statement of s_note1 requires s_cat1 and s_map1, so the store has two pairs of s_note1 (SGN-SET-5). The set [s_map1, s_cat1, s_note1] has each required root, so it activates (BUN-SET-4)."
   },
   "profile": "aavanam/signed-bundle/v1",
   "payloads": {
