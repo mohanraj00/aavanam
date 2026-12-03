@@ -50,13 +50,13 @@ type state struct {
 	producer   map[producerKey][]byte
 	removals   map[string][]ops.Removal
 	entries    map[logKey][]ops.Entry
-	gone       []ops.RemovalRecord // the removal records of the Evidence section (REL-RMV-5)
-	imports    [][]string          // the roots of each `ok` import of a device store (BUN-RMV-4)
-	active     *activeSet          // the active set of a device store, or nil (BUN-SET-1)
-	trust      map[string]string   // the trust state of a device store, by its part (SGN-KEY-1)
-	requires   map[string][]string // the requirement record of a device store: the required roots of each root, in ascending order (SGN-SET-1)
-	tokens     map[string][]uint64 // derived: the different word tokens of a text digest, in ascending order
-	tables     map[string]*table   // derived: the columns and the rows of a table digest
+	gone       []ops.RemovalRecord    // the removal records of the Evidence section (REL-RMV-5)
+	imports    [][]string             // the roots of each `ok` import of a device store (BUN-RMV-4)
+	active     *activeSet             // the active set of a device store, or nil (BUN-SET-1)
+	trust      map[string]string      // the trust state of a device store, by its part (SGN-KEY-1)
+	requires   map[string]requirement // the requirement record of a device store: the entry of each statement digest (SGN-SET-5)
+	tokens     map[string][]uint64    // derived: the different word tokens of a text digest, in ascending order
+	tables     map[string]*table      // derived: the columns and the rows of a table digest
 }
 
 // table is one entry of the row cache (ops.RowCache).
@@ -73,7 +73,7 @@ func newState() *state {
 		candidates: map[string]ops.Candidate{}, published: map[string]struct{}{}, contexts: map[string]ops.ContextRecord{},
 		members: map[string]map[string]struct{}{}, producer: map[producerKey][]byte{}, removals: map[string][]ops.Removal{},
 		entries: map[logKey][]ops.Entry{}, tokens: map[string][]uint64{}, tables: map[string]*table{}, trust: map[string]string{},
-		requires: map[string][]string{},
+		requires: map[string]requirement{},
 	}
 }
 
@@ -361,30 +361,45 @@ func (v view) ActiveSet() (string, []string, bool) {
 // PutTrust sets one part of the trust state (ops.TrustUpdate). Only a device store gets this call (SGN-PRF-4).
 func (t tx) PutTrust(part, value string) { t.st.trust[part] = value }
 
-// PutRequired adds the pair of each root with each required root (ops.RequirementWriter, SGN-SET-1). The
-// list of a root is a new list, so the state of before the update does not change.
-func (t tx) PutRequired(roots, required []string) {
-	for _, root := range roots {
-		list := append([]string(nil), t.st.requires[root]...)
-		for _, r := range required {
-			if !slices.Contains(list, r) {
-				list = append(list, r)
-			}
-		}
-		slices.Sort(list)
-		t.st.requires[root] = list
-	}
+// requirement is one entry of the requirement record: the roots and the required roots of a statement, each
+// one time in ascending order (SGN-SET-5). The record has the pair of each root with each required root.
+type requirement struct{ roots, required []string }
+
+// PutRequired adds the roots and the required roots to the entry of a statement digest (ops.RequirementWriter,
+// SGN-SET-5). The lists of the entry are new lists, so the state of before the update does not change.
+func (t tx) PutRequired(statement string, roots, required []string) {
+	e := t.st.requires[statement]
+	t.st.requires[statement] = requirement{union(e.roots, roots), union(e.required, required)}
 }
 
-// DeleteRequired removes each pair of each root of the list (ops.RequirementWriter, SGN-SET-2).
+// DeleteRequired removes each root of the list from each entry, then each entry with no root
+// (ops.RequirementWriter, SGN-SET-2, SGN-SET-5).
 func (t tx) DeleteRequired(roots []string) {
-	for _, root := range roots {
-		delete(t.st.requires, root)
+	removed := make(map[string]bool, len(roots))
+	for _, r := range roots {
+		removed[r] = true
+	}
+	for statement, e := range t.st.requires {
+		kept := slices.DeleteFunc(slices.Clone(e.roots), func(r string) bool { return removed[r] })
+		switch {
+		case len(kept) == 0:
+			delete(t.st.requires, statement)
+		case len(kept) < len(e.roots):
+			t.st.requires[statement] = requirement{kept, e.required}
+		}
 	}
 }
 
 // Required returns the required roots of the pairs of a root, in ascending order (ops.Requirements).
-func (v view) Required(root string) []string { return append([]string(nil), v.st.requires[root]...) }
+func (v view) Required(root string) []string {
+	var out []string
+	for _, e := range v.st.requires {
+		if _, has := slices.BinarySearch(e.roots, root); has {
+			out = union(out, e.required)
+		}
+	}
+	return out
+}
 
 // PutImport adds the record of one import (ops.ImportLog).
 func (t tx) PutImport(roots []string) {
@@ -1083,7 +1098,7 @@ func (v session) ProducerEntries(producer, log string) []ops.Entry {
 }
 
 // Fingerprint returns a digest of the content, the catalog, the producer records, the removal records and
-// the active set of the store, and of its trust state (SGN-KEY-1) and its requirement record (SGN-SET-1). It does not include the read contexts, the
+// the active set of the store, and of its trust state (SGN-KEY-1) and its requirement record (SGN-SET-5). It does not include the read contexts, the
 // gates, the sections or the import records. Two equal stores have equal fingerprints.
 func (s *Store) Fingerprint() string {
 	s.mu.RLock()
@@ -1133,8 +1148,13 @@ func (s *Store) Fingerprint() string {
 	for part, value := range st.trust {
 		add("trust", part, value)
 	}
-	for root, required := range st.requires {
-		add("requirements", root, required)
+	for statement, e := range st.requires {
+		for _, root := range e.roots {
+			add("requirement_roots", statement, root)
+		}
+		for _, required := range e.required {
+			add("required_roots", statement, required)
+		}
 	}
 	sort.Strings(lines)
 	h := sha256.New()

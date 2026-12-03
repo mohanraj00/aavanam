@@ -3,7 +3,7 @@
   "title": "activate_set refuses a set with a catalog root that is not the one that the branch notes require",
   "clauses": [
     "SGN-STM-5",
-    "SGN-SET-1",
+    "SGN-SET-5",
     "SGN-SET-3",
     "SGN-PRF-2",
     "BUN-SET-6",

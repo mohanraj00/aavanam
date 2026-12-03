@@ -399,7 +399,7 @@ func (e trustError) Error() string { return string(e) }
 
 const errNoTrust = trustError("the storage of the device store has no trust state (SGN-KEY-1)")
 
-const errNoRequirements = trustError("the storage of the device store has no requirement record (SGN-SET-1)")
+const errNoRequirements = trustError("the storage of the device store has no requirement record (SGN-SET-5)")
 
 // DeclareStatementRoot is the operation `declare_statement_root` (SGN-KEY-2, SGN-KEY-3).
 func DeclareStatementRoot(c *ops.Call) envelope.Envelope {

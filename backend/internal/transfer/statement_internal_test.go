@@ -1,9 +1,11 @@
 package transfer
 
 import (
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -194,5 +196,46 @@ func TestStatementForms(t *testing.T) {
 	}
 	if !isKeySet(with(keySet, "version", `9007199254740991`)) {
 		t.Error("the highest version is 2^53 - 1 (SGN-KEY-4)")
+	}
+}
+
+// SGN-SET-5: the entry of a statement has each root and each required root one time, in ascending order,
+// and the statement digest of its signed bytes. The case of a root 800 times with 800 required roots gives
+// 1 and 800 values, not 640000 pairs. A statement with no `requires` gives no entry.
+func TestEntryOfAStatement(t *testing.T) {
+	value := func(i int) string {
+		return "sha256:" + strings.Repeat("0", 60) + hex.EncodeToString([]byte{byte(i >> 8), byte(i)})
+	}
+	list := func(from, count, repeat int) string {
+		var out []string
+		for r := 0; r < repeat; r++ {
+			for i := from + count - 1; i >= from; i-- { // descending, so the entry must sort
+				out = append(out, `"`+value(i)+`"`)
+			}
+		}
+		return "[" + strings.Join(out, ",") + "]"
+	}
+	parse := func(text string) jsontext.Value {
+		v, err := jsontext.Parse([]byte(text), jsontext.Strict)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	for _, c := range []struct{ count, repeat, roots int }{{1, 800, 1}, {800, 1, 800}} {
+		statement := parse(`{"format":"aavanam-root-statement/v1","roots":` + list(1, c.count, c.repeat) +
+			`,"requires":` + list(2001, 800, 1) + `,"time":"2026-05-01T00:00:00Z","key_id":"k1","signature":"x"}`)
+		r := entryOf(recorded{}, statement)
+		sum := sha256.Sum256(SignedBytes(statement))
+		if r.statement != "sha256:"+hex.EncodeToString(sum[:]) || len(r.entry) != c.roots || len(r.required) != 800 {
+			t.Fatalf("%d roots %d times: the entry has %d roots and %d required roots", c.count, c.repeat, len(r.entry), len(r.required))
+		}
+		if !slices.IsSorted(r.entry) || !slices.IsSorted(r.required) || r.entry[0] != value(1) {
+			t.Fatal("the values of the entry are not in ascending order")
+		}
+	}
+	none := entryOf(recorded{}, parse(`{"format":"aavanam-root-statement/v1","roots":["`+value(1)+`"],"time":"2026-05-01T00:00:00Z","key_id":"k1","signature":"x"}`))
+	if none.statement != "" || none.entry != nil || none.required != nil {
+		t.Fatal("a statement with no requires gives an entry")
 	}
 }

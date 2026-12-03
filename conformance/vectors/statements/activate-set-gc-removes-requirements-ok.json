@@ -2,7 +2,7 @@
   "format": "aavanam-vector/v1",
   "title": "gc_collect removes the requirements of a root that it removes, and a later import of the root adds only the requirements of its statement",
   "clauses": [
-    "SGN-SET-1",
+    "SGN-SET-5",
     "SGN-SET-2",
     "SGN-SET-3",
     "BUN-RMV-4",

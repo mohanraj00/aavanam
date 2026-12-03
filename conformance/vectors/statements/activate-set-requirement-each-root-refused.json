@@ -3,7 +3,7 @@
   "title": "activate_set gives one requirement_missing reason for each root with a missing requirement",
   "clauses": [
     "SGN-STM-5",
-    "SGN-SET-1",
+    "SGN-SET-5",
     "SGN-SET-3",
     "STS-RSN-2"
   ],

@@ -65,9 +65,9 @@ The page uses the published release artifact of the kit, not a local build:
 
 | Field | Value |
 |---|---|
-| Version | v1.0.0 |
-| URL | `https://github.com/mohanraj00/mugham/releases/download/v1.0.0/mugham.tar` |
-| SHA-256 | `1103ac1466ae59a21d6e2bc3ff712740331ee2388aff4af4371f56e22261098f` |
+| Version | v1.1.0 |
+| URL | `https://github.com/mohanraj00/mugham/releases/download/v1.1.0/mugham.tar` |
+| SHA-256 | `4029eb6e36a8eca3adb216a957dba2c6dd814ea3a8e01692286245f121a26515` |
 
 The page checks the SHA-256 digest of the archive after the download, before it keeps the archive in the cache. It checks the digest again each time that it reads the archive from the cache. If a digest is different, the page stops. The default cache is `~/.cache/aavanam-browse`. Use `--kit-cache` to change it. The page reads the two style files from the archive in memory. It does not extract the archive to disk.
 

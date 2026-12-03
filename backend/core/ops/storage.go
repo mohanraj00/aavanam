@@ -328,20 +328,21 @@ type ActiveSetWriter interface {
 }
 
 // Requirements is an optional part of a Reader of a device store: the requirement record of the signed
-// bundle profile (SGN-SET-1). The record is not content of the store (SGN-SET-2). A device store that declares
+// bundle profile (SGN-SET-5). The record is not content of the store (SGN-SET-2). A device store that declares
 // the profile and whose storage does not have it gives a storage fault for `activate_set` and `import`.
 type Requirements interface {
 	// Required returns the required root of each pair of the root, in ascending order with no duplicate.
 	Required(root string) []string
 }
 
-// RequirementWriter is an optional part of a Tx of a device store. Only an `ok` import adds a pair, and only
-// `gc_collect` removes a pair (SGN-SET-1, SGN-SET-2).
+// RequirementWriter is an optional part of a Tx of a device store. Only an `ok` import adds a value, and only
+// `gc_collect` removes a value (SGN-SET-2, SGN-SET-5).
 type RequirementWriter interface {
 	Requirements
-	// PutRequired adds the pair of each root with each required root. A pair that the record has stays one pair.
-	PutRequired(roots, required []string)
-	// DeleteRequired removes each pair of each root of the list.
+	// PutRequired adds each root and each required root to the entry of the statement digest. The entry keeps
+	// each value one time, so the record grows with the number of different values and not of pairs.
+	PutRequired(statement string, roots, required []string)
+	// DeleteRequired removes each root of the list from each entry, then each entry that has no root.
 	DeleteRequired(roots []string)
 }
 

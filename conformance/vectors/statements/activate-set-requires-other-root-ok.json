@@ -3,7 +3,7 @@
   "title": "activate_set activates the catalog root and the branch notes that require it, also if the store has branch notes that require a different catalog root",
   "clauses": [
     "SGN-STM-5",
-    "SGN-SET-1",
+    "SGN-SET-5",
     "SGN-SET-3",
     "SGN-SET-4",
     "BUN-SET-4",

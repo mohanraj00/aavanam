@@ -2,7 +2,7 @@
   "format": "aavanam-vector/v1",
   "title": "A later import of the same root does not remove a requirement of an earlier statement",
   "clauses": [
-    "SGN-SET-1",
+    "SGN-SET-5",
     "SGN-SET-2",
     "SGN-SET-3",
     "SGN-STM-4"

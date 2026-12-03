@@ -10,7 +10,7 @@ import (
 
 // Fingerprint returns a digest of the content of the file of the store: the objects, the bytes, the
 // deferred checks, the `meta` row of the active set (DEV-SET-1) and the `meta` rows of the trust state
-// (SGN-DEV-1), the requirement record (SGN-DEV-3), and the catalog of the output file (DEV-OUT-4). The read contexts, the import
+// (SGN-DEV-1), the requirement record (SGN-DEV-4), and the catalog of the output file (DEV-OUT-4). The read contexts, the import
 // records and the derived tables have no effect on it.
 // If the store cannot read the file, the text tells the error, and it is not a digest.
 func (s *Store) Fingerprint() string {
@@ -29,13 +29,15 @@ func (s *Store) Fingerprint() string {
 		{"publications", `SELECT candidate, seq, json_array(hex(receipt), hex(activation), hex(collection),
 			hex(previous_head), hex(head)) FROM main.publications`},
 	}
-	var hasRequirements bool // SGN-DEV-3: a file of an earlier version has no such table
-	if err := s.db.QueryRow(`SELECT EXISTS (SELECT 1 FROM main.sqlite_schema WHERE type = 'table' AND name = 'requirements')`).
+	var hasRequirements bool // SGN-DEV-4: a file of an earlier version has no such table
+	if err := s.db.QueryRow(`SELECT EXISTS (SELECT 1 FROM main.sqlite_schema WHERE type = 'table' AND name = 'requirement_roots')`).
 		Scan(&hasRequirements); err != nil {
 		return "error: " + err.Error()
 	}
 	if hasRequirements {
-		queries = append(queries, query{"requirements", `SELECT CAST(root AS BLOB), CAST(required AS BLOB), x'' FROM main.requirements`})
+		queries = append(queries,
+			query{"requirement_roots", `SELECT CAST(statement AS BLOB), CAST(root AS BLOB), x'' FROM main.requirement_roots`},
+			query{"required_roots", `SELECT CAST(statement AS BLOB), CAST(required AS BLOB), x'' FROM main.required_roots`})
 	}
 	for _, q := range catalog {
 		has, err := s.hasCatalogTable(context.Background(), s.db, q.table)
