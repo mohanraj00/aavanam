@@ -70,6 +70,17 @@ On the other supported Unix systems, the service adds `.lock` to each socket pat
 
 A service of version 0.5.0 does not hold the lock while it runs. Stop that service before you start a later version on the same socket path.
 
+## Integrity check
+
+`aavanam-check` checks the payload bytes and the snapshot references of the PostgreSQL storage. It reads the DSN from `AAVANAM_PG_DSN`, it opens the database for reads only, and it applies no schema change. The image does not have this command. Build it from this folder:
+
+```sh
+go build -o aavanam-check ./cmd/aavanam-check
+AAVANAM_PG_DSN='postgres://...' ./aavanam-check --collection sample-catalog
+```
+
+The exit status is 0 if the report has no problem, 1 if it has a problem, and 2 if the check did not run. The guide [docs/how-to/check-a-store.md](../docs/how-to/check-a-store.md) gives the rules, the report and the limits.
+
 ## Profiles
 
 By default, the store of the service declares only the base profile. Use `--profile` to declare a profile. The option can occur more than one time.
