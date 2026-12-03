@@ -2106,19 +2106,25 @@ class Store:
         hits = {entry['ref'] for entry in items if entry['status'] == 'ok'}
         if not hits:
             return items
-        unit_hits = {}
-        units = []
-        for unit, desc in self.records(members, {'knowledge-unit'}):
-            reached = hits & self.closure([unit])
-            if reached:
-                unit_hits[unit] = reached
-                units.append(('logical_id' not in desc, desc.get('logical_id', ''), unit))
+        # The filter checks each unit of the context. The walks of the outcomes go forward from the units, through
+        # the references only, and share one set of seen objects. Thus each walk visits an object one time, also if
+        # many units share one closure, and no walk goes to an object outside the closure of the context.
+        units = sorted(('logical_id' not in desc, desc.get('logical_id', ''), unit)
+                       for unit, desc in self.records(members, {'knowledge-unit'}))
         outcomes = {}
         if units:
-            for unit, outcome in self.filtered(flt, [unit for _, _, unit in sorted(units)], members):
-                for ref in unit_hits[unit]:
-                    if outcome is True or outcomes.get(ref, False) is False:
-                        outcomes[ref] = outcome
+            checked = self.filtered(flt, [unit for _, _, unit in units], members)
+            seen = set()
+
+            def give(starts: list[str], outcome) -> None:
+                for ref in hits & self.walk(starts, seen):
+                    outcomes[ref] = outcome
+
+            give([unit for unit, outcome in checked if outcome is True], True)  # a match of one unit keeps the item
+            for unit, outcome in checked:  # else the first failed check, in the order of the units
+                if outcome is not True and outcome is not False:
+                    give([unit], outcome)
+            give([unit for unit, outcome in checked if outcome is False], False)
         kept, last_rejected = [], None
         for entry in items:  # CRD-ORD-1: keep each item in artifact order
             if entry['status'] != 'ok':
@@ -2158,16 +2164,10 @@ class Store:
         dimensions, snapshot = desc['parameters']['dimensions'], desc['snapshot']
         wanted = buckets(request['query'].encode('utf-8'), dimensions)
         scored, absent = [], []
-        for unit in self.descriptor(snapshot).get('units', []):  # IDX-MTH-3: the items are the units of the snapshot
-            found: set[int] | None = set()
-            for ref in sorted(self.closure([unit])):
-                part = self.descriptor(ref)
-                if part['kind'] == 'artifact' and is_text_media(part['payload']['media_type']):
-                    data = self.blob(part['payload']['digest'], ref=ref)
-                    if data is None:
-                        found = None  # IDX-SRC-4: no score from a part of the texts
-                        break
-                    found |= buckets(data, dimensions)
+        units = self.descriptor(snapshot).get('units', [])  # IDX-MTH-3: the items are the units of the snapshot
+        found_of = self.unit_buckets(units, dimensions)
+        for unit in units:
+            found = found_of[unit]
             if found is None:
                 absent.append(unit)
             elif found & wanted:
@@ -2180,6 +2180,54 @@ class Store:
         entries += [refused(['payload_missing'], [unit]) for unit in sorted(absent)]
         items, bounded = self.page(request, entries)
         return self.result('semantic_search', items, context, bounded)
+
+    def unit_buckets(self, units: list[str], dimensions: int) -> dict[str, set[int] | None]:
+        """IDX-MTH-3: the buckets of the texts in the closure of each unit, or None if a text of the closure has no
+        bytes (IDX-SRC-4). The buckets of an object are its own and the buckets of its references. One walk keeps them
+        in a memo, so a part that many closures share gives its buckets one time. A reference is a digest of its
+        descriptor, so the references have no cycle."""
+        memo: dict[str, set[int] | None] = {}
+        edges: dict[str, list[str]] = {}
+        removed = self.removed()  # the closure has no removed object, but the walk follows its kept refs (REL-RMV-8)
+        for unit in units:
+            stack = [unit]
+            while stack:
+                ref = stack[-1]
+                if ref in memo:
+                    stack.pop()
+                    continue
+                if ref not in edges:
+                    edges[ref] = sorted(self.targets(ref))
+                    stack.extend(t for t in edges[ref] if t not in memo)
+                    continue
+                stack.pop()
+                parts = [memo[t] for t in edges[ref]]
+                part = None if ref in removed else self.descriptor(ref)
+                if part and part['kind'] == 'artifact' and is_text_media(part['payload']['media_type']):
+                    data = self.blob(part['payload']['digest'], ref=ref)
+                    parts.append(None if data is None else buckets(data, dimensions))
+                if any(p is None for p in parts):
+                    memo[ref] = None
+                    continue
+                # A set in the memo does not change, so an object with one set that is not empty keeps that set.
+                full = [p for p in parts if p]
+                memo[ref] = full[0] if len(full) == 1 else set().union(*full)
+        return {unit: memo[unit] for unit in units}
+
+    def walk(self, start, seen: set[str]) -> set[str]:
+        """The start objects and each object that their references reach, that are not in `seen`. The walk adds them
+        to `seen`, so walks that share it visit each object one time. The walk follows the kept `refs` of a removed
+        object (REL-RMV-8)."""
+        out = {r for r in start if r not in seen}
+        seen |= out
+        todo = deque(out)
+        while todo:
+            for target in self.targets(todo.popleft()):
+                if target not in seen:
+                    seen.add(target)
+                    out.add(target)
+                    todo.append(target)
+        return out
 
     def distances(self, start, members: set[str], forward: bool) -> dict[str, int]:
         """The smallest number of reference steps from the start objects, in the read context (QRY-BDL-3, CHG-IMP-4)."""
