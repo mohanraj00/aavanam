@@ -685,11 +685,16 @@ class Store:
 
     def migrate_context_removed(self) -> None:
         """Write the record of the removed objects of each read context that an earlier release opened, in one write
-        transaction (REL-RMV-13, MIG-STG-1). Release 0.6.0 kept no such record. The record of a context is the set of
-        objects with a removal record that are in the closure of its roots (REL-RMV-8) and are not members. A removed
-        object is never a member, and a later removal ends the context (REL-RMV-4). Thus a context that this release
-        opened gets the same rows again. The row `context_removed` of the table `migrations` shows that the record is
-        complete, so a second open that waits for the lock does not write it again."""
+        transaction (REL-RMV-13, MIG-STG-1). Release 0.6.0 kept no such record.
+
+        The walk starts at the roots of the context and goes on only through members and objects with a removal record
+        (REL-RMV-8). The record gets each object of the walk that has a removal record and is not a member. Such an
+        object was removed at the open: the members and the objects that the open removed are each object that a member
+        reaches, other than a unit that a layer replaces (LYR-PRE-1). A replaced unit is not a member, and it has no
+        removal record (REL-RMV-3), so the walk stops at it. Thus the record has no object that a `put` added again
+        before the open. A later removal ends the context (REL-RMV-4). A context that this release opened has each row
+        of the walk, so a second run adds no row. The row `context_removed` of the table `migrations` shows that the
+        record is complete, so a second open that waits for the lock does not write it again."""
         def done() -> bool:
             return self.db.execute("SELECT 1 FROM migrations WHERE name = 'context_removed'").fetchone() is not None
         if done():
@@ -699,11 +704,13 @@ class Store:
             if not done():
                 for context, roots in self.db.execute('SELECT id, roots FROM contexts').fetchall():  # also a layered one
                     self.db.execute(
-                        'WITH RECURSIVE closure(ref) AS (SELECT value FROM json_each(?) UNION '
-                        'SELECT target FROM edges JOIN closure ON edges.source = closure.ref) '
-                        'INSERT OR IGNORE INTO context_removed SELECT ?, ref FROM closure '
+                        'WITH RECURSIVE walk(ref) AS (SELECT value FROM json_each(?) UNION '
+                        'SELECT target FROM edges JOIN walk ON edges.source = walk.ref '
+                        'WHERE walk.ref IN (SELECT ref FROM context_members WHERE context = ?) '
+                        'OR walk.ref IN (SELECT ref FROM removals)) '
+                        'INSERT OR IGNORE INTO context_removed SELECT ?, ref FROM walk '
                         'WHERE ref IN (SELECT ref FROM removals) '
-                        'AND ref NOT IN (SELECT ref FROM context_members WHERE context = ?)', (roots, context, context))
+                        'AND ref NOT IN (SELECT ref FROM context_members WHERE context = ?)', (roots, context, context, context))
                 self.db.execute("INSERT INTO migrations VALUES ('context_removed')")
             self.db.execute('COMMIT')
         except BaseException:

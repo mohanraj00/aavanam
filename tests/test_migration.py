@@ -220,6 +220,64 @@ class ReleaseFile(unittest.TestCase):
             self.assertTrue((RELEASE / name).is_file(), name)
 
 
+class LayeredRecord(unittest.TestCase):
+    """The record of a layered read context after a second run (MIG-STG-1, REL-RMV-13, LYR-PRE-1)."""
+
+    def test_a_second_run_writes_no_row_for_an_object_under_a_replaced_unit(self):
+        """The layer replaces the unit `a`, so the evidence record of `a` is not a member. A `put` added the record
+        again before the open, so the open does not report it. The record of the unit `b` and the reading that it
+        supports are removed at the open, and the open reports them. The walk reaches the reading only through the
+        removed record of `b`. A second run of the record gives the same two rows: the walk goes on through a removed
+        object, and it does not go past a replaced unit, which is not a member and has no removal record."""
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        path = str(Path(folder.name) / 'writer.sqlite')
+        store = Store(path)
+        desc = lambda kind, **fields: {'descriptor_profile': BASE, 'kind': kind, **fields}  # noqa: E731
+        obj, data = payload('Source text.')
+        source = put_ref(store, desc('source', payload=obj), data)
+        reading = put_ref(store, desc('reading', source=source, producer='sample/reader/v1',
+                                      coverage_profile='sample/coverage/v1', payload=obj), data)
+
+        def unit(name, text):
+            obj, data = payload(text)
+            note = put_ref(store, desc('artifact', artifact_type='sample/note/v1', payload=obj), data)
+            record = desc('evidence', subject=note, supports=reading, origin='sample/editor/v1')
+            ref = put_ref(store, record)
+            relations = put_ref(store, desc('relation-set', members=[ref]))
+            binding = put_ref(store, desc('binding-set', parameters={'text': text}))
+            return put_ref(store, desc('knowledge-unit', logical_id=name, binding_set=binding, narratives=[note],
+                                       relation_sets=[relations])), record, ref
+
+        replaced, record_a, removed_a = unit('a', 'Text of a.')
+        kept, _, removed_b = unit('b', 'Text of b.')
+        new, _, _ = unit('a', 'New text of a.')
+        made = store.call('create_snapshot', {'collection': 'sample-parts', 'units': sorted([replaced, kept])})
+        self.assertEqual(made['status'], 'ok', made)
+        base = made['items'][0]['ref']
+        layer = put_ref(store, desc('layer', base='sample-parts', scope='scope-1', units=[new]))
+        remove = lambda ref: store.call('remove', {'ref': ref, 'reason': 'sample request'})['status']  # noqa: E731
+        self.assertEqual(remove(removed_a), 'ok')
+        self.assertEqual(put_ref(store, record_a), removed_a)  # a `put` adds the record of `a` again
+        self.assertEqual((remove(removed_b), remove(reading)), ('ok', 'ok'))
+        opened = store.call('open_context', {'roots': [base], 'layer': {'ref': layer, 'scope': 'scope-1'}})
+        self.assertEqual(codes(opened), ('ok', []))
+        context, reported = opened['context'], opened['items'][0]['removed']
+        self.assertEqual(reported, sorted([removed_b, reading]))
+        store.close()
+        db = sqlite3.connect(path)
+        try:
+            rows = lambda: sorted(db.execute('SELECT context, ref FROM context_removed'))  # noqa: E731
+            self.assertEqual(rows(), [(context, ref) for ref in reported])
+            with db:  # the state of a context that an earlier release opened: no record, and no row in `migrations`
+                db.execute('DELETE FROM context_removed')
+                db.execute('DELETE FROM migrations')
+            Store(path).close()
+            self.assertEqual(rows(), [(context, ref) for ref in reported])
+        finally:
+            db.close()
+
+
 class ReadOnlyReleasePair(unittest.TestCase):
     """BUN-RO-1 to BUN-RO-4: an earlier device store reads its existing context without a write."""
 
