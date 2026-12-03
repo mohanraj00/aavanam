@@ -1237,7 +1237,7 @@
   "docs/operations/semantic_search.md": "4755ecaf0a392fbe2d9495a7505b506ff85371112db3d6378fcf34f2a5d871ab",
   "docs/operations/snapshot_changes.md": "b6b583bc1f759cf85e88e4418f5ed86fbf8ebfb8b00321eedd52307b79716fcf",
   "docs/security/1.0.0-review.md": "6d767d87bbc38ceabe1806a67573d41bc6b13205950725d4551af2381a7806ed",
-  "examples/README.md": "fbb016d9185393cb8ac944466807ef1d025ba5c778fef4fd8bd36d011e1a2abe",
+  "examples/README.md": "fd9a073224d372198befeeac613631e20cc5f78270428b9d3f184158b23d0c96",
   "examples/browse_page/README.md": "f9997de6d737b59a43b217b8ae1f1f4f175ce1b7bcfca67bcef9822b548ec8ce",
   "examples/browse_page/browse.py": "74e9b0a776edf62cc2d40928e20e7eac4fb80a1af2d9db371d3cc68b07cff485",
   "examples/browse_page/fixture.json": "d388faf00b31854cf46af5c692dc86ae3c10007514e6fd2a92d287315b7c6ce9",
