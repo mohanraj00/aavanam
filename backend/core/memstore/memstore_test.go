@@ -220,13 +220,13 @@ func TestSessionReadsTheTrustState(t *testing.T) {
 		if !ok {
 			t.Fatalf("the session of the %s store has no Trust method", name)
 		}
-		if _, has := reader.Trust(ops.TrustRoot); has {
+		if _, has := reader.Trust()[ops.TrustRoot]; has {
 			t.Fatalf("a new %s store has a root key", name)
 		}
 	}
 	update(s, func(tx ops.Tx) { tx.(ops.TrustUpdate).PutTrust(ops.TrustRoot, "key") })
 	for name, storage := range map[string]*Store{"device": s, "output": s.Output()} {
-		if root, has := storage.Session(context.Background()).(ops.TrustState).Trust(ops.TrustRoot); !has || root != "key" {
+		if root, has := storage.Session(context.Background()).(ops.TrustState).Trust()[ops.TrustRoot]; !has || root != "key" {
 			t.Errorf("the session of the %s store reads the root key %q %v", name, root, has)
 		}
 	}
@@ -292,5 +292,38 @@ func TestRequirementEntries(t *testing.T) {
 	}
 	if got := s.Session(context.Background()).(ops.Requirements).Required(value(1)); len(got) != 800 {
 		t.Fatalf("DeleteRequired changed a different entry: %d required roots", len(got))
+	}
+}
+
+// SGN-IMP-1: one read of the trust state gives one committed state. Each update changes two parts together,
+// and each read of a session gives the two parts of the same update, also while the updates run.
+func TestTrustIsOneState(t *testing.T) {
+	s := New()
+	put := func(n int) {
+		update(s, func(tx ops.Tx) {
+			tx.(ops.TrustUpdate).PutTrust(ops.TrustKeys, fmt.Sprint("keys ", n))
+			tx.(ops.TrustUpdate).PutTrust(ops.TrustCompromised, fmt.Sprint("marks ", n))
+		})
+	}
+	put(0)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for n := 1; n <= 2000; n++ {
+			put(n)
+		}
+	}()
+	for running := true; running; {
+		select {
+		case <-done:
+			running = false
+		default:
+		}
+		for _, storage := range []*Store{s, s.Output()} {
+			state := storage.Session(context.Background()).(ops.TrustState).Trust()
+			if strings.TrimPrefix(state[ops.TrustKeys], "keys ") != strings.TrimPrefix(state[ops.TrustCompromised], "marks ") {
+				t.Fatalf("one read gave parts of two states: %v", state)
+			}
+		}
 	}
 }

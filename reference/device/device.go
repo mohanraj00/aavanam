@@ -828,13 +828,30 @@ func (v view) deviceSchema() string { return v.s.schemas[len(v.s.schemas)-1] }
 // trustKey is the start of the key of each `meta` row of the trust state (SGN-DEV-1).
 const trustKey = "statement_"
 
-// Trust returns one part of the trust state, from its `meta` row of the device file (ops.TrustState,
-// SGN-DEV-1). The local output store reads the row through its attachment (DEV-OUT-2, SGN-PRF-4). A file
-// with no row has no value for the part, as a file of an earlier version of the layout (DEV-MIG-1).
-func (v view) Trust(part string) (string, bool) {
-	var value string
-	ok := v.textOne(`SELECT value FROM {d}.meta WHERE key = ?`, &value, trustKey+part)
-	return value, ok
+// Trust returns each part of the trust state, from its `meta` row of the device file (ops.TrustState,
+// SGN-DEV-1). One query reads all rows, so they come from one committed state of the file (SGN-IMP-1). The
+// local output store reads the rows through its attachment (DEV-OUT-2, SGN-PRF-4). A file with no row has no
+// value for the part, as a file of an earlier version of the layout (DEV-MIG-1).
+func (v view) Trust() map[string]string {
+	query := strings.ReplaceAll(`SELECT substr(key, ?), value FROM {d}.meta WHERE key IN (?, ?, ?)`, "{d}", v.deviceSchema())
+	rows, err := v.q.QueryContext(v.ctx, query, len(trustKey)+1,
+		trustKey+ops.TrustRoot, trustKey+ops.TrustKeys, trustKey+ops.TrustCompromised)
+	if err != nil {
+		ops.Raise(err)
+	}
+	defer rows.Close()
+	out := map[string]string{}
+	for rows.Next() {
+		var part, value string
+		if err := rows.Scan(&part, &value); err != nil {
+			ops.Raise(err)
+		}
+		out[part] = value
+	}
+	if err := rows.Err(); err != nil {
+		ops.Raise(err)
+	}
+	return out
 }
 
 func (v view) textOne(query string, dst any, args ...any) bool {

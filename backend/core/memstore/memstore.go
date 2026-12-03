@@ -724,14 +724,13 @@ func (v view) Candidates() []ops.Candidate {
 	return out
 }
 
-// Trust returns one part of the trust state (ops.TrustState). A local output store gives the trust state
-// of its device store (SGN-PRF-4).
-func (v view) Trust(part string) (string, bool) {
+// Trust returns each part of the trust state, from the one state of the view (ops.TrustState). A local
+// output store gives the trust state of its device store (SGN-PRF-4).
+func (v view) Trust() map[string]string {
 	if device, ok := v.below(); ok {
-		return device.Trust(part)
+		return device.Trust()
 	}
-	value, ok := v.st.trust[part]
-	return value, ok
+	return copyMap(v.st.trust)
 }
 
 // ImportRoots returns each root of each recorded import (ops.ImportLog).
@@ -1017,12 +1016,12 @@ func (v session) ActiveSet() (string, []string, bool) {
 	return r.ActiveSet()
 }
 
-// Trust returns one part of the trust state (ops.TrustState). The import checks read it through the session
-// (SGN-IMP-1).
-func (v session) Trust(part string) (string, bool) {
+// Trust returns each part of the trust state from one state of the store (ops.TrustState). The import checks
+// read it through the session with one call (SGN-IMP-1).
+func (v session) Trust() map[string]string {
 	r, done := v.read()
 	defer done()
-	return r.Trust(part)
+	return r.Trust()
 }
 
 func (v session) AllHeads() map[string]string {
