@@ -352,12 +352,21 @@ func filterTextMatches(c *ops.Call, flt jsontext.Value, items []envelope.Item, m
 	}
 	// One walk back from the matches gives each object whose closure has a match, so the store does not walk
 	// the closure of each unit. The walks of the outcomes share one set of seen objects, so each walk visits an
-	// object one time, also if many units share one closure.
+	// object one time, also if many units share one closure. A path from a unit of the context to a match goes
+	// only through members and objects with a removal record (REL-RMV-8, REL-RMV-13), so the walk back does
+	// not go to the objects outside the context.
 	starts := make([]string, 0, len(hits))
 	for ref := range hits {
 		starts = append(starts, ref)
 	}
-	above := walk(c, starts, map[string]struct{}{}, nil, false)
+	within := make(map[string]struct{}, len(members))
+	for _, ref := range members {
+		within[ref] = struct{}{}
+	}
+	for _, record := range c.S.Removals() {
+		within[record.Ref] = struct{}{}
+	}
+	above := walk(c, starts, map[string]struct{}{}, within, false)
 	var units []string
 	unitIDs := map[string]string{}
 	for _, ref := range members {

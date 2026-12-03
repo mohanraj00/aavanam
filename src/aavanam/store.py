@@ -2108,8 +2108,11 @@ class Store:
             return items
         # One walk back from the matches gives each object whose closure has a match, so the store does not walk
         # the closure of each unit. The walks of the outcomes share one set of seen objects, so each walk visits an
-        # object one time, also if many units share one closure.
-        above = self.walk(hits, set(), forward=False)
+        # object one time, also if many units share one closure. A path from a unit of the context to a match goes
+        # only through members and the objects that the context reported in `removed` (REL-RMV-8, REL-RMV-9,
+        # REL-RMV-13). A later removal ends the context (REL-RMV-4). Thus the walk back does not go to the objects
+        # outside the context.
+        above = self.walk(hits, set(), members | members.removed, forward=False)
         units = sorted(('logical_id' not in desc, desc.get('logical_id', ''), unit)
                        for unit, desc in self.records(members, {'knowledge-unit'}) if unit in above)
         outcomes = {}

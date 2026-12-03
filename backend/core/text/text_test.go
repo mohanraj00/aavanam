@@ -518,10 +518,11 @@ func TestSearchReadsLargeClosuresOneTime(t *testing.T) {
 	}
 }
 
-// counted is a storage in memory that counts the references that the reads of the edges give.
+// counted is a storage in memory that counts the reads of the edges and the references that they give.
 type counted struct {
 	mem   *memstore.Store
 	edges int
+	reads int
 }
 
 type countedSession struct {
@@ -536,18 +537,22 @@ func (c *counted) Session(ctx context.Context) ops.Session {
 func (s countedSession) Targets(ref string) []string {
 	out := s.Session.Targets(ref)
 	s.storage.edges += 1 + len(out)
+	s.storage.reads++
 	return out
 }
 
 func (s countedSession) Sources(ref string) []string {
 	out := s.Session.Sources(ref)
 	s.storage.edges += 1 + len(out)
+	s.storage.reads++
 	return out
 }
 
 // sharedClosure puts n units that share one relation set of n evidence records, so the closure of each unit
-// has more than 2n objects. It returns the edges that a filtered search_text and a semantic_search read.
-func sharedClosure(t *testing.T, n int) (int, int) {
+// has more than 2n objects. The store also has `outside` units that are not in the snapshot and refer to the
+// note that the queries match. It returns the edges that a filtered search_text and a semantic_search read,
+// and the number of reads of the edges of the filtered search_text.
+func sharedClosure(t *testing.T, n, outside int) (int, int, int) {
 	t.Helper()
 	r := ops.NewRegistry()
 	read.Register(r)
@@ -586,6 +591,10 @@ func sharedClosure(t *testing.T, n int) (int, int) {
 		records = append(records, add(`{`+profile+`,"kind":"evidence","subject":"`+note+`","supports":"`+reading+
 			`","origin":"sample/editor/v1"}`))
 	}
+	for k := 0; k < outside; k++ {
+		bindings := add(fmt.Sprintf(`{%s,"kind":"binding-set","parameters":{"outside":%d}}`, profile, k))
+		add(fmt.Sprintf(`{%s,"kind":"knowledge-unit","binding_set":"%s","narratives":["%s"]}`, profile, bindings, notes[3]))
+	}
 	sort.Strings(records)
 	shared := add(`{` + profile + `,"kind":"relation-set","members":["` + strings.Join(records, `","`) + `"]}`)
 	var units []string
@@ -609,27 +618,27 @@ func sharedClosure(t *testing.T, n int) (int, int) {
 	if opened.Status != "ok" {
 		t.Fatalf("open_context: %s", opened.JSON())
 	}
-	storage.edges = 0
+	storage.edges, storage.reads = 0, 0
 	// No overlay gives a value, so the one item of the filtered search is no_metadata (DSC-FLT-9).
 	found := call(t, store, "search_text", `{"context":"`+opened.Context.Str+`","query":"word0003","filter":{"equals":{"part":"seal"}}}`)
 	if len(found.Items) != 1 || found.Items[0].Status != "unresolved" || found.Items[0].Reasons[0].Code != "no_metadata" {
 		t.Fatalf("search_text: %s", found.JSON())
 	}
-	textEdges := storage.edges
+	textEdges, textReads := storage.edges, storage.reads
 	storage.edges = 0
 	// Each unit closure has each note, so each item has a score of 1 (IDX-SRC-6).
 	scored := call(t, store, "semantic_search", `{"context":"`+opened.Context.Str+`","index":"`+index+`","query":"word0003"}`)
 	if scored.Status != "ok" || len(scored.Items) != n {
 		t.Fatalf("semantic_search: %s", scored.JSON())
 	}
-	return textEdges, storage.edges
+	return textEdges, storage.edges, textReads
 }
 
 // The filter step of search_text and the unit step of semantic_search do not walk the closure of each unit:
 // a walk of each closure reads about 4n squared edges (CRD-TXT-9, IDX-MTH-3).
 func TestSharedClosureWorkIsNotSquare(t *testing.T) {
-	text20, semantic20 := sharedClosure(t, 20)
-	text40, semantic40 := sharedClosure(t, 40)
+	text20, semantic20, _ := sharedClosure(t, 20, 0)
+	text40, semantic40, _ := sharedClosure(t, 40, 0)
 	if 10*text40 > 22*text20 {
 		t.Errorf("search_text read %d edges for 20 units and %d for 40", text20, text40)
 	}
@@ -637,4 +646,75 @@ func TestSharedClosureWorkIsNotSquare(t *testing.T) {
 		t.Errorf("semantic_search read %d edges for 20 units and %d for 40", semantic20, semantic40)
 	}
 	t.Logf("search_text %d, %d; semantic_search %d, %d", text20, text40, semantic20, semantic40)
+}
+
+// The walk back from the matches of a filtered search_text does not read the edges of a unit outside the
+// read context (CRD-TXT-9, CTX-OPN-4).
+func TestFilterWalkStaysInTheContext(t *testing.T) {
+	_, _, reads := sharedClosure(t, 20, 0)
+	_, _, outsideReads := sharedClosure(t, 20, 40)
+	if outsideReads != reads {
+		t.Errorf("search_text read the edges %d times with 40 units outside the context, want %d", outsideReads, reads)
+	}
+}
+
+// The evidence record in the relation set of a unit is removed. The closure of the unit keeps the subject of
+// the record, a note, so the overlay of the unit keeps the note in a filtered search_text. A later `put` that
+// adds the record again does not change the context (CRD-TXT-9, REL-RMV-8, REL-RMV-13).
+func TestFilterWalkGoesThroughARemovedObject(t *testing.T) {
+	r := ops.NewRegistry()
+	read.Register(r)
+	write.Register(r)
+	text.Register(r)
+	store := ops.New(ops.Writer, memstore.New(), r)
+	payloads := map[string]string{}
+	put := func(descs ...string) {
+		t.Helper()
+		var texts, blobs []string
+		for _, d := range descs {
+			texts = append(texts, string(canon.AppendString(nil, d)))
+		}
+		for digest, data := range payloads {
+			blobs = append(blobs, `"`+digest+`":"`+ops.B64([]byte(data))+`"`)
+		}
+		if out := call(t, store, "put", `{"descriptors":[`+strings.Join(texts, ",")+`],"payloads":{`+strings.Join(blobs, ",")+`}}`); out.Status != "ok" {
+			t.Fatalf("put: %s", out.JSON())
+		}
+	}
+	payload := func(data string) string {
+		digest := jsontext.Digest([]byte(data))
+		payloads[digest] = data
+		return `{"digest":"` + digest + `","media_type":"text/plain","size":` + strconv.Itoa(len(data)) + `}`
+	}
+	source := `{` + profile + `,"kind":"source","payload":` + payload("Source text.") + `}`
+	reading := `{` + profile + `,"kind":"reading","source":"` + ref(t, source) + `","producer":"sample/reader/v1",` +
+		`"coverage_profile":"sample/coverage/v1","payload":` + payload("Source text.") + `}`
+	note := `{` + profile + `,"kind":"artifact","artifact_type":"sample/note/v1","payload":` + payload("Removed path word9999.") + `}`
+	record := `{` + profile + `,"kind":"evidence","subject":"` + ref(t, note) + `","supports":"` + ref(t, reading) +
+		`","origin":"sample/editor/v1"}`
+	relations := `{` + profile + `,"kind":"relation-set","members":["` + ref(t, record) + `"]}`
+	bindings := `{` + profile + `,"kind":"binding-set"}`
+	unit := `{` + profile + `,"kind":"knowledge-unit","binding_set":"` + ref(t, bindings) + `","relation_sets":["` + ref(t, relations) + `"]}`
+	overlay := `{` + profile + `,"kind":"overlay","subject":"` + ref(t, unit) + `","origin":"sample/editor/v1","values":{"part":"seal"}}`
+	overlays := `{` + profile + `,"kind":"overlay-set","members":["` + ref(t, overlay) + `"]}`
+	snapshot := `{` + profile + `,"kind":"snapshot","collection":"c","units":["` + ref(t, unit) + `"],"overlay_sets":["` + ref(t, overlays) + `"]}`
+	put(source, reading, note, record, relations, bindings, unit, overlay, overlays, snapshot)
+	if out := call(t, store, "remove", `{"ref":"`+ref(t, record)+`","reason":"sample request"}`); out.Status != "ok" {
+		t.Fatalf("remove: %s", out.JSON())
+	}
+	opened := call(t, store, "open_context", `{"roots":["`+ref(t, snapshot)+`"]}`)
+	if opened.Status != "ok" {
+		t.Fatalf("open_context: %s", opened.JSON())
+	}
+	for _, again := range []bool{false, true} {
+		if again {
+			put(record)
+		}
+		for value, want := range map[string]int{"seal": 1, "gasket": 0} {
+			found := call(t, store, "search_text", `{"context":"`+opened.Context.Str+`","query":"word9999","filter":{"equals":{"part":"`+value+`"}}}`)
+			if found.Status != "ok" || len(found.Items) != want || (want == 1 && found.Items[0].Fields[0].Val.Str != ref(t, note)) {
+				t.Errorf("again %v, part %s: search_text gives %s", again, value, found.JSON())
+			}
+		}
+	}
 }
