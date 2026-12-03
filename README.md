@@ -130,7 +130,7 @@ Version 1.0.0 is the current version, and it is the first stable release. On the
 
 | Fact | Value |
 |---|---|
-| Contract clauses | 602, in 26 documents under `docs/contracts/`. Fifteen clauses are withdrawn |
+| Contract clauses | 604, in 26 documents under `docs/contracts/`. Seventeen clauses are withdrawn |
 | Conformance vectors | 990. The reference implementation passes all of them |
 | Null implementation | Passes 1 vector and fails 989. The runner exits with 1 |
 | End-to-end acceptance | 9 vectors. Four consumers on two neutral collections, through an export, a device import and a read on the device, plus 1 composed context |
