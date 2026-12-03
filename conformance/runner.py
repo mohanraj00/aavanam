@@ -47,7 +47,12 @@ def digest(data: bytes) -> str:
 
 
 RAW_FORMAT = 'aavanam-bundle-raw/v1'  # BUN-RAW-1
-RAW_FAULTS = ('raw_digest', 'raw_truncated', 'raw_trailing', 'raw_format', 'raw_manifest')
+RAW_FAULTS = ('raw_digest', 'raw_truncated', 'raw_trailing', 'raw_format', 'raw_manifest', 'raw_size_large', 'raw_size_beyond',
+              'raw_deep')
+# The size of the added entry of `raw_size_large` and of `raw_size_beyond`: the largest integer below the limit
+# of BUN-RAW-6 (2**63) that an I-JSON number gives exactly, and the canonical form of 2**63 (STS-MAL-3 step 1).
+RAW_SIZES = {'raw_size_large': 9223372036854775000, 'raw_size_beyond': 9223372036854776000}
+RAW_DEPTH = 1_000_000  # the nesting depth of the manifest line of `raw_deep`
 STATEMENT_FORMAT = 'aavanam-root-statement/v1'  # SGN-STM-1
 SIGNATURE_FAULTS = ('signature', 'high_s', 'signature_text')  # the faults of `signed`
 BASE64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
@@ -222,17 +227,25 @@ class Expander:
             line, section = raw_form(value, 'aavanam-bundle/v1' if fault == 'raw_format' else RAW_FORMAT)
             if fault in ('raw_digest', 'raw_truncated') and not section:
                 raise VectorError(f'{self.vid}: bundle {name} has no payload bytes for {fault}')
-            if fault == 'raw_digest':  # the first entry has bytes with a different digest (BUN-RAW-4 step 3)
-                first = next(e['size'] for e in json.loads(line)['payloads'])
+            if fault in ('raw_digest', 'raw_size_large', 'raw_size_beyond'):  # the first entry has bytes with a different digest (BUN-RAW-4 step 3)
+                manifest = json.loads(line)
+                first = next(e['size'] for e in manifest['payloads'])
                 if not first:
                     raise VectorError(f'{self.vid}: the first payload of bundle {name} is empty')
                 section = bytes([section[0] ^ 1]) + section[1:]
+                if fault in RAW_SIZES:  # and a last entry that has no bytes in the section, with a size near the limit of BUN-RAW-6
+                    if digest(EXTRA_PAYLOAD) in {e['digest'] for e in manifest['payloads']} | set(manifest.get('withheld', [])):
+                        raise VectorError(f'{self.vid}: bundle {name} already has the digest of the added entry')
+                    manifest['payloads'].append({'digest': digest(EXTRA_PAYLOAD), 'size': RAW_SIZES[fault]})
+                    line = json.dumps(manifest, sort_keys=True, separators=(',', ':'), ensure_ascii=True, allow_nan=False).encode() + b'\n'
             elif fault == 'raw_truncated':  # the payload section ends before the bytes of the last entry
                 section = section[:-1]
             elif fault == 'raw_trailing':  # one byte after the last entry (BUN-RAW-4 step 4)
                 section += b'\x00'
             elif fault == 'raw_manifest':  # the manifest line is not a JSON text (BUN-RAW-4 step 1)
                 line = line[:len(line) // 2] + b'\n'
+            elif fault == 'raw_deep':  # a JSON text of nested lists, not an object (BUN-RAW-4 step 2)
+                line = b'[' * RAW_DEPTH + b']' * RAW_DEPTH + b'\n'
             return line + section
         if fault == 'drop_payload':
             payloads = value.get('payloads') if isinstance(value, dict) else None
