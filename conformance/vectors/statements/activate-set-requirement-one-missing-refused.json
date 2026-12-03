@@ -3,7 +3,7 @@
   "title": "The reason requirement_missing names only the required roots that are not in the set",
   "clauses": [
     "SGN-STM-5",
-    "SGN-SET-1",
+    "SGN-SET-5",
     "SGN-SET-3",
     "STS-RSN-2"
   ],

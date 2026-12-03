@@ -4,13 +4,13 @@
   "clauses": [
     "SGN-STM-1",
     "SGN-STM-5",
-    "SGN-SET-1",
+    "SGN-SET-5",
     "SGN-SET-3",
     "BUN-RAW-3"
   ],
   "provenance": {
     "type": "spec",
-    "note": "The statement of the raw bundle of s_note1 requires s_cat1, so the import adds the pair (SGN-SET-1, BUN-RAW-3). The set [s_cat2, s_note1] misses s_cat1, so the result is incompatible with requirement_missing (SGN-SET-3)."
+    "note": "The statement of the raw bundle of s_note1 requires s_cat1, so the import adds the pair (SGN-SET-5, BUN-RAW-3). The set [s_cat2, s_note1] misses s_cat1, so the result is incompatible with requirement_missing (SGN-SET-3)."
   },
   "profile": "aavanam/signed-bundle/v1",
   "payloads": {

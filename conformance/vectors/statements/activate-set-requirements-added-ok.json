@@ -2,7 +2,7 @@
   "format": "aavanam-vector/v1",
   "title": "Each import of the same root adds the requirements of its statement, and the set with each required root activates",
   "clauses": [
-    "SGN-SET-1",
+    "SGN-SET-5",
     "SGN-SET-2",
     "SGN-STM-4",
     "BUN-IMP-3",
@@ -10,7 +10,7 @@
   ],
   "provenance": {
     "type": "spec",
-    "note": "Three statements of the same bundle require s_cat1, then s_cat2, then no root. Each import is ok (BUN-IMP-3). The record has the pairs of s_note1 with s_cat1 and with s_cat2 (SGN-SET-1, SGN-SET-2). The set [s_cat1, s_cat2, s_note1] has both, so it activates (BUN-SET-4)."
+    "note": "Three statements of the same bundle require s_cat1, then s_cat2, then no root. Each import is ok (BUN-IMP-3). The record has the pairs of s_note1 with s_cat1 and with s_cat2 (SGN-SET-5, SGN-SET-2). The set [s_cat1, s_cat2, s_note1] has both, so it activates (BUN-SET-4)."
   },
   "profile": "aavanam/signed-bundle/v1",
   "payloads": {

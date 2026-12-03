@@ -911,6 +911,8 @@ scenarios/response-handbook
 scenarios/response-specification
 statements/activate-set-gc-removes-requirements-ok
 statements/activate-set-no-requires-ok
+statements/activate-set-repeated-roots-ok
+statements/activate-set-repeated-roots-refused
 statements/activate-set-requirement-check-order-refused
 statements/activate-set-requirement-each-root-refused
 statements/activate-set-requirement-in-store-refused
@@ -920,6 +922,8 @@ statements/activate-set-requirements-added-ok
 statements/activate-set-requirements-added-refused
 statements/activate-set-requirements-all-ok
 statements/activate-set-requirements-kept-refused
+statements/activate-set-requirements-replay-ok
+statements/activate-set-requirements-replay-refused
 statements/activate-set-requires-later-root-ok
 statements/activate-set-requires-met-ok
 statements/activate-set-requires-other-root-ok

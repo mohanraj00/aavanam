@@ -1,6 +1,9 @@
 package transfer
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"slices"
 	"sort"
 
 	"github.com/mohanraj00/aavanam/backend/core/canon"
@@ -427,8 +430,7 @@ func Import(c *ops.Call) envelope.Envelope {
 	if c.Store.Role == ops.Device { // DEV-UPD-1, DEV-UPD-2: the record is in the update of the import
 		session := c.S
 		statement, _ := bundle.Get("statement")
-		required, _ := statement.Get("requires") // SGN-SET-1: the pairs of the roots of the statement
-		c.S = recorded{session, roots, ops.Strings(required)}
+		c.S = entryOf(recorded{Session: session, roots: roots}, statement)
 		defer func() { c.S = session }()
 	}
 	out := batch.Commit(c, checked, absent)
@@ -450,12 +452,35 @@ func passed(checked []write.Checked) bool {
 
 // recorded is the session of an import on a device store. Its update adds the record of the import and the
 // pairs of the requirement record after the content, in the same transaction (DEV-UPD-1, DEV-UPD-2,
-// SGN-SET-1, SGN-DEV-3). The records are not content of the store. An update that fails stops with a panic
+// SGN-SET-5, SGN-DEV-4). The records are not content of the store. An update that fails stops with a panic
 // before the records, so the store adds no record and does not change (BUN-IMP-4, BUN-UPD-6).
 type recorded struct {
 	ops.Session
-	roots    []string
-	required []string // the `requires` of the statement of the bundle, or none
+	roots     []string
+	statement string   // the statement digest of the statement of the bundle (SGN-SET-5), or none
+	entry     []string // the roots of the statement, each one time in ascending order
+	required  []string // the `requires` of the statement, each one time in ascending order, or none
+}
+
+// entryOf adds the entry of a statement with `requires` to the record of an import (SGN-SET-5): the
+// statement digest, then the roots and the required roots of the statement, each one time in ascending order.
+// Thus the update writes one value for each different root and required root, and not one for each pair.
+func entryOf(r recorded, statement jsontext.Value) recorded {
+	required, has := statement.Get("requires")
+	if !has {
+		return r
+	}
+	roots, _ := statement.Get("roots")
+	sum := sha256.Sum256(SignedBytes(statement))
+	r.statement, r.entry, r.required = "sha256:"+hex.EncodeToString(sum[:]), unique(ops.Strings(roots)), unique(ops.Strings(required))
+	return r
+}
+
+// unique returns the values of a list, each one time, in ascending order (SGN-SET-5).
+func unique(list []string) []string {
+	out := slices.Clone(list)
+	slices.Sort(out)
+	return slices.Compact(out)
 }
 
 func (s recorded) Update(fn func(tx ops.Tx)) {
@@ -469,7 +494,7 @@ func (s recorded) Update(fn func(tx ops.Tx)) {
 			if !ok {
 				ops.Raise(errNoRequirements)
 			}
-			record.PutRequired(s.roots, s.required) // the roots of the statement are the roots of the bundle (SGN-STM-2)
+			record.PutRequired(s.statement, s.entry, s.required) // the roots of the statement are the roots of the bundle (SGN-STM-2)
 		}
 	})
 }
