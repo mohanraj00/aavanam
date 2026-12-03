@@ -81,6 +81,8 @@ AAVANAM_PG_DSN='postgres://...' ./aavanam-check --collection sample-catalog
 
 The exit status is 0 if the report has no problem, 1 if it has a problem, and 2 if the check did not run. The guide [docs/how-to/check-a-store.md](../docs/how-to/check-a-store.md) gives the rules, the report and the limits.
 
+The guide [docs/how-to/back-up-and-restore.md](../docs/how-to/back-up-and-restore.md) gives the data of a backup, the consistent point and the restore steps. A restore ends with this check.
+
 ## Profiles
 
 By default, the store of the service declares only the base profile. Use `--profile` to declare a profile. The option can occur more than one time.
