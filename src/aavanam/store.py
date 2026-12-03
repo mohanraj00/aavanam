@@ -76,6 +76,7 @@ CREATE TABLE IF NOT EXISTS context_views (context TEXT PRIMARY KEY, view TEXT NO
 CREATE TABLE IF NOT EXISTS context_ends (context TEXT PRIMARY KEY, expires TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS context_members (context TEXT NOT NULL, ref TEXT NOT NULL, PRIMARY KEY (context, ref));
 CREATE TABLE IF NOT EXISTS context_removed (context TEXT NOT NULL, ref TEXT NOT NULL, PRIMARY KEY (context, ref));
+CREATE TABLE IF NOT EXISTS migrations (name TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS candidates (id TEXT PRIMARY KEY, snapshot TEXT NOT NULL, collection TEXT NOT NULL,
     policy TEXT NOT NULL, expected_head TEXT);
 CREATE TABLE IF NOT EXISTS heads (collection TEXT PRIMARY KEY, snapshot TEXT NOT NULL);
@@ -643,6 +644,7 @@ class Store:
             self.db.execute('PRAGMA secure_delete = ON')  # a removed producer object leaves no bytes in a free page (PRD-RMV-3)
             self.migrate_capabilities()
             self.migrate_publications()
+            self.migrate_context_removed()
         self.clock = lambda: datetime.now(timezone.utc)  # the store clock of a removal record (PRD-RMV-1)
         self.gone: set[str] | None = None  # the removed objects, read at the first use (REL-RMV-7)
         self.version = None  # the data version of the file at the last call (REL-RMV-7)
@@ -676,6 +678,40 @@ class Store:
             if absent():
                 self.db.execute('ALTER TABLE contexts ADD COLUMN capabilities TEXT NOT NULL DEFAULT ' +
                                 "'" + json.dumps(sorted(CAPABILITIES)) + "'")
+            self.db.execute('COMMIT')
+        except BaseException:
+            self.db.execute('ROLLBACK')
+            raise
+
+    def migrate_context_removed(self) -> None:
+        """Write the record of the removed objects of each read context that an earlier release opened, in one write
+        transaction (REL-RMV-13, MIG-STG-1). Release 0.6.0 kept no such record.
+
+        The walk starts at the roots of the context and goes on only through members and objects with a removal record
+        (REL-RMV-8). The record gets each object of the walk that has a removal record and is not a member. Such an
+        object was removed at the open: the members and the objects that the open removed are each object that a member
+        reaches, other than a unit that a layer replaces (LYR-PRE-1). A replaced unit is not a member, and it has no
+        removal record (REL-RMV-3), so the walk stops at it. Thus the record has no object that a `put` added again
+        before the open. A later removal ends the context (REL-RMV-4). A context that this release opened has each row
+        of the walk, so a second run adds no row. The row `context_removed` of the table `migrations` shows that the
+        record is complete, so a second open that waits for the lock does not write it again."""
+        def done() -> bool:
+            return self.db.execute("SELECT 1 FROM migrations WHERE name = 'context_removed'").fetchone() is not None
+        if done():
+            return
+        self.db.execute('BEGIN IMMEDIATE')
+        try:
+            if not done():
+                for context, roots in self.db.execute('SELECT id, roots FROM contexts').fetchall():  # also a layered one
+                    self.db.execute(
+                        'WITH RECURSIVE walk(ref) AS (SELECT value FROM json_each(?) UNION '
+                        'SELECT target FROM edges JOIN walk ON edges.source = walk.ref '
+                        'WHERE walk.ref IN (SELECT ref FROM context_members WHERE context = ?) '
+                        'OR walk.ref IN (SELECT ref FROM removals)) '
+                        'INSERT OR IGNORE INTO context_removed SELECT ?, ref FROM walk '
+                        'WHERE ref IN (SELECT ref FROM removals) '
+                        'AND ref NOT IN (SELECT ref FROM context_members WHERE context = ?)', (roots, context, context, context))
+                self.db.execute("INSERT INTO migrations VALUES ('context_removed')")
             self.db.execute('COMMIT')
         except BaseException:
             self.db.execute('ROLLBACK')

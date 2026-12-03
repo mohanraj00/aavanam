@@ -1,5 +1,6 @@
-"""The migration rules that the runner cannot express (document 25): the store file of release 0.6.0, a read
-context of that release after a later put, and a store file with a form that this implementation does not know."""
+"""The migration rules that the runner cannot express (document 25): the store file of release 0.6.0, the record
+of the removed objects of a read context of that release, the result in that context after a later put, and a store
+file with a form that this implementation does not know."""
 import contextlib
 import hashlib
 import json
@@ -47,12 +48,24 @@ class ReleaseFile(unittest.TestCase):
         self.assertEqual(codes(result), ('ok', []))
         return [item['ref'] for item in result['items']]
 
+    def rows(self, query, *args):
+        db = sqlite3.connect(self.path)
+        try:
+            return sorted(db.execute(query, args))
+        finally:
+            db.close()
+
     def test_two_opens_of_a_release_file_add_the_new_table_one_time(self):
         """MIG-VER-1, MIG-STG-1, MIG-STG-2: the file has no table for the removed objects of a read context
         (REL-RMV-13). The open adds it, and a second open of the same file reads the same content."""
         self.assertNotIn('context_removed', self.tables())
         first, second = self.open(), self.open()
         self.assertIn('context_removed', self.tables())
+        # The open writes the record of each read context of the release one time: the context `ce` has the removed
+        # excerpt in the closure of its roots (REL-RMV-8). The other contexts have no removed object.
+        removed = [ref for (ref,) in self.rows('SELECT ref FROM removals')]
+        self.assertEqual(self.rows('SELECT context, ref FROM context_removed'), [(self.contexts['ce'], removed[0])])
+        self.assertEqual(self.rows('SELECT name FROM migrations'), [('context_removed',)])
         for store in (first, second):
             removals = store.call('removals', {})
             self.assertEqual(codes(removals), ('ok', []))
@@ -60,10 +73,11 @@ class ReleaseFile(unittest.TestCase):
                              [(1, 'excerpt', 'sample removal request 1')])
             self.assertEqual(len(self.members(store, self.contexts['c1'], 'artifact')), 1)
 
-    def test_an_export_in_a_context_of_the_release_gives_the_earlier_result_after_a_put(self):
-        """MIG-VER-4: a read context of release 0.6.0 has no record of its removed objects. After a `put` adds
-        the removed excerpt again, an export in that context gives the result that release 0.6.0 gave: the
-        bundle has the excerpt. A read context that this release opens gives `not_in_context` (REL-RMV-13)."""
+    def test_an_export_in_a_context_of_the_release_gives_not_in_context_after_a_put(self):
+        """REL-RMV-13: release 0.6.0 kept no record of the removed objects of a read context, and the open of this
+        release writes it. After a `put` adds the removed excerpt again, an export in the context of the release
+        gives `not_in_context`, as in a read context that this release opens. MIG-VER-4 permits the result of
+        0.6.0, and the reference store does not use that permission."""
         store = self.open()
         old = self.contexts['ce']
         snapshot = self.members(store, old, 'snapshot')
@@ -78,11 +92,38 @@ class ReleaseFile(unittest.TestCase):
                                 'ranges': [{'start': 6, 'end': 21}], 'payload': part}, data)
         self.assertEqual([again], removed)
         earlier = store.call('export', {'context': old, 'roots': snapshot})
-        self.assertEqual(codes(earlier), ('ok', []))
-        self.assertIn(again, [item['ref'] for item in earlier['items']])
+        self.assertEqual(codes(earlier), ('not_found', ['not_in_context']))
         later = store.call('export', {'context': new['context'], 'roots': snapshot})
         self.assertEqual(codes(later), ('not_found', ['not_in_context']))
         self.assertEqual(codes(store.call('get', {'context': old, 'refs': [again]})), ('not_found', ['not_in_context']))
+
+    def test_a_second_run_of_the_record_does_not_change_it(self):
+        """MIG-STG-1: the record of a read context is the set of objects with a removal record that are in the
+        closure of its roots and are not members. A removed object is never a member, and a later removal ends the
+        context (REL-RMV-4). Thus a second run gives the same rows, also for a context that this release opened
+        after a `put` added the removed object again: that context has the object as a member."""
+        store = self.open()
+        old = self.contexts['ce']
+        snapshot = self.members(store, old, 'snapshot')
+        reading = self.members(store, old, 'reading')
+        part, data = payload('check the seal.')
+        again = put_ref(store, {'descriptor_profile': BASE, 'kind': 'excerpt', 'parent': reading[0],
+                                'ranges': [{'start': 6, 'end': 21}], 'payload': part}, data)
+        new = store.call('open_context', {'roots': snapshot})
+        self.assertEqual((codes(new), new['items'][0]['removed']), (('ok', []), []))
+        self.assertEqual(codes(store.call('get', {'context': new['context'], 'refs': [again]})), ('ok', []))
+        before = self.rows('SELECT context, ref FROM context_removed')
+        store.close()
+        db = sqlite3.connect(self.path)
+        with db:
+            db.execute('DELETE FROM migrations')
+        db.close()
+        second = self.open()
+        self.assertEqual(self.rows('SELECT context, ref FROM context_removed'), before)
+        self.assertEqual(before, [(old, again)])
+        self.assertEqual(self.rows('SELECT name FROM migrations'), [('context_removed',)])
+        self.assertEqual(codes(second.call('get', {'context': new['context'], 'refs': [again]})), ('ok', []))
+        self.assertEqual(codes(second.call('get', {'context': old, 'refs': [again]})), ('not_found', ['not_in_context']))
 
     def test_a_file_with_a_form_version_does_not_open_and_does_not_change(self):
         """MIG-STG-7, MIG-MAJ-4: a store file with a version number has a form that this implementation does not
@@ -177,6 +218,64 @@ class ReleaseFile(unittest.TestCase):
                      'backend/postgresql.sql', 'backend/contexts.json', 'device/device.sqlite', 'device/output.sqlite',
                      'device/contexts.json', 'bundles/x1.json', 'bundles/x2.json'):
             self.assertTrue((RELEASE / name).is_file(), name)
+
+
+class LayeredRecord(unittest.TestCase):
+    """The record of a layered read context after a second run (MIG-STG-1, REL-RMV-13, LYR-PRE-1)."""
+
+    def test_a_second_run_writes_no_row_for_an_object_under_a_replaced_unit(self):
+        """The layer replaces the unit `a`, so the evidence record of `a` is not a member. A `put` added the record
+        again before the open, so the open does not report it. The record of the unit `b` and the reading that it
+        supports are removed at the open, and the open reports them. The walk reaches the reading only through the
+        removed record of `b`. A second run of the record gives the same two rows: the walk goes on through a removed
+        object, and it does not go past a replaced unit, which is not a member and has no removal record."""
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        path = str(Path(folder.name) / 'writer.sqlite')
+        store = Store(path)
+        desc = lambda kind, **fields: {'descriptor_profile': BASE, 'kind': kind, **fields}  # noqa: E731
+        obj, data = payload('Source text.')
+        source = put_ref(store, desc('source', payload=obj), data)
+        reading = put_ref(store, desc('reading', source=source, producer='sample/reader/v1',
+                                      coverage_profile='sample/coverage/v1', payload=obj), data)
+
+        def unit(name, text):
+            obj, data = payload(text)
+            note = put_ref(store, desc('artifact', artifact_type='sample/note/v1', payload=obj), data)
+            record = desc('evidence', subject=note, supports=reading, origin='sample/editor/v1')
+            ref = put_ref(store, record)
+            relations = put_ref(store, desc('relation-set', members=[ref]))
+            binding = put_ref(store, desc('binding-set', parameters={'text': text}))
+            return put_ref(store, desc('knowledge-unit', logical_id=name, binding_set=binding, narratives=[note],
+                                       relation_sets=[relations])), record, ref
+
+        replaced, record_a, removed_a = unit('a', 'Text of a.')
+        kept, _, removed_b = unit('b', 'Text of b.')
+        new, _, _ = unit('a', 'New text of a.')
+        made = store.call('create_snapshot', {'collection': 'sample-parts', 'units': sorted([replaced, kept])})
+        self.assertEqual(made['status'], 'ok', made)
+        base = made['items'][0]['ref']
+        layer = put_ref(store, desc('layer', base='sample-parts', scope='scope-1', units=[new]))
+        remove = lambda ref: store.call('remove', {'ref': ref, 'reason': 'sample request'})['status']  # noqa: E731
+        self.assertEqual(remove(removed_a), 'ok')
+        self.assertEqual(put_ref(store, record_a), removed_a)  # a `put` adds the record of `a` again
+        self.assertEqual((remove(removed_b), remove(reading)), ('ok', 'ok'))
+        opened = store.call('open_context', {'roots': [base], 'layer': {'ref': layer, 'scope': 'scope-1'}})
+        self.assertEqual(codes(opened), ('ok', []))
+        context, reported = opened['context'], opened['items'][0]['removed']
+        self.assertEqual(reported, sorted([removed_b, reading]))
+        store.close()
+        db = sqlite3.connect(path)
+        try:
+            rows = lambda: sorted(db.execute('SELECT context, ref FROM context_removed'))  # noqa: E731
+            self.assertEqual(rows(), [(context, ref) for ref in reported])
+            with db:  # the state of a context that an earlier release opened: no record, and no row in `migrations`
+                db.execute('DELETE FROM context_removed')
+                db.execute('DELETE FROM migrations')
+            Store(path).close()
+            self.assertEqual(rows(), [(context, ref) for ref in reported])
+        finally:
+            db.close()
 
 
 class ReadOnlyReleasePair(unittest.TestCase):
