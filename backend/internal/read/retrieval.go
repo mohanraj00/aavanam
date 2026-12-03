@@ -53,36 +53,93 @@ func Buckets(data []byte, dimensions uint32) []uint32 {
 	return out
 }
 
-// unitBuckets returns the bucket set of one item of an index: the buckets of each text of the item
+// unitBuckets returns the bucket set of each item of an index: the buckets of each text of the item
 // (IDX-MTH-3, IDX-MTH-4). The texts are the payloads of each artifact with a text media type in the closure
-// of the item. If the bytes of a text are not available, the item has no bucket set (IDX-SRC-4, BUN-IMP-12).
-func unitBuckets(c *ops.Call, unit string, dimensions uint32) (map[uint32]struct{}, bool) {
-	out := map[uint32]struct{}{}
-	seen := map[string]struct{}{unit: {}}
-	todo := []string{unit}
-	for len(todo) > 0 {
-		ref := todo[len(todo)-1]
-		todo = todo[:len(todo)-1]
-		desc, _ := c.Descriptor(ref)
-		if payload, ok := check.PayloadOf(desc, "payload"); ok && check.Kind(desc) == "artifact" && text.IsTextMedia(payload.MediaType) {
-			data, ok := c.Blob(payload.Digest, ref)
-			if !ok {
-				return nil, false
+// of the item. If the bytes of a text are not available, the item has no bucket set, and its value is false
+// (IDX-SRC-4, BUN-IMP-12). The buckets of an object are its own and the buckets of its references. One walk
+// keeps them in a memo, so a part that many closures share gives its buckets one time. A reference is a
+// digest of its descriptor, so the references have no cycle.
+func unitBuckets(c *ops.Call, units []string, dimensions uint32) map[string]bucketSet {
+	memo := map[string]bucketSet{}
+	edges := map[string][]string{}
+	for _, unit := range units {
+		stack := []string{unit}
+		for len(stack) > 0 {
+			ref := stack[len(stack)-1]
+			if _, done := memo[ref]; done {
+				stack = stack[:len(stack)-1]
+				continue
 			}
-			for _, bucket := range Buckets(data, dimensions) {
-				out[bucket] = struct{}{}
+			if _, walked := edges[ref]; !walked {
+				// The kept `refs` of the object (KND-DEP-2). The closure of an item keeps the references of a
+				// removed object, so the texts of an item do not change after a removal or after a later `put`
+				// (REL-RMV-8).
+				edges[ref] = append([]string{}, c.S.Targets(ref)...)
+				for _, target := range edges[ref] {
+					if _, done := memo[target]; !done {
+						stack = append(stack, target)
+					}
+				}
+				continue
 			}
+			stack = stack[:len(stack)-1]
+			parts := make([]bucketSet, 0, len(edges[ref])+1)
+			for _, target := range edges[ref] {
+				parts = append(parts, memo[target])
+			}
+			desc, _ := c.Descriptor(ref)
+			if payload, ok := check.PayloadOf(desc, "payload"); ok && check.Kind(desc) == "artifact" && text.IsTextMedia(payload.MediaType) {
+				own := bucketSet{ok: true}
+				if data, ok := c.Blob(payload.Digest, ref); ok {
+					own.set = map[uint32]struct{}{}
+					for _, bucket := range Buckets(data, dimensions) {
+						own.set[bucket] = struct{}{}
+					}
+				} else {
+					own.ok = false
+				}
+				parts = append(parts, own)
+			}
+			memo[ref] = union(parts)
 		}
-		// The kept `refs` of the object (KND-DEP-2). The closure of an item keeps the references of a removed
-		// object, so the texts of an item do not change after a removal or after a later `put` (REL-RMV-8).
-		for _, target := range c.S.Targets(ref) {
-			if _, ok := seen[target]; !ok {
-				seen[target] = struct{}{}
-				todo = append(todo, target)
+	}
+	return memo
+}
+
+// bucketSet is the bucket set of the closure of an object. It is not ok if the bytes of a text of the closure
+// are not available.
+type bucketSet struct {
+	set map[uint32]struct{}
+	ok  bool
+}
+
+// union returns the union of the sets. A set in the memo does not change, so the union of one set that is not
+// empty is that set.
+func union(parts []bucketSet) bucketSet {
+	out := bucketSet{ok: true}
+	owned := false
+	for _, part := range parts {
+		if !part.ok {
+			return bucketSet{}
+		}
+		switch {
+		case len(part.set) == 0:
+		case out.set == nil:
+			out.set = part.set
+		default:
+			if !owned {
+				merged := make(map[uint32]struct{}, len(out.set)+len(part.set))
+				for bucket := range out.set {
+					merged[bucket] = struct{}{}
+				}
+				out.set, owned = merged, true
+			}
+			for bucket := range part.set {
+				out.set[bucket] = struct{}{}
 			}
 		}
 	}
-	return out, true
+	return out
 }
 
 // scored is one candidate of a search and its order key (IDX-SRC-6).
@@ -125,9 +182,10 @@ func SemanticSearch(c *ops.Call) envelope.Envelope {
 	c.Preload(ops.Sorted(c.Closure(snapshot)))
 	var found []scored
 	var absent []string
+	sets := unitBuckets(c, units, dimensions)
 	for _, unit := range units {
-		buckets, ok := unitBuckets(c, unit, dimensions)
-		if !ok {
+		buckets := sets[unit].set
+		if !sets[unit].ok {
 			absent = append(absent, unit) // IDX-SRC-4: no score from a part of the texts
 			continue
 		}
