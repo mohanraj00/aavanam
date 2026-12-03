@@ -358,8 +358,10 @@ const (
 // reader of a device store gives the trust state of that store. The reader of a local output store gives the
 // trust state of its device store (SGN-PRF-4). A storage without it has no root key.
 type TrustState interface {
-	// Trust returns the value of one part of the trust state. A part with no value gives false.
-	Trust(part string) (string, bool)
+	// Trust returns each part of the trust state that has a value, by its name, from one committed state
+	// of the store. A part with no value is not in the map. The import checks read all parts with one call,
+	// so a change of the trust state during the call does not mix two states (SGN-IMP-1).
+	Trust() map[string]string
 }
 
 // TrustUpdate is an optional part of a Tx of a device store: a change of the trust state. Only

@@ -260,12 +260,12 @@ func signaturePasses(v jsontext.Value, publicKey string) bool {
 	return isKey && isSignature && Verify(key, SignedBytes(v), signature)
 }
 
-// trustOf returns one part of the trust state that the reader gives (ops.TrustState).
-func trustOf(r ops.Reader, part string) (string, bool) {
+// trustOf returns each part of the trust state that the reader gives, from one state (ops.TrustState).
+func trustOf(r ops.Reader) map[string]string {
 	if state, ok := r.(ops.TrustState); ok {
-		return state.Trust(part)
+		return state.Trust()
 	}
-	return "", false // a storage with no trust state has no root key
+	return nil // a storage with no trust state has no root key
 }
 
 // stored returns the value of a text that the store wrote in the trust state.
@@ -313,7 +313,8 @@ func statementChecks(c *ops.Call, bundle jsontext.Value) {
 		ops.Raise(errNoTrust)
 	}
 	statement, has := bundle.Get("statement")
-	_, hasRoot := trustOf(c.S, ops.TrustRoot)
+	trust := trustOf(c.S) // one read: each check uses the same state (SGN-IMP-1)
+	_, hasRoot := trust[ops.TrustRoot]
 	switch {
 	case !has && !hasRoot:
 		return // rule 1: the import of the base profile
@@ -323,11 +324,11 @@ func statementChecks(c *ops.Call, bundle jsontext.Value) {
 		ops.Fail("trust_root_absent") // rule 3
 	}
 	id := field(statement, "key_id").Str
-	if marks, ok := trustOf(c.S, ops.TrustCompromised); ok && contains(ops.Strings(stored(marks)), id) {
+	if marks, ok := trust[ops.TrustCompromised]; ok && contains(ops.Strings(stored(marks)), id) {
 		ops.Fail("compromised_key") // rule 4
 	}
 	publicKey, known := "", false
-	if text, ok := trustOf(c.S, ops.TrustKeys); ok {
+	if text, ok := trust[ops.TrustKeys]; ok {
 		for _, key := range field(stored(text), "keys").Arr {
 			if field(key, "key_id").Str == id {
 				publicKey, known = field(key, "public_key").Str, true
@@ -407,7 +408,7 @@ func DeclareStatementRoot(c *ops.Call) envelope.Envelope {
 	key := field(c.Request, "root_key").Str
 	trustUpdate(c, func(tx ops.Tx, put func(part, value string)) {
 		// The read is in the update, so two calls at the same time do not both write a root key.
-		switch root, has := trustOf(tx, ops.TrustRoot); {
+		switch root, has := trustOf(tx)[ops.TrustRoot]; {
 		case !has:
 			put(ops.TrustRoot, key)
 		case root != key:
@@ -426,11 +427,12 @@ func RotateStatementKeys(c *ops.Call) envelope.Envelope {
 	}
 	text := string(canon.Canonical(document))
 	trustUpdate(c, func(tx ops.Tx, put func(part, value string)) { // the checks of SGN-KEY-6, in their order
-		root, has := trustOf(tx, ops.TrustRoot)
+		trust := trustOf(tx)
+		root, has := trust[ops.TrustRoot]
 		if !has {
 			ops.Fail("trust_root_absent") // rule 1
 		}
-		current, hasKeys := trustOf(tx, ops.TrustKeys)
+		current, hasKeys := trust[ops.TrustKeys]
 		if hasKeys && current == text {
 			return // rule 2: the store accepted these bytes before
 		}
@@ -448,7 +450,7 @@ func RotateStatementKeys(c *ops.Call) envelope.Envelope {
 		put(ops.TrustKeys, text) // SGN-KEY-5
 		if added := field(document, "compromised").Arr; len(added) > 0 {
 			marks := map[string]bool{}
-			if old, ok := trustOf(tx, ops.TrustCompromised); ok {
+			if old, ok := trust[ops.TrustCompromised]; ok {
 				for _, id := range ops.Strings(stored(old)) {
 					marks[id] = true
 				}

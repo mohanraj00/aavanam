@@ -1,6 +1,7 @@
 package transfer
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -9,7 +10,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/mohanraj00/aavanam/backend/core/envelope"
 	"github.com/mohanraj00/aavanam/backend/core/jsontext"
+	"github.com/mohanraj00/aavanam/backend/core/memstore"
+	"github.com/mohanraj00/aavanam/backend/core/ops"
 )
 
 // signatureCases is the file of the shared cases of the signature check. A test of the reference store
@@ -237,5 +241,63 @@ func TestEntryOfAStatement(t *testing.T) {
 	none := entryOf(recorded{}, parse(`{"format":"aavanam-root-statement/v1","roots":["`+value(1)+`"],"time":"2026-05-01T00:00:00Z","key_id":"k1","signature":"x"}`))
 	if none.statement != "" || none.entry != nil || none.required != nil {
 		t.Fatal("a statement with no requires gives an entry")
+	}
+}
+
+// rotating is a session whose first read of the trust state commits two key rotations after the read: the
+// first marks k9 as compromised, and the second lists k9 again (#226).
+type rotating struct {
+	ops.Session
+	store *memstore.Store
+	reads *int
+}
+
+func (r rotating) Trust() map[string]string {
+	state := r.Session.(ops.TrustState).Trust()
+	if *r.reads++; *r.reads == 1 {
+		update := func(fn func(put ops.TrustUpdate)) {
+			r.store.Session(context.Background()).Update(func(tx ops.Tx) { fn(tx.(ops.TrustUpdate)) })
+		}
+		update(func(put ops.TrustUpdate) { put.PutTrust(ops.TrustCompromised, `["k9"]`) })
+		update(func(put ops.TrustUpdate) {
+			put.PutTrust(ops.TrustKeys, `{"format":"aavanam-statement-keys/v1","keys":[{"key_id":"k9","public_key":"x"}],"version":3}`)
+		})
+	}
+	return state
+}
+
+// SGN-IMP-1: the import checks read the trust state one time. Two rotations that commit after that read do
+// not change the result: the state at the start of the call has no key k9, so the result is unknown_key. A
+// check that read each part again would see the compromise mark and give compromised_key.
+func TestTrustStateOfAnImportIsOneState(t *testing.T) {
+	store := memstore.New()
+	store.Session(context.Background()).Update(func(tx ops.Tx) {
+		put := tx.(ops.TrustUpdate)
+		put.PutTrust(ops.TrustRoot, "root")
+		put.PutTrust(ops.TrustKeys, `{"format":"aavanam-statement-keys/v1","keys":[{"key_id":"k1","public_key":"x"}],"version":2}`)
+	})
+	reads := 0
+	c := &ops.Call{Ctx: context.Background(), Store: &ops.Store{Role: ops.Device},
+		S: rotating{store.Session(context.Background()), store, &reads}}
+	bundle, err := jsontext.Parse([]byte(`{"statement":{"key_id":"k9"}}`), jsontext.Strict)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var codes []string
+	func() {
+		defer func() {
+			if failure, ok := recover().(*envelope.Failure); ok {
+				for _, r := range failure.Reasons {
+					codes = append(codes, r.Code)
+				}
+			}
+		}()
+		statementChecks(c, bundle)
+	}()
+	if !slices.Equal(codes, []string{"unknown_key"}) || reads != 1 {
+		t.Fatalf("the checks gave %v with %d reads of the trust state, not unknown_key with 1 read", codes, reads)
+	}
+	if now := store.Session(context.Background()).(ops.TrustState).Trust(); now[ops.TrustCompromised] != `["k9"]` {
+		t.Fatalf("the rotations did not commit: %v", now)
 	}
 }

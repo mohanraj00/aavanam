@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -384,10 +385,8 @@ func TestTrustRows(t *testing.T) {
 	dir, dev, out := open(t)
 	ctx := context.Background()
 	parts := []string{ops.TrustRoot, ops.TrustKeys, ops.TrustCompromised}
-	for _, part := range parts {
-		if value, ok := dev.Session(ctx).(ops.TrustState).Trust(part); ok {
-			t.Fatalf("a new file has the part %s: %q", part, value)
-		}
+	if state := dev.Session(ctx).(ops.TrustState).Trust(); len(state) != 0 {
+		t.Fatalf("a new file has parts of the trust state: %v", state)
 	}
 	before := dev.Fingerprint()
 	dev.Session(ctx).Update(func(tx ops.Tx) {
@@ -425,8 +424,9 @@ func TestTrustRows(t *testing.T) {
 	}
 	read := func(s *Store) [3]string {
 		var got [3]string
+		state := s.Session(ctx).(ops.TrustState).Trust()
 		for i, part := range parts {
-			got[i], _ = s.Session(ctx).(ops.TrustState).Trust(part)
+			got[i] = state[part]
 		}
 		return got
 	}
@@ -522,5 +522,51 @@ func TestRequirementRows(t *testing.T) {
 	}
 	if got := rows(dev); got != [2]int{1, 2} { // the second entry has no root now, so it goes
 		t.Fatalf("after DeleteRequired, the tables have %v rows, not 1 and 2", got)
+	}
+}
+
+// SGN-IMP-1: one read of the trust state gives one committed state of the device file. Each update changes
+// two rows together, and each read of the device store and of the local output store gives the two rows of
+// the same update, also while the updates run.
+func TestTrustIsOneState(t *testing.T) {
+	_, dev, out := open(t)
+	ctx := context.Background()
+	put := func(n int) {
+		dev.Session(ctx).Update(func(tx ops.Tx) {
+			tx.(ops.TrustUpdate).PutTrust(ops.TrustKeys, fmt.Sprint("keys ", n))
+			tx.(ops.TrustUpdate).PutTrust(ops.TrustCompromised, fmt.Sprint("marks ", n))
+		})
+	}
+	put(0)
+	done, stop := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(done)
+		for n := 1; n <= 300; n++ {
+			select {
+			case <-stop:
+				return
+			default:
+				put(n)
+			}
+		}
+	}()
+	var mixed map[string]string
+	for running := true; running && mixed == nil; {
+		select {
+		case <-done:
+			running = false
+		default:
+		}
+		for _, s := range []*Store{dev, out} {
+			state := s.Session(ctx).(ops.TrustState).Trust()
+			if strings.TrimPrefix(state[ops.TrustKeys], "keys ") != strings.TrimPrefix(state[ops.TrustCompromised], "marks ") {
+				mixed = state
+			}
+		}
+	}
+	close(stop)
+	<-done // the updates stop before the test closes the store
+	if mixed != nil {
+		t.Fatalf("one read gave rows of two states: %v", mixed)
 	}
 }
