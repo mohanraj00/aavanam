@@ -31,7 +31,7 @@
   "backend/api/api.go": "95f042e2b6c5f7e3356488dd3de7a411ec93c4e9a03044b06cd402eaadbfcb7f",
   "backend/api/api_test.go": "a323d3440216d714e627a078d0a2a58162af8cf1ef530600ce46ff50d62d08d1",
   "backend/api/core.go": "24b9b008c6270b82a4a4df59f1361660b91e9a8c68767c8045b19b6fe02a8105",
-  "backend/api/embed_test.go": "4b7fe9b3dae336b64a173242419ec0659e7799d0fa8bbdc55f9e0eeb24b913a5",
+  "backend/api/embedtest/embed_test.go": "832c371a2deb269642f447319741cf2a749e025099557bb19550fe60c8e2cafb",
   "backend/api/validator.go": "d7f0a65615de58b840b836d4e0967e7c08579061e8e22220c0634a422d99816c",
   "backend/api/validator_test.go": "f3731c0ec380d1c35b6955a51de13f0fb57d96d2a387dee231e927eb97c74502",
   "backend/bench/main.go": "be6f7313ae7e93b08d4ab14cd06484407b20204986ea81a07a5907d3fee10627",

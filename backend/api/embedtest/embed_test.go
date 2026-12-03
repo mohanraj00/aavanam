@@ -1,4 +1,6 @@
-package api_test
+// Package embedtest_test has the test of a store that an application embeds. It is not in the folder of
+// package api, so a module that imports package api does not get the PostgreSQL driver from its tests.
+package embedtest_test
 
 import (
 	"context"
