@@ -350,24 +350,27 @@ func filterTextMatches(c *ops.Call, flt jsontext.Value, items []envelope.Item, m
 	if len(hits) == 0 {
 		return items
 	}
+	// One walk back from the matches gives each object whose closure has a match, so the store does not walk
+	// the closure of each unit. The walks of the outcomes share one set of seen objects, so each walk visits an
+	// object one time, also if many units share one closure.
+	starts := make([]string, 0, len(hits))
+	for ref := range hits {
+		starts = append(starts, ref)
+	}
+	above := walk(c, starts, map[string]struct{}{}, nil, false)
 	var units []string
 	unitIDs := map[string]string{}
-	unitHits := map[string][]string{}
 	for _, ref := range members {
+		if _, ok := above[ref]; !ok {
+			continue
+		}
 		desc, ok := c.Descriptor(ref)
 		if !ok || check.Kind(desc) != "knowledge-unit" {
 			continue
 		}
-		for member := range c.Closure(ref) {
-			if _, ok := hits[member]; ok {
-				unitHits[ref] = append(unitHits[ref], member)
-			}
-		}
-		if len(unitHits[ref]) > 0 {
-			id, _ := desc.Get("logical_id")
-			unitIDs[ref] = id.Str
-			units = append(units, ref)
-		}
+		id, _ := desc.Get("logical_id")
+		unitIDs[ref] = id.Str
+		units = append(units, ref)
 	}
 	if len(units) > 0 {
 		// Members are in reference order. Keep that order within one ID and among units without an ID.
@@ -375,14 +378,34 @@ func filterTextMatches(c *ops.Call, flt jsontext.Value, items []envelope.Item, m
 			a, b := unitIDs[units[i]], unitIDs[units[j]]
 			return a != "" && (b == "" || a < b)
 		})
-		for _, outcome := range filter.Filtered(c, flt, units, members) {
-			for _, ref := range unitHits[outcome.Ref] {
-				prior := hits[ref]
-				if outcome.Match || (!prior.Match && prior.Failed == nil) {
+		seen := map[string]struct{}{}
+		give := func(starts []string, outcome filter.Outcome) {
+			for ref := range walk(c, starts, seen, above, true) {
+				if _, ok := hits[ref]; ok {
 					hits[ref] = outcome
 				}
 			}
 		}
+		checked := filter.Filtered(c, flt, units, members)
+		var matched, rejected []string
+		var match, reject filter.Outcome
+		for _, outcome := range checked {
+			switch {
+			case outcome.Match:
+				matched, match = append(matched, outcome.Ref), outcome
+			case outcome.Failed == nil:
+				rejected, reject = append(rejected, outcome.Ref), outcome
+			}
+		}
+		// A match of one unit keeps the item. Else the first failed check gives the item, in the order of the
+		// units. Else the item is not kept.
+		give(matched, match)
+		for _, outcome := range checked {
+			if !outcome.Match && outcome.Failed != nil {
+				give([]string{outcome.Ref}, outcome)
+			}
+		}
+		give(rejected, reject)
 	}
 	kept := items[:0]
 	lastRejected := ""
@@ -481,6 +504,40 @@ func Matches(words, query []Word) [][2]int {
 		}
 		if match {
 			out = append(out, [2]int{words[i].Start, words[i+n-1].End})
+		}
+	}
+	return out
+}
+
+// walk adds to seen the starts and each object that their references reach (forward), or each object whose
+// references reach them, and returns the objects that it adds. It takes only the objects of within, if within
+// is not nil, and it does not go past an object of seen. Walks that share seen visit each object one time.
+// The walk follows the kept `refs` of a removed object (KND-DEP-2, REL-RMV-8).
+func walk(c *ops.Call, starts []string, seen, within map[string]struct{}, forward bool) map[string]struct{} {
+	out := map[string]struct{}{}
+	var todo []string
+	take := func(ref string) {
+		if _, done := seen[ref]; done {
+			return
+		}
+		if _, in := within[ref]; within != nil && !in {
+			return
+		}
+		seen[ref], out[ref] = struct{}{}, struct{}{}
+		todo = append(todo, ref)
+	}
+	for _, ref := range starts {
+		take(ref)
+	}
+	for len(todo) > 0 {
+		ref := todo[len(todo)-1]
+		todo = todo[:len(todo)-1]
+		next := c.S.Sources(ref)
+		if forward {
+			next = c.S.Targets(ref)
+		}
+		for _, other := range next {
+			take(other)
 		}
 	}
 	return out

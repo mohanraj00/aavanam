@@ -14,6 +14,7 @@ import (
 	"github.com/mohanraj00/aavanam/backend/core/check"
 	"github.com/mohanraj00/aavanam/backend/core/envelope"
 	"github.com/mohanraj00/aavanam/backend/core/jsontext"
+	"github.com/mohanraj00/aavanam/backend/core/kinds"
 	"github.com/mohanraj00/aavanam/backend/core/memstore"
 	"github.com/mohanraj00/aavanam/backend/core/ops"
 	"github.com/mohanraj00/aavanam/backend/core/text"
@@ -515,4 +516,125 @@ func TestSearchReadsLargeClosuresOneTime(t *testing.T) {
 	if storage.lists != 0 {
 		t.Errorf("the second search read the member list %d times, want 0", storage.lists)
 	}
+}
+
+// counted is a storage in memory that counts the references that the reads of the edges give.
+type counted struct {
+	mem   *memstore.Store
+	edges int
+}
+
+type countedSession struct {
+	ops.Session
+	storage *counted
+}
+
+func (c *counted) Session(ctx context.Context) ops.Session {
+	return countedSession{c.mem.Session(ctx), c}
+}
+
+func (s countedSession) Targets(ref string) []string {
+	out := s.Session.Targets(ref)
+	s.storage.edges += 1 + len(out)
+	return out
+}
+
+func (s countedSession) Sources(ref string) []string {
+	out := s.Session.Sources(ref)
+	s.storage.edges += 1 + len(out)
+	return out
+}
+
+// sharedClosure puts n units that share one relation set of n evidence records, so the closure of each unit
+// has more than 2n objects. It returns the edges that a filtered search_text and a semantic_search read.
+func sharedClosure(t *testing.T, n int) (int, int) {
+	t.Helper()
+	r := ops.NewRegistry()
+	read.Register(r)
+	write.Register(r)
+	text.Register(r)
+	storage := &counted{mem: memstore.New()}
+	store := ops.New(ops.Writer, storage, r)
+	store.Profiles = kinds.Profiles{kinds.IndexProfile: true} // IDX-PRF-1
+	var descs []string
+	payloads := map[string][]byte{}
+	add := func(desc string) string {
+		descs = append(descs, string(canon.AppendString(nil, desc)))
+		value, err := jsontext.Parse([]byte(desc), jsontext.Strict)
+		if err != nil {
+			t.Fatal(err)
+		}
+		normal, refusal := check.NormalIn(value, store.Profiles)
+		if refusal != nil {
+			t.Fatal(refusal)
+		}
+		return canon.Revision(normal)
+	}
+	put := func(data string) string {
+		digest := jsontext.Digest([]byte(data))
+		payloads[digest] = []byte(data)
+		return `{"digest":"` + digest + `","media_type":"text/plain","size":` + strconv.Itoa(len(data)) + `}`
+	}
+	source := add(`{` + profile + `,"kind":"source","payload":` + put("Source text.") + `}`)
+	reading := add(`{` + profile + `,"kind":"reading","source":"` + source + `","producer":"sample/reader/v1",` +
+		`"coverage_profile":"sample/coverage/v1","payload":` + put("Source text.") + `}`)
+	var notes, records []string
+	for k := 0; k < n; k++ {
+		note := add(`{` + profile + `,"kind":"artifact","artifact_type":"sample/note/v1","payload":` +
+			put(fmt.Sprintf("Shared note word%04d.", k)) + `}`)
+		notes = append(notes, note)
+		records = append(records, add(`{`+profile+`,"kind":"evidence","subject":"`+note+`","supports":"`+reading+
+			`","origin":"sample/editor/v1"}`))
+	}
+	sort.Strings(records)
+	shared := add(`{` + profile + `,"kind":"relation-set","members":["` + strings.Join(records, `","`) + `"]}`)
+	var units []string
+	for k := 0; k < n; k++ {
+		bindings := add(fmt.Sprintf(`{%s,"kind":"binding-set","parameters":{"k":%d}}`, profile, k))
+		units = append(units, add(fmt.Sprintf(`{%s,"kind":"knowledge-unit","binding_set":"%s","narratives":["%s"],`+
+			`"relation_sets":["%s"],"logical_id":"unit-%04d"}`, profile, bindings, notes[k], shared, k)))
+	}
+	sort.Strings(units)
+	snapshot := add(`{` + profile + `,"kind":"snapshot","collection":"c","units":["` + strings.Join(units, `","`) + `"]}`)
+	index := add(`{` + profile + `,"kind":"retrieval-index","snapshot":"` + snapshot +
+		`","method":"aavanam/hashed-terms/v1","parameters":{"dimensions":65536}}`)
+	var blobs []string
+	for digest, data := range payloads {
+		blobs = append(blobs, `"`+digest+`":"`+ops.B64(data)+`"`)
+	}
+	if out := call(t, store, "put", `{"descriptors":[`+strings.Join(descs, ",")+`],"payloads":{`+strings.Join(blobs, ",")+`}}`); out.Status != "ok" {
+		t.Fatalf("put: %s", out.JSON())
+	}
+	opened := call(t, store, "open_context", `{"roots":["`+snapshot+`","`+index+`"]}`)
+	if opened.Status != "ok" {
+		t.Fatalf("open_context: %s", opened.JSON())
+	}
+	storage.edges = 0
+	// No overlay gives a value, so the one item of the filtered search is no_metadata (DSC-FLT-9).
+	found := call(t, store, "search_text", `{"context":"`+opened.Context.Str+`","query":"word0003","filter":{"equals":{"part":"seal"}}}`)
+	if len(found.Items) != 1 || found.Items[0].Status != "unresolved" || found.Items[0].Reasons[0].Code != "no_metadata" {
+		t.Fatalf("search_text: %s", found.JSON())
+	}
+	textEdges := storage.edges
+	storage.edges = 0
+	// Each unit closure has each note, so each item has a score of 1 (IDX-SRC-6).
+	scored := call(t, store, "semantic_search", `{"context":"`+opened.Context.Str+`","index":"`+index+`","query":"word0003"}`)
+	if scored.Status != "ok" || len(scored.Items) != n {
+		t.Fatalf("semantic_search: %s", scored.JSON())
+	}
+	return textEdges, storage.edges
+}
+
+// The filter step of search_text and the unit step of semantic_search do not walk the closure of each unit:
+// a walk of each closure reads about 4n squared edges (CRD-TXT-9, IDX-MTH-3).
+func TestSharedClosureWorkIsNotSquare(t *testing.T) {
+	text20, semantic20 := sharedClosure(t, 20)
+	text40, semantic40 := sharedClosure(t, 40)
+	if 10*text40 > 22*text20 {
+		t.Errorf("search_text read %d edges for 20 units and %d for 40", text20, text40)
+	}
+	if 10*semantic40 > 22*semantic20 {
+		t.Errorf("semantic_search read %d edges for 20 units and %d for 40", semantic20, semantic40)
+	}
+	t.Logf("search_text %d, %d; semantic_search %d, %d", text20, text40, semantic20, semantic40)
 }

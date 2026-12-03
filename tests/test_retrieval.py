@@ -1,5 +1,6 @@
 """The retrieval index rules of document 24 that the vectors do not express: the example of issue 45, a store with
-no profile, a layered context, a store file that opens again, and the order of items with no logical ID."""
+no profile, a layered context, a store file that opens again, the order of items with no logical ID, and the work of a
+search on units that share one closure."""
 import base64
 import hashlib
 import sqlite3
@@ -116,6 +117,58 @@ class ExampleTest(unittest.TestCase):
         ok = store.call('semantic_search', {'context': opened(store, other, stale[0]), 'index': stale[0], 'query': 'belt'})
         self.assertEqual((codes(ok), [i['logical_id'] for i in ok['items']]), (('ok', []), ['belt']))
         store.close()
+
+
+class SharedClosureTest(unittest.TestCase):
+    """N units share one relation set of N evidence records, so each unit closure has more than 2N objects."""
+
+    @staticmethod
+    def shared(store, n):
+        obj, data = payload('Source text.')
+        source = put_ref(store, desc('source', payload=obj), data)
+        reading = put_ref(store, desc('reading', source=source, producer='sample/reader/v1',
+                                      coverage_profile='sample/coverage/v1', payload=obj), data)
+        notes = []
+        for k in range(n):
+            obj, data = payload(f'Shared note word{k:04}.')
+            notes.append(put_ref(store, desc('artifact', artifact_type='sample/note/v1', payload=obj), data))
+        records = [put_ref(store, desc('evidence', subject=note, supports=reading, origin='sample/editor/v1')) for note in notes]
+        shared = put_ref(store, desc('relation-set', members=sorted(records)))
+        return [put_ref(store, desc('knowledge-unit', binding_set=put_ref(store, desc('binding-set', parameters={'k': k})),
+                                    narratives=[notes[k]], relation_sets=[shared], logical_id=f'unit-{k:04}'))
+                for k in range(n)]
+
+    def work(self, n):
+        """The edges that a filtered search_text and a semantic_search read, and their results."""
+        store = Store(debug=True)
+        snap = snapshot(store, self.shared(store, n))
+        idx = index(store, snap)
+        context = opened(store, snap, idx)
+        count = [0]
+        for name in ('targets', 'sources'):
+            def counted(ref, read=getattr(store, name)):
+                out = read(ref)
+                count[0] += 1 + len(out)
+                return out
+            setattr(store, name, counted)
+        found = store.call('search_text', {'context': context, 'query': 'word0003', 'filter': {'equals': {'part': 'seal'}}})
+        text_work, count[0] = count[0], 0
+        scored = store.call('semantic_search', {'context': context, 'index': idx, 'query': 'word0003'})
+        store.close()
+        return (text_work, count[0]), found, scored
+
+    def test_the_work_does_not_grow_with_n_squared(self):  # CRD-TXT-9, IDX-MTH-3
+        (text20, semantic20), found20, scored20 = self.work(20)
+        (text40, semantic40), found40, scored40 = self.work(40)
+        # Each unit closure has each note, so each item has a score of 1 (IDX-SRC-6), and the filtered search
+        # gives one item of no_metadata: no overlay gives a value (DSC-FLT-9).
+        for found, scored, n in ((found20, scored20, 20), (found40, scored40, 40)):
+            self.assertEqual(codes(found), ('unresolved', ['no_metadata']))
+            self.assertEqual([i['status'] for i in found['items']], ['unresolved'])
+            self.assertEqual((codes(scored), [i['score'] for i in scored['items']]), (('ok', []), [1] * n))
+        # A walk of each unit closure reads about 4N squared edges: 3.7 times the work for 2 times the units.
+        self.assertLess(text40, 2.2 * text20)
+        self.assertLess(semantic40, 2.2 * semantic20)
 
 
 class ProfileTest(unittest.TestCase):
