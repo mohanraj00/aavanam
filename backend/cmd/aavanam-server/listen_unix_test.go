@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -12,6 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/mohanraj00/aavanam/backend/core/jsontext"
 	"github.com/mohanraj00/aavanam/backend/core/memstore"
@@ -235,4 +237,58 @@ func TestSocketFolderCheck(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.stop()
+}
+
+// The listener closes a connection of a different user and a connection with no readable peer user. It
+// then accepts the next connection of its user (security finding G2).
+func TestOwnerListener(t *testing.T) {
+	inner, err := net.Listen("unix", filepath.Join(folder(t), "o.sock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	users := []struct {
+		uid int
+		err error
+	}{{8, nil}, {7, errors.New("no peer user")}, {7, nil}}
+	calls := 0
+	listener := &ownerListener{Listener: inner, uid: 7, peerUser: func(net.Conn) (int, error) {
+		user := users[calls]
+		calls++
+		return user.uid, user.err
+	}}
+	defer listener.Close()
+	clients := make([]net.Conn, len(users))
+	for i := range users {
+		// The inner listener keeps each connection in its queue, in the sequence of the connects.
+		if clients[i], err = net.Dial("unix", inner.Addr().String()); err != nil {
+			t.Fatal(err)
+		}
+		defer clients[i].Close()
+	}
+	conn, err := listener.Accept()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	if calls != len(users) {
+		t.Fatalf("the listener read the peer user %d times, not %d", calls, len(users))
+	}
+	if _, err := conn.Write([]byte("a")); err != nil {
+		t.Fatal(err)
+	}
+	for i, client := range clients {
+		if err := client.SetReadDeadline(time.Now().Add(5 * time.Second)); err != nil {
+			t.Fatal(err)
+		}
+		n, err := client.Read(make([]byte, 1))
+		if last := i == len(clients)-1; last && (n != 1 || err != nil) {
+			t.Errorf("the connection of the service user got no data: %v", err)
+		} else if !last && err != io.EOF {
+			t.Errorf("connection %d must be closed: %d bytes, %v", i, n, err)
+		}
+	}
+	inner.Close()
+	if _, err := listener.Accept(); err == nil {
+		t.Error("an accept on a closed listener gave no error")
+	}
 }
