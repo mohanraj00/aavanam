@@ -471,7 +471,7 @@ func entryOf(r recorded, statement jsontext.Value) recorded {
 		return r
 	}
 	roots, _ := statement.Get("roots")
-	sum := sha256.Sum256(SignedBytes(statement))
+	sum := sha256.Sum256(signedBytes(statement))
 	r.statement, r.entry, r.required = "sha256:"+hex.EncodeToString(sum[:]), unique(ops.Strings(roots)), unique(ops.Strings(required))
 	return r
 }

@@ -55,15 +55,6 @@ func readCases(t *testing.T) signatureCases {
 	return cases
 }
 
-func unhex(t *testing.T, text string) []byte {
-	t.Helper()
-	data, err := hex.DecodeString(text)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return data
-}
-
 func parsed(t *testing.T, text []byte) jsontext.Value {
 	t.Helper()
 	value, formError := jsontext.Parse(text, jsontext.Strict)
@@ -73,48 +64,19 @@ func parsed(t *testing.T, text []byte) jsontext.Value {
 	return value
 }
 
-// The Go check and the check of the reference store give the same result for each shared case: the public
-// keys (SGN-SIG-3), the signatures of bytes with the tests of RFC 8032, section 7.1 (SGN-SIG-2), and the
-// signed objects (SGN-SIG-1).
+// The form check of a public key of the import and the check of the reference store give the same result
+// for each shared key (SGN-SIG-3). Package signature checks the other shared cases.
 func TestSignatureCases(t *testing.T) {
 	cases := readCases(t)
-	small := 0
 	for _, c := range cases.Keys {
 		if found := isPublicKey(jsontext.S(c.PublicKey)); found != c.Valid {
 			t.Errorf("key %q: valid is %v, the case has %v", c.Name, found, c.Valid)
-		}
-		if data, ok := coded(jsontext.S(c.PublicKey), 32); ok && smallOrder[[32]byte(data)] {
-			small++
-		}
-	}
-	if small != 8 || len(smallOrder) != 8 {
-		t.Errorf("the cases have %d of the %d points of small order, and SGN-SIG-3 has 8", small, len(smallOrder))
-	}
-	for _, c := range cases.Raw {
-		found := Verify(unhex(t, c.PublicKey), unhex(t, c.Message), unhex(t, c.Signature))
-		if found != c.Passes {
-			t.Errorf("bytes %q: passes is %v, the case has %v", c.Name, found, c.Passes)
-		}
-	}
-	for _, c := range cases.Documents {
-		if found := signaturePasses(parsed(t, c.Document), c.PublicKey); found != c.Passes {
-			t.Errorf("object %q: passes is %v, the case has %v", c.Name, found, c.Passes)
 		}
 	}
 	for _, v := range []jsontext.Value{{}, jsontext.O(), jsontext.A(nil)} {
 		if isPublicKey(v) || isSignature(v) {
 			t.Errorf("a value of kind %v is not a text", v.Kind)
 		}
-	}
-}
-
-// The signed bytes are the `format`, one line feed byte, then the RFC 8785 encoding of the object without
-// `signature` (SGN-SIG-1).
-func TestSignedBytes(t *testing.T) {
-	value := parsed(t, []byte(`{"time":"t","signature":"s","roots":["r"],"key_id":"é","format":"aavanam-root-statement/v1"}`))
-	expected := "aavanam-root-statement/v1\n" + `{"format":"aavanam-root-statement/v1","key_id":"é","roots":["r"],"time":"t"}`
-	if found := string(SignedBytes(value)); found != expected {
-		t.Errorf("signed bytes %q, expected %q", found, expected)
 	}
 }
 
@@ -230,7 +192,7 @@ func TestEntryOfAStatement(t *testing.T) {
 		statement := parse(`{"format":"aavanam-root-statement/v1","roots":` + list(1, c.count, c.repeat) +
 			`,"requires":` + list(2001, 800, 1) + `,"time":"2026-05-01T00:00:00Z","key_id":"k1","signature":"x"}`)
 		r := entryOf(recorded{}, statement)
-		sum := sha256.Sum256(SignedBytes(statement))
+		sum := sha256.Sum256(signedBytes(statement))
 		if r.statement != "sha256:"+hex.EncodeToString(sum[:]) || len(r.entry) != c.roots || len(r.required) != 800 {
 			t.Fatalf("%d roots %d times: the entry has %d roots and %d required roots", c.count, c.repeat, len(r.entry), len(r.required))
 		}

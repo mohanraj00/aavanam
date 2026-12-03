@@ -2,10 +2,7 @@ package transfer
 
 import (
 	"bytes"
-	"crypto/ed25519"
 	"encoding/base64"
-	"encoding/hex"
-	"math/big"
 	"sort"
 	"time"
 
@@ -17,6 +14,7 @@ import (
 	"github.com/mohanraj00/aavanam/backend/core/ops"
 	"github.com/mohanraj00/aavanam/backend/internal/filter"
 	"github.com/mohanraj00/aavanam/backend/internal/write"
+	"github.com/mohanraj00/aavanam/backend/signature"
 )
 
 // The signed root statement of a bundle and the trust state of a device store (document 26).
@@ -26,66 +24,6 @@ const (
 	keysFormat      = "aavanam-statement-keys/v1" // SGN-KEY-4
 	maxVersion      = 1<<53 - 1                   // the highest version of a key set (SGN-KEY-4)
 )
-
-var (
-	fieldPrime = new(big.Int).Sub(new(big.Int).Lsh(big.NewInt(1), 255), big.NewInt(19))
-	// curveD is the constant d of the curve -x^2 + y^2 = 1 + d x^2 y^2: -121665/121666.
-	curveD = func() *big.Int {
-		d := new(big.Int).ModInverse(big.NewInt(121666), fieldPrime)
-		return d.Mod(d.Mul(d, big.NewInt(-121665)), fieldPrime)
-	}()
-	// smallOrder has the encoding of each of the 8 points of small order (SGN-SIG-3, condition 2). A test
-	// of the reference store finds the same 8 encodings with `[8]A`.
-	smallOrder = func() map[[32]byte]bool {
-		out := map[[32]byte]bool{}
-		for _, text := range []string{
-			"0100000000000000000000000000000000000000000000000000000000000000",
-			"ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
-			"0000000000000000000000000000000000000000000000000000000000000000",
-			"0000000000000000000000000000000000000000000000000000000000000080",
-			"26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05",
-			"26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc85",
-			"c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a",
-			"c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac03fa",
-		} {
-			data, _ := hex.DecodeString(text)
-			out[[32]byte(data)] = true
-		}
-		return out
-	}()
-)
-
-// ValidPublicKey tells if 32 bytes are a valid public key (SGN-SIG-3): they decode to a point by RFC 8032,
-// section 5.1.3, and the point is not a point of small order. The package crypto/ed25519 also accepts an
-// encoding with `y` not less than `p`, so this check comes before each use of a key.
-func ValidPublicKey(key []byte) bool {
-	if len(key) != 32 || smallOrder[[32]byte(key)] {
-		return false
-	}
-	big32 := make([]byte, 32) // the bytes are little-endian, and the highest bit is the sign of x
-	for i, b := range key {
-		big32[31-i] = b
-	}
-	sign := big32[0] >> 7
-	big32[0] &= 0x7f
-	y := new(big.Int).SetBytes(big32)
-	if y.Cmp(fieldPrime) >= 0 {
-		return false
-	}
-	y2 := new(big.Int).Mul(y, y)
-	u := new(big.Int).Sub(y2, big.NewInt(1))
-	v := new(big.Int).Mul(y2, curveD)
-	v.Add(v, big.NewInt(1)).Mod(v, fieldPrime)
-	if v.Sign() == 0 || v.ModInverse(v, fieldPrime) == nil {
-		return false
-	}
-	x2 := u.Mul(u, v).Mod(u, fieldPrime)
-	x := new(big.Int).ModSqrt(x2, fieldPrime)
-	if x == nil {
-		return false // no point of the curve has this y
-	}
-	return !(x.Sign() == 0 && sign == 1)
-}
 
 // coded returns the bytes of a value that is the base64 encoding of `size` bytes. The text is the encoding
 // of its bytes, so a text with a different padding or with unused bits that are not 0 gives false.
@@ -101,8 +39,8 @@ func coded(v jsontext.Value, size int) ([]byte, bool) {
 }
 
 func isPublicKey(v jsontext.Value) bool {
-	data, ok := coded(v, 32)
-	return ok && ValidPublicKey(data)
+	_, ok := signature.PublicKey(v.Str)
+	return v.Kind == jsontext.String && ok
 }
 
 func isSignature(v jsontext.Value) bool {
@@ -233,31 +171,14 @@ func isKeySet(v jsontext.Value) bool {
 	return true
 }
 
-// SignedBytes returns the signed bytes of a statement or of a key set document: the `format`, one line
-// feed byte, then the RFC 8785 encoding of the object without `signature` (SGN-SIG-1).
-func SignedBytes(v jsontext.Value) []byte {
-	body := make([]jsontext.Member, 0, len(v.Obj))
-	for _, mem := range v.Obj {
-		if mem.Key != "signature" {
-			body = append(body, mem)
-		}
+// signedBytes returns the signed bytes of a statement or of a key set document that the store checked
+// (SGN-SIG-1).
+func signedBytes(v jsontext.Value) []byte {
+	out, err := signature.SignedBytes(v)
+	if err != nil {
+		panic("transfer: the signed bytes of a checked object: " + err.Error())
 	}
-	out := append([]byte(field(v, "format").Str), '\n')
-	return append(out, canon.Canonical(jsontext.O(body...))...)
-}
-
-// Verify is the check of SGN-SIG-2 for the 32 bytes of a public key, the signed bytes and the bytes of a
-// signature. For a valid public key (SGN-SIG-3), ed25519.Verify is the check of the other conditions: it
-// refuses an `S` that is not less than `L`, and it compares the encoding of `[S]B - [k]A` with `R`.
-func Verify(key, message, signature []byte) bool {
-	return len(signature) == ed25519.SignatureSize && ValidPublicKey(key) && ed25519.Verify(ed25519.PublicKey(key), message, signature)
-}
-
-// signaturePasses is the check of SGN-SIG-2 for a signed object and the text of a public key.
-func signaturePasses(v jsontext.Value, publicKey string) bool {
-	key, isKey := coded(jsontext.S(publicKey), 32)
-	signature, isSignature := coded(field(v, "signature"), 64)
-	return isKey && isSignature && Verify(key, SignedBytes(v), signature)
+	return out
 }
 
 // trustOf returns each part of the trust state that the reader gives, from one state (ops.TrustState).
@@ -338,7 +259,7 @@ func statementChecks(c *ops.Call, bundle jsontext.Value) {
 	if !known {
 		ops.Fail("unknown_key") // rule 5
 	}
-	if !signaturePasses(statement, publicKey) {
+	if !signature.Passes(statement, publicKey) {
 		ops.Fail("signature_invalid") // rule 6
 	}
 	if !isStatementOf(statement, bundle) {
@@ -436,7 +357,7 @@ func RotateStatementKeys(c *ops.Call) envelope.Envelope {
 		if hasKeys && current == text {
 			return // rule 2: the store accepted these bytes before
 		}
-		if !signaturePasses(document, root) {
+		if !signature.Passes(document, root) {
 			ops.Fail("signature_invalid") // rule 3: the root key of before the call
 		}
 		version, _ := field(document, "version").Int()
