@@ -1,5 +1,5 @@
 # The pinned groundgate of the library example (examples/library_hours/README.md).
 # Install with --require-hashes --only-binary :all: --no-deps. The hash is the hash of the published wheel.
 # groundgate 1.0.0 is the release of tests/requirements-seam.txt. The example reads a text source, so it needs no extra.
-# Entelos v1.0.0 publishes a Go module and no Python package, so pip cannot install it. tests/entelos-pin.txt pins its tag and commit SHA. This file stays for groundgate only.
+# Entelos v1.1.0 publishes a Go module and no Python package, so pip cannot install it. tests/entelos-pin.txt pins its tag and commit SHA. This file stays for groundgate only.
 groundgate==1.0.0 --hash=sha256:cef48abc13cd52feff4bf20eceb2d4e2246af7c7901e81154f4db5d7c01159fa

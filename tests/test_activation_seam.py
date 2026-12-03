@@ -6,7 +6,7 @@ A workflow producer activates an update and publishes it to a gated collection. 
 - a refused activation leaves the head unchanged and gives the reason;
 - a repeat with the same request key gives the earlier outcome.
 
-The activation records come from entelos v1.0.0 at commit 90bc414b38bd9ccb8251dcfc1c1bfab3d7e5dc98 (issue #94).
+The activation records come from entelos v1.1.0 at commit 742bd142b2e708e8635bb64f7b48c35d621c171b (issue #94).
 The signed records live in `tests/entelos_records/` and `examples/library_hours/`. `resolve` maps the record
 to the store descriptor. The shared check_record applies record rules 1 to 8 before resolve checks the manifest.
 
