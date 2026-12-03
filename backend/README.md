@@ -45,6 +45,12 @@ NET-TRN-1 specifies HTTP/1.1 over TCP. NET-TRN-5 sets the default TCP address an
 
 On Linux, the socket mode can prevent other local users from reading the store. Use `0660` to give access to the socket owner and members of its group. Set the group through the service account or the socket directory. Give permitted clients search permission on the directories in the path. Use directory permissions to restrict access on systems that do not check socket modes on connect.
 
+### Peer user
+
+On Linux, the service reads the user of the process at the other end of each connection on a socket whose mode gives access only to the owner. Each write socket has such a mode, and a read socket has it with the default mode `0600`. The service closes a connection from a different user before it reads a request. This rule also applies to the root user. A client must thus run as the service user. If the mode of the read socket gives access to a group or to other users, the service does not do this check on the read socket.
+
+On the other Unix systems, the service does not read the peer user. The mode of the socket file and the directory permissions control access on those systems.
+
 ### Socket directory
 
 The service checks the directory of each socket path before it creates the lock file or the socket. If the directory does not pass the check, the service does not start. The check has these rules:
@@ -56,7 +62,7 @@ The service checks the directory of each socket path before it creates the lock 
 
 These rules stop a different local user from making the lock file first or from replacing the socket. Thus `/tmp` and a directory that a group can write to are not permitted as the socket directory. Make a private directory for the socket, for example with `install -d -m 0750 -o <service user> /run/library-catalog`. A new shared volume that all users can write to does not pass the check. Make a private directory in that volume before the service starts.
 
-Do not put an inheritable ACL on the socket directory. The service checks only the mode bits of the socket file. On macOS, a new socket file inherits the entries of an inheritable ACL of its directory. Such an entry can give a different local account access to a socket with mode `0600`. Only the owner of the directory or an administrator can set that ACL. On macOS, `ls -lde <directory>` shows the ACL of a directory.
+Do not put an inheritable ACL on the socket directory. On systems other than Linux, the service checks only the mode bits of the socket file. On macOS, a new socket file inherits the entries of an inheritable ACL of its directory. Such an entry can give a different local account access to a socket with mode `0600`. Only the owner of the directory or an administrator can set that ACL. On macOS, `ls -lde <directory>` shows the ACL of a directory.
 
 On AIX and on Solaris other than illumos, the service refuses to start if a socket file already exists at the specified path. After an unclean stop, make sure that no service uses the socket. Then remove the socket file by hand before you restart the service.
 

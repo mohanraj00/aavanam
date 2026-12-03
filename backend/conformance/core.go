@@ -9,25 +9,17 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/mohanraj00/aavanam/backend/api"
 	"github.com/mohanraj00/aavanam/backend/core/canon"
 	"github.com/mohanraj00/aavanam/backend/core/jsontext"
 	"github.com/mohanraj00/aavanam/backend/core/kinds"
 	"github.com/mohanraj00/aavanam/backend/core/ops"
-	"github.com/mohanraj00/aavanam/backend/core/text"
-	"github.com/mohanraj00/aavanam/backend/internal/read"
 	"github.com/mohanraj00/aavanam/backend/internal/transfer"
-	"github.com/mohanraj00/aavanam/backend/internal/write"
 )
 
-// Registry returns a registry with each operation of the core.
-func Registry() *ops.Registry {
-	r := ops.NewRegistry()
-	read.Register(r)
-	text.Register(r)
-	transfer.Register(r)
-	write.Register(r)
-	return r
-}
+// Registry returns a registry with each operation of the core. It is api.Registry, so the driver and an
+// application that embeds the store have the same operations.
+func Registry() *ops.Registry { return api.Registry() }
 
 // Backing is the storage of one store of a driver.
 type Backing interface {

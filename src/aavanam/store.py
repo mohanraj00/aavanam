@@ -76,6 +76,7 @@ CREATE TABLE IF NOT EXISTS context_views (context TEXT PRIMARY KEY, view TEXT NO
 CREATE TABLE IF NOT EXISTS context_ends (context TEXT PRIMARY KEY, expires TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS context_members (context TEXT NOT NULL, ref TEXT NOT NULL, PRIMARY KEY (context, ref));
 CREATE TABLE IF NOT EXISTS context_removed (context TEXT NOT NULL, ref TEXT NOT NULL, PRIMARY KEY (context, ref));
+CREATE TABLE IF NOT EXISTS migrations (name TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS candidates (id TEXT PRIMARY KEY, snapshot TEXT NOT NULL, collection TEXT NOT NULL,
     policy TEXT NOT NULL, expected_head TEXT);
 CREATE TABLE IF NOT EXISTS heads (collection TEXT PRIMARY KEY, snapshot TEXT NOT NULL);
@@ -644,6 +645,7 @@ class Store:
             self.db.execute('PRAGMA secure_delete = ON')  # a removed producer object leaves no bytes in a free page (PRD-RMV-3)
             self.migrate_capabilities()
             self.migrate_publications()
+            self.migrate_context_removed()
         self.clock = lambda: datetime.now(timezone.utc)  # the store clock of a removal record (PRD-RMV-1)
         self.gone: set[str] | None = None  # the removed objects, read at the first use (REL-RMV-7)
         self.version = None  # the data version of the file at the last call (REL-RMV-7)
@@ -677,6 +679,40 @@ class Store:
             if absent():
                 self.db.execute('ALTER TABLE contexts ADD COLUMN capabilities TEXT NOT NULL DEFAULT ' +
                                 "'" + json.dumps(sorted(CAPABILITIES)) + "'")
+            self.db.execute('COMMIT')
+        except BaseException:
+            self.db.execute('ROLLBACK')
+            raise
+
+    def migrate_context_removed(self) -> None:
+        """Write the record of the removed objects of each read context that an earlier release opened, in one write
+        transaction (REL-RMV-13, MIG-STG-1). Release 0.6.0 kept no such record.
+
+        The walk starts at the roots of the context and goes on only through members and objects with a removal record
+        (REL-RMV-8). The record gets each object of the walk that has a removal record and is not a member. Such an
+        object was removed at the open: the members and the objects that the open removed are each object that a member
+        reaches, other than a unit that a layer replaces (LYR-PRE-1). A replaced unit is not a member, and it has no
+        removal record (REL-RMV-3), so the walk stops at it. Thus the record has no object that a `put` added again
+        before the open. A later removal ends the context (REL-RMV-4). A context that this release opened has each row
+        of the walk, so a second run adds no row. The row `context_removed` of the table `migrations` shows that the
+        record is complete, so a second open that waits for the lock does not write it again."""
+        def done() -> bool:
+            return self.db.execute("SELECT 1 FROM migrations WHERE name = 'context_removed'").fetchone() is not None
+        if done():
+            return
+        self.db.execute('BEGIN IMMEDIATE')
+        try:
+            if not done():
+                for context, roots in self.db.execute('SELECT id, roots FROM contexts').fetchall():  # also a layered one
+                    self.db.execute(
+                        'WITH RECURSIVE walk(ref) AS (SELECT value FROM json_each(?) UNION '
+                        'SELECT target FROM edges JOIN walk ON edges.source = walk.ref '
+                        'WHERE walk.ref IN (SELECT ref FROM context_members WHERE context = ?) '
+                        'OR walk.ref IN (SELECT ref FROM removals)) '
+                        'INSERT OR IGNORE INTO context_removed SELECT ?, ref FROM walk '
+                        'WHERE ref IN (SELECT ref FROM removals) '
+                        'AND ref NOT IN (SELECT ref FROM context_members WHERE context = ?)', (roots, context, context, context))
+                self.db.execute("INSERT INTO migrations VALUES ('context_removed')")
             self.db.execute('COMMIT')
         except BaseException:
             self.db.execute('ROLLBACK')
@@ -2111,19 +2147,25 @@ class Store:
         hits = {entry['ref'] for entry in items if entry['status'] == 'ok'}
         if not hits:
             return items
-        unit_hits = {}
-        units = []
-        for unit, desc in self.records(members, {'knowledge-unit'}):
-            reached = hits & self.closure([unit])
-            if reached:
-                unit_hits[unit] = reached
-                units.append(('logical_id' not in desc, desc.get('logical_id', ''), unit))
+        # The filter checks each unit of the context. The walks of the outcomes go forward from the units, through
+        # the references only, and share one set of seen objects. Thus each walk visits an object one time, also if
+        # many units share one closure, and no walk goes to an object outside the closure of the context.
+        units = sorted(('logical_id' not in desc, desc.get('logical_id', ''), unit)
+                       for unit, desc in self.records(members, {'knowledge-unit'}))
         outcomes = {}
         if units:
-            for unit, outcome in self.filtered(flt, [unit for _, _, unit in sorted(units)], members):
-                for ref in unit_hits[unit]:
-                    if outcome is True or outcomes.get(ref, False) is False:
-                        outcomes[ref] = outcome
+            checked = self.filtered(flt, [unit for _, _, unit in units], members)
+            seen = set()
+
+            def give(starts: list[str], outcome) -> None:
+                for ref in hits & self.walk(starts, seen):
+                    outcomes[ref] = outcome
+
+            give([unit for unit, outcome in checked if outcome is True], True)  # a match of one unit keeps the item
+            for unit, outcome in checked:  # else the first failed check, in the order of the units
+                if outcome is not True and outcome is not False:
+                    give([unit], outcome)
+            give([unit for unit, outcome in checked if outcome is False], False)
         kept, last_rejected = [], None
         for entry in items:  # CRD-ORD-1: keep each item in artifact order
             if entry['status'] != 'ok':
@@ -2163,16 +2205,10 @@ class Store:
         dimensions, snapshot = desc['parameters']['dimensions'], desc['snapshot']
         wanted = buckets(request['query'].encode('utf-8'), dimensions)
         scored, absent = [], []
-        for unit in self.descriptor(snapshot).get('units', []):  # IDX-MTH-3: the items are the units of the snapshot
-            found: set[int] | None = set()
-            for ref in sorted(self.closure([unit])):
-                part = self.descriptor(ref)
-                if part['kind'] == 'artifact' and is_text_media(part['payload']['media_type']):
-                    data = self.blob(part['payload']['digest'], ref=ref)
-                    if data is None:
-                        found = None  # IDX-SRC-4: no score from a part of the texts
-                        break
-                    found |= buckets(data, dimensions)
+        units = self.descriptor(snapshot).get('units', [])  # IDX-MTH-3: the items are the units of the snapshot
+        found_of = self.unit_buckets(units, dimensions)
+        for unit in units:
+            found = found_of[unit]
             if found is None:
                 absent.append(unit)
             elif found & wanted:
@@ -2185,6 +2221,54 @@ class Store:
         entries += [refused(['payload_missing'], [unit]) for unit in sorted(absent)]
         items, bounded = self.page(request, entries)
         return self.result('semantic_search', items, context, bounded)
+
+    def unit_buckets(self, units: list[str], dimensions: int) -> dict[str, set[int] | None]:
+        """IDX-MTH-3: the buckets of the texts in the closure of each unit, or None if a text of the closure has no
+        bytes (IDX-SRC-4). The buckets of an object are its own and the buckets of its references. One walk keeps them
+        in a memo, so a part that many closures share gives its buckets one time. A reference is a digest of its
+        descriptor, so the references have no cycle."""
+        memo: dict[str, set[int] | None] = {}
+        edges: dict[str, list[str]] = {}
+        removed = self.removed()  # the closure has no removed object, but the walk follows its kept refs (REL-RMV-8)
+        for unit in units:
+            stack = [unit]
+            while stack:
+                ref = stack[-1]
+                if ref in memo:
+                    stack.pop()
+                    continue
+                if ref not in edges:
+                    edges[ref] = sorted(self.targets(ref))
+                    stack.extend(t for t in edges[ref] if t not in memo)
+                    continue
+                stack.pop()
+                parts = [memo[t] for t in edges[ref]]
+                part = None if ref in removed else self.descriptor(ref)
+                if part and part['kind'] == 'artifact' and is_text_media(part['payload']['media_type']):
+                    data = self.blob(part['payload']['digest'], ref=ref)
+                    parts.append(None if data is None else buckets(data, dimensions))
+                if any(p is None for p in parts):
+                    memo[ref] = None
+                    continue
+                # A set in the memo does not change, so an object with one set that is not empty keeps that set.
+                full = [p for p in parts if p]
+                memo[ref] = full[0] if len(full) == 1 else set().union(*full)
+        return {unit: memo[unit] for unit in units}
+
+    def walk(self, start, seen: set[str]) -> set[str]:
+        """The start objects and each object that their references reach, that are not in `seen`. The walk adds them
+        to `seen`, so walks that share it visit each object one time. The walk follows the kept `refs` of a removed
+        object (REL-RMV-8)."""
+        out = {r for r in start if r not in seen}
+        seen |= out
+        todo = deque(out)
+        while todo:
+            for target in self.targets(todo.popleft()):
+                if target not in seen:
+                    seen.add(target)
+                    out.add(target)
+                    todo.append(target)
+        return out
 
     def distances(self, start, members: set[str], forward: bool) -> dict[str, int]:
         """The smallest number of reference steps from the start objects, in the read context (QRY-BDL-3, CHG-IMP-4)."""
