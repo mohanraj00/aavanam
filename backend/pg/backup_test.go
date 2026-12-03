@@ -3,6 +3,8 @@ package pg
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"fmt"
 	"net/url"
 	"os"
@@ -18,8 +20,16 @@ import (
 	"github.com/mohanraj00/aavanam/backend/core/ops"
 )
 
-// restoreDatabase is the name of the database that the example restores into. The test makes and drops it.
-const restoreDatabase = "aavanam_restore_example"
+// restoreDatabase gives a new name for the database that the test restores into. The name has a random part.
+// Thus the test does not use or drop a database that it did not make, and two runs do not share a database.
+func restoreDatabase(t *testing.T) string {
+	t.Helper()
+	random := make([]byte, 8)
+	if _, err := rand.Read(random); err != nil {
+		t.Fatal(err)
+	}
+	return "aavanam_restore_test_" + hex.EncodeToString(random)
+}
 
 // pgTool runs a PostgreSQL client program on the server of the test, with `stdin` as its input. It returns
 // the standard output of the program.
@@ -132,25 +142,24 @@ func TestBackupAndRestore(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Step 2: an empty database.
-	drop := func() {
-		if _, err := s.pool.Exec(context.Background(), `DROP DATABASE IF EXISTS `+restoreDatabase+` WITH (FORCE)`); err != nil {
-			t.Error(err)
-		}
-	}
-	drop()
-	t.Cleanup(drop)
-	if _, err := s.pool.Exec(ctx, `CREATE DATABASE `+restoreDatabase); err != nil {
+	// Step 2: an empty database. The test makes a database with a new name, and it drops only that database.
+	restoreName := restoreDatabase(t)
+	if _, err := s.pool.Exec(ctx, `CREATE DATABASE `+restoreName); err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() {
+		if _, err := s.pool.Exec(context.Background(), `DROP DATABASE `+restoreName+` WITH (FORCE)`); err != nil {
+			t.Error(err)
+		}
+	})
 
 	// Step 3: the restore, in one transaction.
-	if _, err := tool(ctx, dump, "pg_restore", "--no-owner", "--exit-on-error", "--single-transaction", "--dbname="+restoreDatabase); err != nil {
+	if _, err := tool(ctx, dump, "pg_restore", "--no-owner", "--exit-on-error", "--single-transaction", "--dbname="+restoreName); err != nil {
 		t.Fatal(err)
 	}
 
 	// Step 4: the integrity check on the restored store, through a read-only open.
-	restored, err := OpenReadOnly(ctx, withDatabase(t, dsn, restoreDatabase))
+	restored, err := OpenReadOnly(ctx, withDatabase(t, dsn, restoreName))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -175,7 +184,7 @@ func TestBackupAndRestore(t *testing.T) {
 
 	// A fault in the restored copy shows in the check. The example is a change of the stored bytes that does
 	// not go through the store. The session setting stops the trigger that keeps the table for inserts only.
-	writer, err := pgxpool.New(ctx, withDatabase(t, dsn, restoreDatabase))
+	writer, err := pgxpool.New(ctx, withDatabase(t, dsn, restoreName))
 	if err != nil {
 		t.Fatal(err)
 	}
