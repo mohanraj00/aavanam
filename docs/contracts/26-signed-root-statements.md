@@ -4,7 +4,7 @@ State: normative. Prefix: `SGN`. Profile: `aavanam/signed-bundle/v1`.
 
 ## Scope
 
-This document defines the signed bundle profile `aavanam/signed-bundle/v1`. A store declares this profile separately from the base profile (SGN-PRF-1). A signed root statement is a field of a bundle. It names the roots of the bundle, and the holder of a signing key signs it. A device store keeps a root key and a key set. Before an import, the store checks the signature of the statement against the key set, and it checks that the bundle agrees with the statement. Thus a reader that gets a bundle through a channel that it does not trust can tell that the holder of a signing key released the roots.
+This document defines the signed bundle profile `aavanam/signed-bundle/v1`. A store declares this profile separately from the base profile (SGN-PRF-1). A signed root statement is a field of a bundle. It names the roots of the bundle, and the holder of a signing key signs it. A device store keeps a root key and a key set. Before an import, the store checks the signature of the statement against the key set, and it checks that the bundle agrees with the statement. Thus a reader that gets a bundle through a channel that it does not trust can tell that the holder of a signing key released the roots. A statement can also name the roots that its roots require. A device store then refuses an active set that does not have them.
 
 The store checks a signature. It does not sign, and it keeps no private key. The transport of a bundle and the distribution of the keys are outside this document. A statement is not access control (constitution, Boundaries).
 
@@ -17,6 +17,7 @@ The store checks a signature. It does not sign, and it keeps no private key. The
 | `SIG` | The signed bytes and the signature check |
 | `KEY` | The root key and the key set of a device store |
 | `IMP` | The import checks |
+| `SET` | The requirements of a root and the active set |
 | `DEV` | The rows of a device file |
 
 ## Clauses
@@ -40,6 +41,7 @@ The reason table of the profile:
 | `unsigned_content` | `failed` | A bundle with a statement has a descriptor or payload bytes that no root of the statement reaches (SGN-IMP-4) |
 | `root_mismatch` | `incompatible` | The store has a root key, and the root key of a `declare_statement_root` request is a different key (SGN-KEY-3) |
 | `key_set_version` | `incompatible` | The version of a key set is not more than the version of the key set of the store (SGN-KEY-6) |
+| `requirement_missing` | `incompatible` | A root of an `activate_set` request requires a root that is not in the request (SGN-SET-3) |
 
 **SGN-PRF-3.** For a store that declares the profile, `declare_statement_root` and `rotate_statement_keys` have the rows of the operation table of this clause. The table has the form of the operation table of document 03. These rows replace the rows of document 03, and RSV-LST-1 and RSV-RSP-1 do not apply to the two operations (RSV-LST-6). The two operations are complete operations (STS-ENV-4). They need no read context and no capability, and the envelope field `context` is null.
 
@@ -52,6 +54,8 @@ The operation table of the profile:
 
 **SGN-PRF-4.** Only a device store keeps a root key and a key set (BUN-IMP-5). `declare_statement_root` and `rotate_statement_keys` on a writer store or on a local output store MUST give status `unsupported` with one reason, `unsupported_role`. The store checks the role after the operation (STS-MAL-5) and before the request. The result has no items, and the store does not change. BUN-IMP-6 does not apply to the two operations: they are permitted on a device store, and they change no object and no bytes. A local output store uses the root key, the key set and the compromise marks of its device store for each check of this document. It does not change them. A writer store has no root key. Thus an `import` of a bundle with a statement on a writer store gives `trust_root_absent` (SGN-IMP-2).
 
+**SGN-PRF-5.** The profile has a minor version, as the base profile has (SPEC.md, "Profiles and versions"). The profile is at minor version 1. Minor version 0 is the first version. Minor version 1 adds the field `requires` of a statement (SGN-STM-5), the reason `requirement_missing`, the requirement record and its check in `activate_set` (SGN-SET-1 to SGN-SET-4), and the table of SGN-DEV-3. A store of minor version 0 gives `failed` with `field_type` for a statement with the field `requires` (SGN-STM-1).
+
 ### The statement of a bundle
 
 **SGN-STM-1.** A bundle (BUN-MAN-1) and the manifest of a raw bundle (BUN-RAW-1) can have the field `statement`. The bundle of a raw bundle has the `statement` of the manifest, with no change (BUN-RAW-3). A statement is a JSON object that agrees with I-JSON (KND-SCH-4). It has the fields of this table, and no other field.
@@ -63,6 +67,7 @@ The operation table of the profile:
 | `base` | Optional. A list of one or more references, in the form of the `base` of BUN-MAN-1 |
 | `filter` | Optional. A filter (DSC-FLT-8) |
 | `withheld` | Optional. A list of one or more payload digests with no duplicate, in the form of the `withheld` of BUN-MAN-1 |
+| `requires` | Optional. A list of one or more references with no duplicate (SGN-STM-5) |
 | `time` | The UTC time of the export, a string in the form `YYYY-MM-DDTHH:MM:SSZ` (RFC 3339). It is a valid date and time, with a year from `0001` to `9999` and a second from `00` to `59` |
 | `key_id` | The key ID of the signing key (SGN-KEY-1) |
 | `signature` | The base64 encoding (RFC 4648, section 4) of the 64 bytes of the signature (SGN-SIG-2) |
@@ -74,6 +79,8 @@ If the `statement` of a bundle does not agree with this clause, the `import` has
 **SGN-STM-3.** The store does not make a statement. `export` gives a bundle with no `statement` (BUN-EXP-2). The application that releases the bundle makes the statement of the bundle (SGN-STM-2), signs it (SGN-SIG-1) and adds it to the bundle or to the manifest of a raw bundle. This needs no read of a store. An implementation SHOULD give the application a function that returns the signed bytes of a statement.
 
 **SGN-STM-4.** The store checks only the form of `time`. It does not compare `time` with its clock or with the `time` of an earlier import, and a statement has no end of life. Thus an earlier bundle with a statement of a key that is in the key set imports again, and a statement does not show that a bundle is the newest one. An import adds content, and it does not remove content (BUN-UPD-3). The application reads `time` to select the roots that it uses. A key set that does not have the key ends the use of each statement of that key (SGN-KEY-5).
+
+**SGN-STM-5.** The field `requires` of a statement names the roots that each root of the statement requires in an active set (SGN-SET-3). A value of `requires` is a reference in the form of a value of `roots` (BUN-MAN-1). A value can be a root of the statement, and the store does not need to have its object. `requires` is not a field of a bundle. Thus the check of SGN-STM-2 does not compare it with the bundle, and a statement with `requires` can be the statement of a bundle. The signed bytes include `requires` (SGN-SIG-1). Thus a party that adds, changes or removes it makes the signature check fail (SGN-IMP-2, rule 6).
 
 ### The signed bytes and the signature check
 
@@ -172,6 +179,16 @@ If not, the result has status `failed` and one reason, `unsigned_content`. The `
 
 **SGN-IMP-6.** A compromise mark and a change of the key set apply to each later import. They do not remove or mark the content of an earlier import. The application knows the key of each bundle that it imported. After a compromise mark, the application decides which content it keeps, and it removes the other content with `gc_collect` (BUN-RMV-4).
 
+### The requirements of a root and the active set
+
+**SGN-SET-1.** A device store that declares the profile has a requirement record. The record is a set of pairs. A pair has a root and a required root, and each of them is a reference. A new store has an empty record. If an `import` on a device store is `ok`, and its bundle has a statement with the field `requires`, the store adds to the record the pair of each root of the statement with each value of `requires`. The store adds the pairs in the same update as the content of the import: all of them or none (BUN-UPD-6). If the record has a pair already, the store does not add it again. A local output store and a writer store have no record. An import on a local output store adds no pair.
+
+**SGN-SET-2.** Only an `ok` `import` adds a pair, and only `gc_collect` removes a pair. A `gc_collect` that removes the object of a root (LIF-GC-5) removes each pair of that root in the same update. A later import of a bundle with the same root and a different statement adds pairs, and it removes no pair. Thus an earlier statement with fewer requirements does not remove a requirement of a later statement (SGN-STM-4). The record is not a part of the trust state (SGN-KEY-1), and it is not content of the store: it is in no read context, in no closure and in no bundle. No operation returns it.
+
+**SGN-SET-3.** On a device store that declares the profile, `activate_set` does the check of this clause after the checks of BUN-SET-3, only if each root of the request passes them. A missing requirement of a root of the request is the required root of a pair of that root, if that required root is not a value of `roots`. If one or more roots of the request have a missing requirement, the result has status `incompatible`. It has one reason `requirement_missing` for each such root, in the order of `roots`. The `refs` of a reason are the root, then each missing requirement of that root in ascending order of the reference text. The result has no items, and the store and its active set do not change. The check reads the record in the transaction of BUN-SET-4. If a root fails a check of BUN-SET-3, the store does not do the check of this clause, and BUN-SET-3 gives the result.
+
+**SGN-SET-4.** A root with no pair has no requirement. Thus if no root of the request has a pair, `activate_set` gives the result of BUN-SET-4, as on a store of the base profile. A required root that the store has is still a missing requirement if it is not a value of `roots`. A change of the record does not change the active set or the result of `active_set` (BUN-SET-6). If an import adds a pair for a root of the active set, the active set stays, and the next `activate_set` does the check.
+
 ### The rows of a device file
 
 **SGN-DEV-1.** A device store of the layout `aavanam/device-sqlite/v1` (document 21) keeps the trust state in these `meta` rows of the device file (DEV-PRF-2). The output file has none of these rows. The local output store reads the rows of the device file (DEV-OUT-2, SGN-PRF-4).
@@ -183,3 +200,5 @@ If not, the result has status `failed` and one reason, `unsigned_content`. The `
 | `statement_compromised` | The RFC 8785 text of the list of the key IDs with a compromise mark, in ascending order of their code points. A file with no such row has no compromise mark |
 
 **SGN-DEV-2.** A store adds or changes these rows only in the `BEGIN IMMEDIATE` transaction of an `ok` `declare_statement_root` or `rotate_statement_keys` that changes the trust state. The two operations change no other row and no table. An import does not add, change or delete these rows (DEV-UPD-3), and `gc_collect` does not delete them (DEV-RMV-1). A file of an earlier version of the layout has none of these rows (DEV-MIG-1), and a store adds them to such a file only as this clause states (DEV-MIG-5). A reader of an earlier version of the layout does not read these rows. That reader does not do the checks of this document.
+
+**SGN-DEV-3.** A device store of the layout `aavanam/device-sqlite/v1` keeps the requirement record (SGN-SET-1) in the table `requirements` of the device file. The table has the columns `root` and `required`, and the key is the two columns. A row is one pair. Each value is a reference in the text form `sha256:` and 64 lowercase hexadecimal digits. The output file has no such table. For a store that declares the profile, the transaction of DEV-UPD-1 of an `ok` import also adds the rows of the pairs that the import adds (SGN-SET-1). The transaction of DEV-RMV-1 also deletes each row whose `root` is an object that the call removes (SGN-SET-2). No other transaction adds or deletes a row of the table. A file with no such table has an empty record, and a store adds the table in the transaction that adds its first row (DEV-MIG-5). The table is not content of the store (DEV-LAY-3). A reader of an earlier version of the layout does not read the table, and its `activate_set` does not do the check of SGN-SET-3.

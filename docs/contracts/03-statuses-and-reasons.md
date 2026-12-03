@@ -172,7 +172,7 @@ The operation table:
 | `publications` | 13 | `ok`, `failed` |
 | `export` | 11 | `ok`, `not_found`, `unresolved`, `ambiguous`, `incompatible`, `unsupported`, `failed` |
 | `import` | 11 | `ok`, `incompatible`, `unsupported`, `failed` |
-| `activate_set` | 11 | `ok`, `not_found`, `unsupported`, `failed` |
+| `activate_set` | 11 | `ok`, `not_found`, `incompatible`, `unsupported`, `failed` |
 | `active_set` | 11 | `ok`, `unsupported`, `failed` |
 | `snapshot_changes` | 17 | `ok`, `partial`, `not_found`, `unsupported`, `failed` |
 | `item_history` | 17 | `ok`, `partial`, `not_found`, `failed` |

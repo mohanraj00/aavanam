@@ -214,6 +214,61 @@ func TestSignedImportOnTheStorageInMemory(t *testing.T) {
 	step("an import on a storage with no trust state", "import", unsigned, "failed", "storage_error")
 }
 
+// SGN-SET-1 to SGN-SET-3: a device store on the storage in memory keeps the pairs of each import with
+// requires, checks them in activate_set with the missing roots in ascending order, and removes the pairs of
+// a root that gc_collect removes.
+func TestRequirementsOnTheStorageInMemory(t *testing.T) {
+	bundle, _ := exported(t)
+	seed := func(b byte) ed25519.PrivateKey {
+		return ed25519.NewKeyFromSeed(bytes.Repeat([]byte{b}, ed25519.SeedSize))
+	}
+	public := func(key ed25519.PrivateKey) string {
+		return base64.StdEncoding.EncodeToString(key.Public().(ed25519.PublicKey))
+	}
+	rootKey, signer := seed(1), seed(2)
+	roots, _ := bundle.Get("roots")
+	root := roots.Arr[0].Str
+	low, high := "sha256:"+strings.Repeat("1", 64), "sha256:"+strings.Repeat("e", 64)
+	request := func(requires string, time string) string {
+		text := `{"format":"aavanam-root-statement/v1","roots":` + string(canon.Canonical(roots))
+		if requires != "" {
+			text += `,"requires":` + requires
+		}
+		statement, err := jsontext.Parse([]byte(signedText(t, signer, text+`,"time":"`+time+`","key_id":"k1"}`)), jsontext.Strict)
+		if err != nil {
+			t.Fatal(err)
+		}
+		with := jsontext.O(append(append([]jsontext.Member(nil), bundle.Obj...), jsontext.M("statement", statement))...)
+		return string(canon.Canonical(jsontext.O(jsontext.M("bundle", with))))
+	}
+	store := memstore.New()
+	device := ops.New(ops.Device, store, registry())
+	device.Profiles = kinds.Profiles{kinds.SignedProfile: true}
+	step := func(name, operation, text, want string) {
+		t.Helper()
+		if got := string(call(t, device, operation, text).JSON()); !strings.Contains(got, want) {
+			t.Fatalf("%s: %s, want %s", name, got, want)
+		}
+	}
+	step("the root key", "declare_statement_root", `{"root_key":"`+public(rootKey)+`"}`, `"status":"ok"`)
+	keys := signedText(t, rootKey, `{"format":"aavanam-statement-keys/v1","version":1,"keys":[{"key_id":"k1","public_key":"`+public(signer)+`"}]}`)
+	step("the key set", "rotate_statement_keys", `{"key_set":`+keys+`}`, `"status":"ok"`)
+	step("an import that requires a root", "import", request(`["`+high+`"]`, "2026-01-01T00:00:00Z"), `"status":"ok"`)
+	step("an import that requires a second root", "import", request(`["`+low+`"]`, "2026-01-02T00:00:00Z"), `"status":"ok"`)
+	activate := `{"set_id":"s","roots":["` + root + `"]}`
+	step("the missing roots in ascending order", "activate_set", activate,
+		`"code":"requirement_missing","refs":["`+root+`","`+low+`","`+high+`"]}`)
+	before := store.Fingerprint()
+	step("the same refusal", "activate_set", activate, `"status":"incompatible"`)
+	if store.Fingerprint() != before {
+		t.Fatal("a refused activate_set changed the store")
+	}
+	step("the checks of BUN-SET-3 come first", "activate_set", `{"set_id":"s","roots":["`+root+`","`+low+`"]}`, `"status":"not_found"`)
+	step("gc_collect removes the root and its pairs", "gc_collect", `{"roots":[]}`, `"status":"ok"`)
+	step("an import with no requires", "import", request("", "2026-01-03T00:00:00Z"), `"status":"ok"`)
+	step("the root has no pair", "activate_set", activate, `"status":"ok"`)
+}
+
 // LIF-GC-5, BUN-IMP-7: a lock call on a device store checks its inputs, and its update writes the lock to
 // the local output store. A different call ends the context and collects the inputs after the checks and
 // before that update. The update does not write, and the call runs again.

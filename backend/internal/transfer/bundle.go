@@ -426,7 +426,9 @@ func Import(c *ops.Call) envelope.Envelope {
 	}
 	if c.Store.Role == ops.Device { // DEV-UPD-1, DEV-UPD-2: the record is in the update of the import
 		session := c.S
-		c.S = recorded{session, roots}
+		statement, _ := bundle.Get("statement")
+		required, _ := statement.Get("requires") // SGN-SET-1: the pairs of the roots of the statement
+		c.S = recorded{session, roots, ops.Strings(required)}
 		defer func() { c.S = session }()
 	}
 	out := batch.Commit(c, checked, absent)
@@ -446,13 +448,14 @@ func passed(checked []write.Checked) bool {
 	return true
 }
 
-// recorded is the session of an import on a device store. Its update adds the record of the import after
-// the content, in the same transaction (DEV-UPD-1, DEV-UPD-2). The record is not content of the store. An
-// update that fails stops with a panic before the record, so the store adds no record and does not change
-// (BUN-IMP-4, BUN-UPD-6).
+// recorded is the session of an import on a device store. Its update adds the record of the import and the
+// pairs of the requirement record after the content, in the same transaction (DEV-UPD-1, DEV-UPD-2,
+// SGN-SET-1, SGN-DEV-3). The records are not content of the store. An update that fails stops with a panic
+// before the records, so the store adds no record and does not change (BUN-IMP-4, BUN-UPD-6).
 type recorded struct {
 	ops.Session
-	roots []string
+	roots    []string
+	required []string // the `requires` of the statement of the bundle, or none
 }
 
 func (s recorded) Update(fn func(tx ops.Tx)) {
@@ -460,6 +463,13 @@ func (s recorded) Update(fn func(tx ops.Tx)) {
 		fn(tx)
 		if log, ok := tx.(ops.ImportLog); ok {
 			log.PutImport(s.roots)
+		}
+		if len(s.required) > 0 {
+			record, ok := tx.(ops.RequirementWriter)
+			if !ok {
+				ops.Raise(errNoRequirements)
+			}
+			record.PutRequired(s.roots, s.required) // the roots of the statement are the roots of the bundle (SGN-STM-2)
 		}
 	})
 }

@@ -33,6 +33,7 @@ REASON_STATUS = {
     'index_stale': 'incompatible',  # the profile aavanam/semantic-index/v1 (IDX-PRF-3)
     'root_mismatch': 'incompatible',  # the profile aavanam/signed-bundle/v1 (SGN-PRF-2, SGN-KEY-3)
     'key_set_version': 'incompatible',  # SGN-PRF-2, SGN-KEY-6
+    'requirement_missing': 'incompatible',  # SGN-PRF-2, SGN-SET-3
     'head_moved': 'incompatible',
     'check_outside_snapshot': 'incompatible',
     'receipt_rejected': 'incompatible',

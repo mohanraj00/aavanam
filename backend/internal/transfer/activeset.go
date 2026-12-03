@@ -71,6 +71,9 @@ func ActivateSet(c *ops.Call) envelope.Envelope {
 		if !ok {
 			ops.Fail("unsupported_operation")
 		}
+		if declaresSigned(c) {
+			requirementCheck(tx, roots) // SGN-SET-3: in the transaction of BUN-SET-4
+		}
 		if old, oldRoots, has := record.ActiveSet(); has && old == id.Str && slices.Equal(oldRoots, roots) {
 			return // BUN-SET-4: the store does not change
 		}
@@ -81,6 +84,36 @@ func ActivateSet(c *ops.Call) envelope.Envelope {
 		items[n] = envelope.Ref(root)
 	}
 	return c.Envelope("ok", nil, items)
+}
+
+// requirementCheck is the check of SGN-SET-3. If a root of the set has a required root that is not in the
+// set, the call stops with status `incompatible` and one reason `requirement_missing` for each such root, in
+// the order of the roots. The refs of a reason are the root, then its missing required roots in ascending
+// order. The update then makes no change.
+func requirementCheck(tx ops.Tx, roots []string) {
+	record, ok := tx.(ops.Requirements)
+	if !ok {
+		ops.Raise(errNoRequirements)
+	}
+	given := make(map[string]bool, len(roots))
+	for _, root := range roots {
+		given[root] = true
+	}
+	var reasons []envelope.Reason
+	for _, root := range roots {
+		refs := []string{root}
+		for _, required := range record.Required(root) { // ascending order
+			if !given[required] {
+				refs = append(refs, required)
+			}
+		}
+		if len(refs) > 1 {
+			reasons = append(reasons, envelope.Reason{Code: "requirement_missing", Refs: refs})
+		}
+	}
+	if len(reasons) > 0 {
+		ops.FailWith("incompatible", reasons...)
+	}
 }
 
 // ActiveSet is the operation `active_set` (BUN-SET-5).

@@ -161,6 +161,15 @@ func TestStatementForms(t *testing.T) {
 		!isKeySet(document("a key set with only the necessary fields")) {
 		t.Fatal("a good case does not have the form")
 	}
+	ref := `"sha256:` + strings.Repeat("a", 64) + `"`
+	if !isStatement(with(statement, "requires", `[`+ref+`]`)) {
+		t.Error("a statement can have requires (SGN-STM-5)")
+	}
+	for _, requires := range []string{`[]`, `[` + ref + `,` + ref + `]`, `["r"]`, ref, `null`} {
+		if isStatement(with(statement, "requires", requires)) {
+			t.Errorf("a statement with requires = %s has the form (SGN-STM-5)", requires)
+		}
+	}
 	long := `"` + strings.Repeat("k", 128) + `"`
 	if !isStatement(with(statement, "key_id", long)) || isStatement(with(statement, "key_id", long[:129]+`k"`)) {
 		t.Error("a key ID has 1 to 128 characters (SGN-KEY-1)")

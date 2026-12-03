@@ -81,17 +81,22 @@ def signed(value: dict, key: str, fault: str | None = None) -> dict:
 def statement_of(bundle: dict, spec: dict) -> dict:
     """Return the statement of a bundle, signed with the test key `key` of `spec` (SGN-STM-1, SGN-STM-2).
 
-    `key_id` is the name of the key, or the `key_id` of `spec`. The fault `drop_time` removes the field `time`
-    after the signature.
+    `key_id` is the name of the key, or the `key_id` of `spec`. `requires` is the field `requires` of the
+    statement, with its handles expanded (SGN-STM-5). The fault `drop_time` removes the field `time`, and the
+    fault `drop_requires` removes the field `requires`, after the signature.
     """
-    if not isinstance(spec, dict) or not isinstance(spec.get('key'), str) or set(spec) - {'key', 'key_id', 'time', 'of', 'fault'}:
-        raise VectorError('a statement of a bundle handle needs a key, and has only key, key_id, time, of and fault')
+    if not isinstance(spec, dict) or not isinstance(spec.get('key'), str) \
+            or set(spec) - {'key', 'key_id', 'time', 'of', 'fault', 'requires'}:
+        raise VectorError('a statement of a bundle handle needs a key, and has only key, key_id, time, of, fault and requires')
     fault = spec.get('fault')
     body = {'format': STATEMENT_FORMAT, 'roots': bundle['roots'], **{f: bundle[f] for f in ('base', 'filter', 'withheld') if f in bundle},
+            **({'requires': spec['requires']} if 'requires' in spec else {}),
             'time': spec.get('time', STATEMENT_TIME), 'key_id': spec.get('key_id', spec['key'])}
     out = signed(body, spec['key'], fault if fault in SIGNATURE_FAULTS else None)
     if fault == 'drop_time':
         del out['time']
+    elif fault == 'drop_requires' and 'requires' in out:
+        del out['requires']
     elif fault not in (None, *SIGNATURE_FAULTS):
         raise VectorError(f'unknown statement fault {fault}')
     return out
@@ -187,6 +192,8 @@ class Expander:
             source = statement.get('of', name) if isinstance(statement, dict) else name
             if source not in self.bundles:
                 raise VectorError(f'{self.vid}: bundle handle {source} is not bound')
+            if isinstance(statement, dict) and 'requires' in statement:
+                statement = {**statement, 'requires': self.value(statement['requires'], {})}
             try:
                 value['statement'] = statement_of(copy.deepcopy(self.bundles[source]), statement)
             except VectorError as e:

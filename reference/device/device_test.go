@@ -447,3 +447,64 @@ func TestTrustRows(t *testing.T) {
 		t.Fatal("the trust state changed after a close")
 	}
 }
+
+// SGN-DEV-3: the table `requirements` of the device file. A new file has no such table. The first pair adds
+// it, a pair that the table has stays one row, and gc_collect deletes the rows of a removed root. The output
+// file has no such table, and the rows stay after a close.
+func TestRequirementRows(t *testing.T) {
+	dir, dev, out := open(t)
+	ctx := context.Background()
+	has := func(db *sql.DB) bool {
+		t.Helper()
+		var found bool
+		err := db.QueryRow(`SELECT EXISTS (SELECT 1 FROM main.sqlite_schema WHERE type = 'table' AND name = 'requirements')`).Scan(&found)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return found
+	}
+	required := func(s *Store, root string) (got []string) {
+		s.Session(ctx).Update(func(tx ops.Tx) { got = tx.(ops.Requirements).Required(root) })
+		return got
+	}
+	if has(dev.db) || len(required(dev, ref(1))) != 0 {
+		t.Fatal("a new device file has the table requirements or a pair")
+	}
+	before := dev.Fingerprint()
+	dev.Session(ctx).Update(func(tx ops.Tx) {
+		record := tx.(ops.RequirementWriter)
+		record.DeleteRequired([]string{ref(1)}) // no table: no change
+		record.PutRequired([]string{ref(1), ref(2)}, []string{ref(9), ref(3)})
+		record.PutRequired([]string{ref(1)}, []string{ref(3)})
+	})
+	if !has(dev.db) || has(out.db) {
+		t.Fatal("the table requirements is not in the device file only")
+	}
+	if dev.Fingerprint() == before {
+		t.Fatal("the fingerprint of the device store does not have the requirement record")
+	}
+	want := []string{ref(3), ref(9)}
+	if got := required(dev, ref(1)); !reflect.DeepEqual(got, want) {
+		t.Fatalf("the required roots of a root: %v", got)
+	}
+	var count int
+	if err := dev.db.QueryRow(`SELECT count(*) FROM main.requirements`).Scan(&count); err != nil || count != 4 {
+		t.Fatalf("the table has %d rows (%v), not 4", count, err)
+	}
+	fingerprint := dev.Fingerprint()
+	dev.Close()
+	out.Close()
+	dev, out, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dev.Close()
+	defer out.Close()
+	if dev.Fingerprint() != fingerprint || !reflect.DeepEqual(required(dev, ref(2)), want) {
+		t.Fatal("the requirement record changed after a close")
+	}
+	dev.Session(ctx).Update(func(tx ops.Tx) { tx.(ops.RequirementWriter).DeleteRequired([]string{ref(1)}) })
+	if len(required(dev, ref(1))) != 0 || !reflect.DeepEqual(required(dev, ref(2)), want) {
+		t.Fatal("DeleteRequired did not delete only the rows of its root")
+	}
+}

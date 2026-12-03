@@ -9,6 +9,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import http.server
+import importlib.util
 import json
 import os
 import pathlib
@@ -239,6 +240,28 @@ class WriteServiceTest(unittest.TestCase):
         status, out = call(self.catalog, 'publish', {'candidate': 'sha256:' + '0' * 64, 'receipt': snapshot})
         self.assertEqual((status, out['refused']), (403, 'unknown_target'))
 
+    def test_a_rotation_keeps_the_collection_of_each_snapshot(self):
+        self.stack.close()
+        self.folder.cleanup()
+        self.folder = tempfile.TemporaryDirectory(prefix='aavanam-writes-')
+        self.stack = Stack(self.folder.name, DRIVER, service_args=('--jobs-max-bytes', '2000'))
+        self.catalog, self.hours = self.stack.sockets['catalog-loader'], self.stack.sockets['hours-loader']
+        status, out = self.snapshot(self.catalog, 'sample-catalog', 'The river atlas is on shelf 4.\n')
+        self.assertEqual(status, 200)
+        snapshot = out['items'][0]['ref']
+        old = self.stack.jobs.with_name(self.stack.jobs.name + '.1')
+        while not old.exists():
+            self.assertEqual(call(self.hours, 'gc_collect', {})[0], 403)  # each refusal has a record
+        self.assertLess(self.stack.jobs.stat().st_size, 2000 + 1000)
+        kept = self.records()[0]
+        self.assertEqual((kept['operation'], kept['collection'], kept['refs'], kept['status']),
+                         ('rotate', 'sample-catalog', [snapshot], 'ok'))
+        self.stack.restart_service()  # the rotated job file gives the collection of the snapshot
+        self.catalog, self.hours = self.stack.sockets['catalog-loader'], self.stack.sockets['hours-loader']
+        request = {'snapshot': snapshot, 'policy': 'sample/policy/v1', 'expected_head': None}
+        status, out = call(self.hours, 'create_candidate', request)
+        self.assertEqual((status, out['refused'], out['collection']), (403, 'collection_not_permitted', 'sample-catalog'))
+
     def test_a_writer_at_its_connection_limit_does_not_block_another_writer(self):
         self.stack.close()
         self.folder.cleanup()
@@ -331,6 +354,193 @@ class SlowStore(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
                 pass
 
         super().__init__(path, Handler)
+
+
+def load_service():
+    """Load service.py of the example under its own name. Other examples of the suite also have a module `run`."""
+    name = 'write_service_example'
+    if name not in sys.modules:
+        spec = importlib.util.spec_from_file_location(name, EXAMPLE / 'service.py')
+        sys.modules[name] = module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+    return sys.modules[name]
+
+
+def post(socket_path: str, operation: str, request: dict) -> tuple[int, dict]:
+    """Call one operation on a socket of the service, with no driver."""
+    connection = load_service().UnixHTTPConnection(socket_path, timeout=30)
+    try:
+        connection.request('POST', f'/v1/op/{operation}', body=json.dumps(request).encode())
+        response = connection.getresponse()
+        return response.status, json.loads(response.read())
+    finally:
+        connection.close()
+
+
+class PeerTest(unittest.TestCase):
+    """The service checks the user ID and the group ID of the peer process, in front of a test write socket. CI has
+    one user, so a refused writer has a configured ID that is not the ID of the test process."""
+
+    def test_a_peer_with_a_different_user_or_group_is_refused(self):
+        uid, gid = os.geteuid(), os.getegid()
+        writers = {'catalog-loader': {'collections': ['sample-catalog'], 'uid': uid, 'gid': gid},
+                   'hours-loader': {'collections': ['sample-hours'], 'uid': (uid + 1) % (1 << 32)},
+                   'rota-loader': {'collections': ['sample-rota'], 'uid': uid, 'gid': (gid + 1) % (1 << 32)},
+                   'notes-loader': ['sample-notes']}
+        with tempfile.TemporaryDirectory(prefix='aavanam-peer-') as folder:
+            root = pathlib.Path(folder)
+            (root / 'writers').mkdir()
+            config = root / 'writers.json'
+            config.write_text(json.dumps({'writers': writers}), encoding='utf-8')
+            store = SlowStore(str(root / 'write.sock'), delay=0)
+            threading.Thread(target=store.serve_forever, daemon=True).start()
+            jobs = root / 'jobs.jsonl'
+            service = subprocess.Popen(
+                [sys.executable, '-B', str(EXAMPLE / 'service.py'), '--config', str(config), '--store-socket',
+                 str(root / 'write.sock'), '--socket-dir', str(root / 'writers'), '--jobs', str(jobs)],
+                stdout=subprocess.PIPE, text=True)
+            try:
+                sockets = json.loads(service.stdout.readline())['sockets']
+                modes = {w: stat.S_IMODE(os.stat(path).st_mode) for w, path in sockets.items()}
+                self.assertEqual(modes, {'catalog-loader': 0o666, 'hours-loader': 0o666, 'rota-loader': 0o666,
+                                         'notes-loader': 0o600})
+                for writer in ('hours-loader', 'rota-loader'):
+                    connection = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+                    connection.settimeout(10)
+                    connection.connect(sockets[writer])
+                    self.assertEqual(closed_read(connection), b'')  # no response, before a request
+                    connection.close()
+                for writer in ('catalog-loader', 'notes-loader'):
+                    status, out = post(sockets[writer], 'put', {'descriptors': []})
+                    self.assertEqual((status, out['status']), (200, 'ok'), writer)
+                service.send_signal(signal.SIGTERM)
+                self.assertEqual(service.wait(timeout=30), 0)
+            finally:
+                if service.poll() is None:
+                    service.kill()
+                service.stdout.close()
+                store.shutdown()
+                store.server_close()
+            records = [json.loads(line) for line in jobs.read_text(encoding='utf-8').splitlines()]
+            self.assertEqual([(r['writer'], r['operation'], r.get('refused'), r.get('status')) for r in records],
+                             [('hours-loader', None, 'peer_not_permitted', None),
+                              ('rota-loader', None, 'peer_not_permitted', None),
+                              ('catalog-loader', 'put', None, 'ok'), ('notes-loader', 'put', None, 'ok')])
+            for record in records[:2]:
+                self.assertEqual((record['peer_uid'], record['peer_gid']), (uid, gid))
+                self.assertEqual(record['request_sha256'], hashlib.sha256(b'').hexdigest())
+                self.assertLessEqual(record['started'], record['ended'])
+
+    def test_a_writer_with_a_wrong_uid_or_gid_is_a_configuration_error(self):
+        service = load_service()
+        ConfigError, load_config = service.ConfigError, service.load_config
+        with tempfile.TemporaryDirectory(prefix='aavanam-config-') as folder:
+            path = pathlib.Path(folder) / 'writers.json'
+            for entry in ({'collections': ['a'], 'uid': True}, {'collections': ['a'], 'uid': -1},
+                          {'collections': ['a'], 'gid': 1 << 32}, {'collections': ['a'], 'uid': '1001'},
+                          {'collections': ['a'], 'user': 1001}, {'uid': 1001}, {'collections': 'a', 'uid': 1},
+                          {'collections': ['a'], 'rate': -1}, {'collections': ['a'], 'rate': True},
+                          {'collections': ['a'], 'rate': 1.5}, {'collections': ['a'], 'rate': 1_000_001}):
+                path.write_text(json.dumps({'writers': {'catalog-loader': entry}}), encoding='utf-8')
+                with self.assertRaises(ConfigError, msg=entry):
+                    load_config(path)
+            path.write_text(json.dumps({'writers': {'catalog-loader': {'collections': ['a'], 'gid': 0}}}))
+            self.assertEqual(load_config(path)['catalog-loader'].gid, 0)
+
+
+class LimitTest(unittest.TestCase):
+    """The rate limit and the job file, in front of a test write socket."""
+
+    def setUp(self):
+        self.folder = tempfile.TemporaryDirectory(prefix='aavanam-limit-')
+        self.root = pathlib.Path(self.folder.name)
+        (self.root / 'writers').mkdir()
+        self.jobs = self.root / 'jobs.jsonl'
+        self.store = SlowStore(str(self.root / 'write.sock'), delay=0)
+        threading.Thread(target=self.store.serve_forever, daemon=True).start()
+        self.service = None
+
+    def tearDown(self):
+        if self.service is not None and self.service.poll() is None:
+            self.service.kill()
+            self.service.wait()
+        if self.service is not None:
+            self.service.stdout.close()
+        self.store.shutdown()
+        self.store.server_close()
+        self.folder.cleanup()
+
+    def start(self, writers: dict, *args: str) -> dict[str, str]:
+        config = self.root / 'writers.json'
+        config.write_text(json.dumps({'writers': writers}), encoding='utf-8')
+        self.service = subprocess.Popen(
+            [sys.executable, '-B', str(EXAMPLE / 'service.py'), '--config', str(config), '--store-socket',
+             str(self.root / 'write.sock'), '--socket-dir', str(self.root / 'writers'), '--jobs', str(self.jobs),
+             *args], stdout=subprocess.PIPE, text=True)
+        return json.loads(self.service.stdout.readline())['sockets']
+
+    def stop(self) -> list[dict]:
+        self.service.send_signal(signal.SIGTERM)
+        self.assertEqual(self.service.wait(timeout=30), 0)
+        return [json.loads(line) for line in self.jobs.read_text(encoding='utf-8').splitlines()]
+
+    def test_a_writer_over_its_rate_is_refused_with_no_record(self):
+        sockets = self.start({'catalog-loader': {'collections': ['sample-catalog'], 'rate': 5},
+                              'hours-loader': ['sample-hours']}, '--rate', '0')
+        began = time.monotonic()
+        replies = [post(sockets['catalog-loader'], 'put', {'descriptors': []}) for _ in range(20)]
+        elapsed = time.monotonic() - began
+        permitted = [out for status, out in replies if status == 200]
+        refused = [out for status, out in replies if status != 200]
+        self.assertTrue(5 <= len(permitted) <= 6 + 5 * elapsed, (len(permitted), elapsed))
+        self.assertEqual({(status, out['refused'], out['writer']) for status, out in replies if status != 200},
+                         {(429, 'rate_limited', 'catalog-loader')})
+        self.assertTrue(all(post(sockets['hours-loader'], 'put', {'descriptors': []})[0] == 200
+                            for _ in range(20)))  # --rate 0: no limit
+        time.sleep(1.2)
+        self.assertEqual(post(sockets['catalog-loader'], 'put', {'descriptors': []})[0], 200)
+        records = self.stop()
+        catalog = [r for r in records if r['writer'] == 'catalog-loader']
+        self.assertEqual(len(catalog), len(permitted) + 1)  # a refusal over the rate has no record
+        self.assertEqual(sum(r.get('rate_limited', 0) for r in catalog), len(refused))
+        self.assertEqual(catalog[-1].get('rate_limited'), len(refused))
+        self.assertEqual(len([r for r in records if r['writer'] == 'hours-loader']), 20)
+
+    def test_a_partial_last_line_is_ignored_at_start(self):
+        snapshot = 'sha256:' + '1' * 64
+        complete = {'job': 'a' * 32, 'writer': 'catalog-loader', 'operation': 'create_snapshot',
+                    'collection': 'sample-catalog', 'status': 'ok', 'refs': [snapshot],
+                    'request_sha256': '0' * 64, 'started': '2026-01-01T00:00:00.000Z',
+                    'ended': '2026-01-01T00:00:00.000Z'}
+        partial = b'{"job":"' + b'b' * 32 + b'","writer":"catal'
+        self.jobs.write_bytes(json.dumps(complete).encode() + b'\n' + partial)
+        sockets = self.start({'catalog-loader': ['sample-catalog'], 'hours-loader': ['sample-hours']})
+        request = {'snapshot': snapshot, 'policy': 'sample/policy/v1', 'expected_head': None}
+        self.assertEqual(post(sockets['catalog-loader'], 'create_candidate', request)[0], 200)
+        status, out = post(sockets['hours-loader'], 'create_candidate', request)
+        self.assertEqual((status, out['refused'], out['collection']),
+                         (403, 'collection_not_permitted', 'sample-catalog'))  # the complete record was read
+        records = self.stop()
+        self.assertEqual(records[0], complete)
+        self.assertEqual((records[1]['writer'], records[1]['status'], records[1]['request_sha256'],
+                          records[1]['partial_bytes']),
+                         (None, 'partial_line_ignored', hashlib.sha256(partial).hexdigest(), len(partial)))
+        self.assertEqual([(r['writer'], r['operation']) for r in records[2:]],
+                         [('catalog-loader', 'create_candidate'), ('hours-loader', 'create_candidate')])
+        self.service.stdout.close()
+        self.start({'catalog-loader': ['sample-catalog'], 'hours-loader': ['sample-hours']})
+        self.assertEqual(self.stop(), records)  # a second start reads the file with no change
+
+    def test_a_last_line_with_no_newline_is_kept(self):
+        complete = {'job': 'a' * 32, 'writer': 'catalog-loader', 'operation': 'put', 'collection': None,
+                    'status': 'ok', 'refs': [], 'request_sha256': '0' * 64, 'started': '2026-01-01T00:00:00.000Z',
+                    'ended': '2026-01-01T00:00:00.000Z'}
+        self.jobs.write_bytes(json.dumps(complete).encode())
+        sockets = self.start({'catalog-loader': ['sample-catalog']})
+        self.assertEqual(post(sockets['catalog-loader'], 'put', {'descriptors': []})[0], 200)
+        records = self.stop()
+        self.assertEqual(records[0], complete)
+        self.assertEqual([(r['writer'], r['status']) for r in records[1:]], [('catalog-loader', 'ok')])
 
 
 class StopTest(unittest.TestCase):

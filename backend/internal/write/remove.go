@@ -264,6 +264,9 @@ func Collect(c *ops.Call) envelope.Envelope {
 		}
 		tx.DeleteObjects(refs)
 		tx.DeleteDeferred(refs)
+		if record, ok := tx.(ops.RequirementWriter); ok {
+			record.DeleteRequired(refs) // SGN-SET-2: the pairs of each removed root, in the same update
+		}
 		sources := append([]string(nil), refs...)
 		for _, ref := range tx.RemovedRefs() { // the kept `refs` of a removed object that no retained root reaches
 			if _, kept := retained[ref]; !kept {
