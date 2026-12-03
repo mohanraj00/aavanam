@@ -54,6 +54,7 @@ type state struct {
 	imports    [][]string          // the roots of each `ok` import of a device store (BUN-RMV-4)
 	active     *activeSet          // the active set of a device store, or nil (BUN-SET-1)
 	trust      map[string]string   // the trust state of a device store, by its part (SGN-KEY-1)
+	requires   map[string][]string // the requirement record of a device store: the required roots of each root, in ascending order (SGN-SET-1)
 	tokens     map[string][]uint64 // derived: the different word tokens of a text digest, in ascending order
 	tables     map[string]*table   // derived: the columns and the rows of a table digest
 }
@@ -72,6 +73,7 @@ func newState() *state {
 		candidates: map[string]ops.Candidate{}, published: map[string]struct{}{}, contexts: map[string]ops.ContextRecord{},
 		members: map[string]map[string]struct{}{}, producer: map[producerKey][]byte{}, removals: map[string][]ops.Removal{},
 		entries: map[logKey][]ops.Entry{}, tokens: map[string][]uint64{}, tables: map[string]*table{}, trust: map[string]string{},
+		requires: map[string][]string{},
 	}
 }
 
@@ -181,7 +183,7 @@ func (st *state) clone() *state {
 		contexts: copyMap(st.contexts), members: copyMap(st.members), producer: copyMap(st.producer),
 		removals: copyMap(st.removals), entries: copyMap(st.entries), tokens: copyMap(st.tokens), tables: copyMap(st.tables),
 		gone: st.gone[:len(st.gone):len(st.gone)], imports: st.imports[:len(st.imports):len(st.imports)],
-		active: st.active, trust: copyMap(st.trust),
+		active: st.active, trust: copyMap(st.trust), requires: copyMap(st.requires),
 	}
 }
 
@@ -358,6 +360,31 @@ func (v view) ActiveSet() (string, []string, bool) {
 
 // PutTrust sets one part of the trust state (ops.TrustUpdate). Only a device store gets this call (SGN-PRF-4).
 func (t tx) PutTrust(part, value string) { t.st.trust[part] = value }
+
+// PutRequired adds the pair of each root with each required root (ops.RequirementWriter, SGN-SET-1). The
+// list of a root is a new list, so the state of before the update does not change.
+func (t tx) PutRequired(roots, required []string) {
+	for _, root := range roots {
+		list := append([]string(nil), t.st.requires[root]...)
+		for _, r := range required {
+			if !slices.Contains(list, r) {
+				list = append(list, r)
+			}
+		}
+		slices.Sort(list)
+		t.st.requires[root] = list
+	}
+}
+
+// DeleteRequired removes each pair of each root of the list (ops.RequirementWriter, SGN-SET-2).
+func (t tx) DeleteRequired(roots []string) {
+	for _, root := range roots {
+		delete(t.st.requires, root)
+	}
+}
+
+// Required returns the required roots of the pairs of a root, in ascending order (ops.Requirements).
+func (v view) Required(root string) []string { return append([]string(nil), v.st.requires[root]...) }
 
 // PutImport adds the record of one import (ops.ImportLog).
 func (t tx) PutImport(roots []string) {
@@ -963,6 +990,12 @@ func (v session) Naming(digest string) []string {
 	return r.Naming(digest)
 }
 
+func (v session) Required(root string) []string {
+	r, done := v.read()
+	defer done()
+	return r.Required(root)
+}
+
 func (v session) ActiveSet() (string, []string, bool) {
 	r, done := v.read()
 	defer done()
@@ -1050,7 +1083,7 @@ func (v session) ProducerEntries(producer, log string) []ops.Entry {
 }
 
 // Fingerprint returns a digest of the content, the catalog, the producer records, the removal records and
-// the active set of the store, and of its trust state (SGN-KEY-1). It does not include the read contexts, the
+// the active set of the store, and of its trust state (SGN-KEY-1) and its requirement record (SGN-SET-1). It does not include the read contexts, the
 // gates, the sections or the import records. Two equal stores have equal fingerprints.
 func (s *Store) Fingerprint() string {
 	s.mu.RLock()
@@ -1099,6 +1132,9 @@ func (s *Store) Fingerprint() string {
 	}
 	for part, value := range st.trust {
 		add("trust", part, value)
+	}
+	for root, required := range st.requires {
+		add("requirements", root, required)
 	}
 	sort.Strings(lines)
 	h := sha256.New()

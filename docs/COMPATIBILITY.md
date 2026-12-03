@@ -108,6 +108,13 @@ Minor version 19 reserves the operations `declare_statement_root` and `rotate_st
 
 Minor version 20 adds optional read-only mode for the device store and the local output store (BUN-RO-1 to BUN-RO-4). It adds the reason `read_only_mode` and permits `unsupported` for `close_context` in this mode (BUN-RO-3). This is a compatible addition. A caller selects the mode at the open. In usual mode, a device store keeps the closure of the retained roots of the local output catalog (BUN-RMV-4). "The device layout" gives the SQLite rules.
 
+### Minor version 21 permits `incompatible` for `activate_set`
+
+Minor version 21 permits the status `incompatible` for `activate_set`. Only a device store that declares the profile `aavanam/signed-bundle/v1` gives it, with the reason `requirement_missing` of that profile (SGN-SET-3). This is a compatible addition. These are the reasons:
+
+- A store that does not declare the profile has no requirement record. Its `activate_set` gives the results of minor version 20.
+- A pair of the record comes only from a statement with the field `requires` (SGN-SET-1). A store of an earlier minor version of the profile refuses such a statement with `failed` and `field_type`. Thus a set that activated before still activates, unless a later import adds a requirement.
+
 ## The bundle forms
 
 Status: stable. Identities: `aavanam-bundle/v1` for the full form and the delta form, and `aavanam-bundle-raw/v1` for the raw form (document 11).
@@ -149,6 +156,8 @@ The evidence:
 - The vectors do not examine each edge of the signature rule. `conformance/signature-cases.json` has these cases, with the tests of RFC 8032, section 7.1. `tests/test_statements.py` and the Go tests of `backend/internal/transfer` read the file, so the two signature checks agree on each case.
 - The Go tests of `reference/device` check the `meta` rows of the trust state (SGN-DEV-1).
 
+Minor version 1 of the profile adds the optional field `requires` of a statement, the reason `requirement_missing` and the requirement record of a device store (SGN-PRF-5, SGN-SET-1 to SGN-SET-4). This is a compatible addition, a new optional field of a statement and a new reason. A statement with no `requires` keeps its meaning. A store of minor version 0 refuses a statement with `requires`, with `failed` and `field_type`.
+
 Limits: the store only checks signatures. A statement does not show that a bundle is the newest one (SGN-STM-4). The Go function that returns the signed bytes is in an `internal` package. The Python function is `aavanam.store.signed_bytes`.
 
 Deprecation: as for the base profile, in the clauses of the profile document.
@@ -162,7 +171,7 @@ The evidence:
 - CI runs each vector on the device store of `reference/`, with the vectors of `reference/conformance/passing.txt` (`make check-device`). The vectors of `devices` import bundles into the two files and read them. The vectors `migration/device-delta-import-ok.json` and `migration/device-read-ok.json` open the two files of release 0.6.0 and read them.
 - The vector `migration/device-read-only-refused.json` checks reads and the import refusal in read-only mode on the files of release 0.6.0. The other read-only vectors in `migration` check all other refusals in BUN-RO-3 and the check order in STS-MAL-5. The Go tests of `reference/device` and `reference/internal/devicetest` also check the tables, the column types and the file bytes.
 
-Compatible additions: a later version of the layout can add a table or a `meta` row. The three `meta` rows of the trust state of signed bundles are such an addition (SGN-DEV-1). A reader of an earlier version does not read them. A store of the later version opens a file of an earlier version (DEV-MIG-1, DEV-MIG-5). A reader of an earlier version reads a file of a later version, as DEV-LAY-6 states for the table `context_ends`.
+Compatible additions: a later version of the layout can add a table or a `meta` row. The three `meta` rows of the trust state of signed bundles are such an addition (SGN-DEV-1). The table `requirements` of the requirement record is another one (SGN-DEV-3). A reader of an earlier version does not read them. A store of the later version opens a file of an earlier version (DEV-MIG-1, DEV-MIG-5). A reader of an earlier version reads a file of a later version, as DEV-LAY-6 states for the table `context_ends`.
 
 In the device layout, the mode of BUN-RO-1 applies to both files (DEV-RO-1). The caller selects the mode at the open. Existing callers use the usual mode.
 
