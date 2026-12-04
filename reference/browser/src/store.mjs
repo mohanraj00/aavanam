@@ -9,7 +9,7 @@ import * as d from './descriptors.mjs';
 import { INDEX_PROFILE, LAYER_PROFILE, PROFILES, SIGNED_PROFILE } from './kinds.mjs';
 import {
   envelope, fail, Failure, firstStatus, form, isCount, isRefs, isStr, isText, item, ok, reason, refused, RESERVED,
-  strict, summary,
+  strict, summary, Unparsed,
 } from './common.mjs';
 
 const { has } = d;
@@ -165,8 +165,8 @@ export class Store {
 
   // The API
 
-  // The envelope of one call. No raw exception crosses the API (STS-MAL-1). `request` is a JSON value, or the
-  // bytes of a raw bundle for `import` (BUN-RAW-4).
+  // The envelope of one call. No raw exception crosses the API (STS-MAL-1). `request` is a JSON value, the
+  // bytes of a raw bundle for `import` (BUN-RAW-4), or an `Unparsed` request.
   call(operation, request) {
     if (typeof operation !== 'string') return envelope(null, 'unsupported', [reason('unsupported_operation')]);
     if (has(RESERVED, operation) && !this.profiles.includes(RESERVED[operation])) {
@@ -180,6 +180,7 @@ export class Store {
       if (refusal) throw fail(refusal);
       const method = operations[operation];
       if (!method) throw new Failure('unsupported', [reason('unsupported_operation')]);
+      if (request instanceof Unparsed) throw fail(...request.codes);
       const raw = request instanceof Uint8Array;
       if (!isObject(request) && !(operation === 'import' && raw)) throw fail('field_type');
       return detached(method.call(this, request));

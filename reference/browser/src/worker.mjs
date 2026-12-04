@@ -3,7 +3,8 @@
 
 import * as opfs from './opfs.mjs';
 import { Store } from './index.mjs';
-import { parse } from './jsontext.mjs';
+import { FormError, parse } from './jsontext.mjs';
+import { Unparsed } from './common.mjs';
 
 const stores = new Map(); // name -> Store
 
@@ -14,11 +15,26 @@ function store(name) {
 }
 
 // A request is a JSON text, a JSON value or the bytes of a raw bundle. The reader parses each value again with
-// its own parser, so each object has no prototype and each check of STS-MAL-3 applies.
+// its own parser, so each object has no prototype and each check of STS-MAL-3 applies. If the request is not
+// a JSON value, the result is `Unparsed`, and the store gives a failed envelope (STS-MAL-1).
 function request(value) {
   if (value instanceof Uint8Array) return value;
   if (value instanceof ArrayBuffer) return new Uint8Array(value);
-  return parse(typeof value === 'string' ? value : JSON.stringify(value), { lenient: true });
+  let text = value;
+  if (typeof value !== 'string') {
+    try {
+      text = JSON.stringify(value);
+    } catch {
+      return new Unparsed(['field_type']); // for example a cycle or a BigInt
+    }
+    if (typeof text !== 'string') return new Unparsed(['field_type']); // for example undefined
+  }
+  try {
+    return parse(text, { lenient: true });
+  } catch (e) {
+    if (e instanceof FormError) return new Unparsed(e.codes);
+    throw e;
+  }
 }
 
 const methods = {
