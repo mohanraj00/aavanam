@@ -87,7 +87,8 @@ func clientTools(t *testing.T, ctx context.Context, pool *pgxpool.Pool) pgTool {
 	return nil
 }
 
-// withDatabase returns the DSN with a different database name.
+// withDatabase returns the DSN with a different database name. In a URL, the name can be in the path and in the
+// query, and the name in the query has priority.
 func withDatabase(t *testing.T, dsn, name string) string {
 	t.Helper()
 	if !strings.Contains(dsn, "://") {
@@ -98,7 +99,43 @@ func withDatabase(t *testing.T, dsn, name string) string {
 		t.Fatal("the DSN of the test is not a URL")
 	}
 	parsed.Path = "/" + name
+	query := parsed.Query()
+	query.Del("dbname")
+	query.Del("database")
+	parsed.RawQuery = query.Encode()
 	return parsed.String()
+}
+
+// inDatabase stops the test if the pool does not use the database with this name.
+func inDatabase(t *testing.T, ctx context.Context, pool *pgxpool.Pool, name string) {
+	t.Helper()
+	var current string
+	if err := pool.QueryRow(ctx, `SELECT current_database()`).Scan(&current); err != nil {
+		t.Fatal(err)
+	}
+	if current != name {
+		t.Fatalf("the pool uses the database %s, not %s", current, name)
+	}
+}
+
+// The restore DSN names the restore database for each form of the DSN of the test. A database name in the query
+// of a URL has priority over the path, so the restore DSN must not keep it.
+func TestRestoreDSNNamesTheRestoreDatabase(t *testing.T) {
+	for _, dsn := range []string{
+		"postgres://sample:secret@127.0.0.1:5432/aavanam?sslmode=disable",
+		"postgres://sample:secret@127.0.0.1:5432/aavanam?dbname=aavanam&sslmode=disable",
+		"postgres://sample:secret@127.0.0.1:5432/?database=aavanam&sslmode=disable",
+		"postgresql://sample:secret@127.0.0.1:5432?dbname=aavanam",
+		"host=127.0.0.1 port=5432 user=sample password=secret dbname=aavanam sslmode=disable",
+	} {
+		config, err := pgxpool.ParseConfig(withDatabase(t, dsn, "restore_copy"))
+		if err != nil {
+			t.Fatal(dsn, err)
+		}
+		if conn := config.ConnConfig; conn.Database != "restore_copy" || conn.Host != "127.0.0.1" || conn.Port != 5432 || conn.User != "sample" {
+			t.Errorf("the restore DSN of %q names the database %q on %s:%d for the user %q", dsn, conn.Database, conn.Host, conn.Port, conn.User)
+		}
+	}
 }
 
 // The example of docs/how-to/back-up-and-restore.md: a backup with pg_dump, a restore into an empty database
@@ -164,6 +201,7 @@ func TestBackupAndRestore(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer restored.Close()
+	inDatabase(t, ctx, restored.pool, restoreName)
 	check := func() (report storecheck.Report) {
 		t.Helper()
 		var checkErr error
@@ -189,6 +227,7 @@ func TestBackupAndRestore(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer writer.Close()
+	inDatabase(t, ctx, writer, restoreName) // the fault goes into the restored copy, not into the store of the backup
 	fault, err := writer.Begin(ctx)
 	if err != nil {
 		t.Fatal(err)
