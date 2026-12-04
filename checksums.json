@@ -1370,7 +1370,7 @@
   "reference/browser/src/store.mjs": "77f7ffd3c5eef05b1d32bd22f346753ba8313a0e15ce827b9361b06197de6572",
   "reference/browser/src/worker.mjs": "ba353300e70ec898022f8f068cbc96622ae6807f16d7852f14674e225410050c",
   "reference/browser/test/browser_driver.mjs": "c6c3b8a99535c7b8d6fa7b6acfc4d9a44a79292332b90de2a35b3a35cd4348d6",
-  "reference/browser/test/chrome.mjs": "8a0a4dd6a587fa41dfd46dd7f9e5aefb2c30e59c6c12bd7cc219fbd68813affd",
+  "reference/browser/test/chrome.mjs": "0fffdccab90c9dd8b91ca049b325b0dc4709e2ac6da3ca32b9e653984de821a8",
   "reference/browser/test/driver_worker.mjs": "8c8106b85e968cdd7e0e1e716dbd0003b78f3ee1c7317644bda15be4c6ee01f7",
   "reference/browser/test/handler.mjs": "a228ed62080df0e35a6a15d06d99f28ca7d790a2ed1a9ae5fe97e3e96b62c2e8",
   "reference/browser/test/node_driver.mjs": "8dcc59fb51983d30a34b1ec4e3637e7e333ea7736349696137362ddda4f9fcbf",
