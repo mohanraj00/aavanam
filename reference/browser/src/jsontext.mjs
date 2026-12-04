@@ -266,7 +266,9 @@ export function isIjson(value) {
       if (!validString(v)) return false;
     } else if (typeof v === 'number') {
       if (!Number.isFinite(v)) return false;
-    } else if (Array.isArray(v)) todo.push(...v);
+    } else if (Array.isArray(v)) {
+      for (const x of v) todo.push(x); // no spread: a spread of a long array exceeds the argument limit
+    }
     else if (v !== null && typeof v === 'object') {
       for (const k of Object.keys(v)) {
         if (!validString(k)) return false;
