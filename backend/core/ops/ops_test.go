@@ -538,7 +538,7 @@ func TestReadBindingAgreesWithDocument22(t *testing.T) {
 			got = append(got, operation)
 		}
 	}
-	if len(want) != 19 || !reflect.DeepEqual(got, want) {
+	if len(want) != 20 || !reflect.DeepEqual(got, want) {
 		t.Errorf("the read binding has %v, and the clause has %v", got, want)
 	}
 	for _, operation := range want {

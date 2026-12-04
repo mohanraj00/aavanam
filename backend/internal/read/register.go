@@ -18,6 +18,7 @@ func Register(r *ops.Registry) {
 	r.Handle("context_bundle", ContextBundle)
 	r.Handle("coverage", Coverage)
 	r.Handle("impact", Impact)
+	r.Handle("stale_inputs", StaleInputs)
 	r.Handle("render", Render)
 	r.Handle("snapshot_changes", SnapshotChanges)
 	r.Handle("item_history", ItemHistory)
