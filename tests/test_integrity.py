@@ -6,6 +6,7 @@ bytes, a missing payload and a missing object are problems. A withheld payload (
 """
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import io
 import json
@@ -212,6 +213,19 @@ class IntegrityTest(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertEqual(integrity.main([path], io.StringIO()), 2)
         self.assertFalse((Path(self.folder.name) / 'absent.db').exists())  # the check makes no file
+
+    def test_the_command_reports_a_descriptor_that_it_cannot_read(self):  # exit status 2, not a traceback
+        for text in ('[]', '{', '{"kind":"snapshot"'):
+            with self.subTest(text=text):
+                self.writer()
+                self.change("UPDATE objects SET descriptor = ? WHERE kind = 'snapshot'", text)
+                out, errors = io.StringIO(), io.StringIO()
+                with contextlib.redirect_stderr(errors):
+                    self.assertEqual(integrity.main([self.path], out), 2)
+                self.assertEqual(out.getvalue(), '')  # no report
+                self.assertTrue(errors.getvalue().startswith('the check did not run: '), errors.getvalue())
+                self.assertEqual(errors.getvalue().count('\n'), 1)  # one line, with no traceback
+                Path(self.path).unlink()
 
 
 if __name__ == '__main__':

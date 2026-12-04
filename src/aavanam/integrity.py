@@ -22,6 +22,7 @@ import sys
 from collections import deque
 
 from . import descriptors as d
+from .jsontext import loads
 
 FORMAT = 'aavanam/store-check/v1'
 TABLES = ('objects', 'edges', 'blobs')
@@ -29,6 +30,15 @@ TABLES = ('objects', 'edges', 'blobs')
 
 def digest_of(data: bytes) -> str:
     return 'sha256:' + hashlib.sha256(data).hexdigest()
+
+
+def descriptor(ref: str, text: str) -> dict:
+    """Return the value of a stored descriptor. A descriptor can have deep nesting (KND-SCH-3), so the read has no
+    limit of the depth."""
+    value = loads(text)
+    if not isinstance(value, dict):
+        raise ValueError(f'the descriptor of {ref} is not a JSON object')
+    return value
 
 
 def connect(path: str) -> tuple[sqlite3.Connection, set[str]]:
@@ -76,7 +86,7 @@ def report(db: sqlite3.Connection, have: set[str], collection: str | None, secti
     sections = dict(db.execute('SELECT collection, section FROM sections')) if 'sections' in have else {}
     snapshots = []
     for ref, text in db.execute("SELECT ref, descriptor FROM objects WHERE kind = 'snapshot' ORDER BY ref"):
-        name = json.loads(text).get('collection')
+        name = descriptor(ref, text).get('collection')
         if (collection is None or name == collection) and (section is None or sections.get(name) == section):
             snapshots.append(ref)
 
@@ -103,7 +113,7 @@ def report(db: sqlite3.Connection, have: set[str], collection: str | None, secti
     named: dict[str, str] = {}  # each digest and the first object that names it
     for ref in objects:
         (text,) = db.execute('SELECT descriptor FROM objects WHERE ref = ?', (ref,)).fetchone()
-        for payload in d.payloads(json.loads(text)):
+        for payload in d.payloads(descriptor(ref, text)):
             named.setdefault(payload['digest'], ref)
 
     checked = set()
@@ -153,8 +163,8 @@ def main(argv: list[str] | None = None, out=None) -> int:
     args = parser.parse_args(argv)
     try:
         result = check(args.store, args.collection, args.section, args.device)
-    except (ValueError, KeyError, sqlite3.Error, json.JSONDecodeError) as error:
-        print(f'the check did not run: {error}', file=sys.stderr)
+    except Exception as error:  # each error of the check has this report, and the command gives no traceback
+        print(f'the check did not run: {str(error) or type(error).__name__}', file=sys.stderr)
         return 2
     print(json.dumps(result, indent=2, sort_keys=True, ensure_ascii=False), file=out or sys.stdout)
     return 1 if result['problems'] else 0
