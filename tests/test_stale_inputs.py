@@ -122,6 +122,20 @@ class StaleInputsTest(unittest.TestCase):
         # The reading and the source stay members: the walk goes through the removed excerpt (REL-RMV-8).
         self.assertEqual(changes(result), [(excerpt, 'excerpt', 'removed', ())])
 
+    def test_max_refs_bounds_the_result(self):  # CHG-STL-1, CHG-STL-8
+        call = lambda **extra: self.store.call('stale_inputs', {'context': self.c2, 'lock': self.lock, **extra})
+        full = call()
+        count = len(full['items']) + sum(len(i.get('revisions', ())) for i in full['items'])
+        self.assertEqual(count, 6)  # four items and two revisions
+        self.assertEqual(call(max_refs=count), full)
+        self.assertEqual(call(max_refs=10000), full)  # the default
+        over = call(max_refs=count - 1)
+        self.assertEqual((over['status'], [r['code'] for r in over['reasons']], over['items']), ('failed', ['incomplete_result'], []))
+        for value in (0, 10001, True, '6', None):
+            result = call(max_refs=value)
+            self.assertEqual((result['status'], [r['code'] for r in result['reasons']], result['items']),
+                             ('failed', ['field_type'], []), value)
+
     def test_the_store_does_not_change(self):  # CHG-STL-7
         before = self.store.db.execute('SELECT count(*) FROM objects').fetchone()
         self.call(self.c2, self.lock)

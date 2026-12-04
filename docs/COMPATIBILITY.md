@@ -126,9 +126,9 @@ Minor version 22 adds BUN-RAW-6: the `size` of an entry of a raw bundle is less 
 
 ### Minor version 23 adds the operation `stale_inputs`
 
-Minor version 23 adds the operation `stale_inputs` (CHG-STL-1 to CHG-STL-7). It compares the covered closure of an `execution-lock` or a `build-lock` with a read context. This is a compatible addition for 1.x. These are the reasons:
+Minor version 23 adds the operation `stale_inputs` (CHG-STL-1 to CHG-STL-8). It compares the covered closure of an `execution-lock` or a `build-lock` with a read context. The request field `max_refs`, with the default 10000, limits the size of the result (CHG-STL-8). This is a compatible addition for 1.x. These are the reasons:
 
-- It adds one row to the operation table of document 03. It adds no kind, no field of a descriptor and no reason code. The statuses and reasons of the other operations do not change.
+- It adds one row to the operation table of document 03. It adds no kind, no field of a descriptor and no reason code. A result over `max_refs` uses the existing reason `incomplete_result`. The statuses and reasons of the other operations do not change.
 - A store of an earlier minor version gives `unsupported` with `unsupported_operation` for `stale_inputs` (STS-MAL-5). A client can use this outcome to find a store that does not have the operation.
 - The operation does not change the store. Each stored form and each bundle of an earlier release stays valid, and no vector outcome of an earlier release changes.
 - The network read binding has the operation from `api_minor` 2 (NET-SCP-1). This is a compatible change of `aavanam-read/v1` (NET-VER-2).
