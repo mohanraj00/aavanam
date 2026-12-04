@@ -44,17 +44,21 @@ func StaleInputs(c *ops.Call) envelope.Envelope {
 	var refs []string
 	byRef := map[string]envelope.Item{}
 	revised := map[string]struct{}{}
+	byIdentity := map[identity][]string{} // the members of the current closure by kind and logical ID, read one time
+	for y := range current {
+		s.check()
+		if id, has := s.identity(y); has {
+			byIdentity[id] = append(byIdentity[id], y)
+		}
+	}
 	for x := range covered { // CHG-STL-6
+		s.check()
 		if _, in := current[x]; in {
 			continue
 		}
 		var revisions []string
 		if id, has := s.identity(x); has {
-			for y := range current {
-				if other, ok := s.identity(y); ok && other == id {
-					revisions = append(revisions, y)
-				}
-			}
+			revisions = append(revisions, byIdentity[id]...)
 		}
 		refs = append(refs, x)
 		if len(revisions) > 0 {
@@ -71,6 +75,7 @@ func StaleInputs(c *ops.Call) envelope.Envelope {
 		}
 	}
 	for y := range current {
+		s.check()
 		_, before := covered[y]
 		_, revision := revised[y]
 		if !before && !revision {
@@ -92,6 +97,14 @@ type stale struct {
 	rc      *ops.ReadContext
 	named   map[identity][]string // the members by kind and logical ID, read only when a counterpart needs them
 	removed map[string]string     // the kind of each removed object (REL-RMV-5)
+}
+
+// check stops the call with a storage fault if its context is cancelled or past its deadline. The
+// comparison can read only cached descriptors, so it does no storage read that sees the context.
+func (s *stale) check() {
+	if err := s.c.Ctx.Err(); err != nil {
+		ops.Raise(err)
+	}
 }
 
 // identity returns the kind and the logical ID of an object. A removed object has no descriptor, so it has
@@ -145,6 +158,7 @@ func (s *stale) closure(roots []string) map[string]struct{} {
 	}
 	seen := map[string]struct{}{}
 	for len(todo) > 0 {
+		s.check()
 		ref := todo[len(todo)-1]
 		todo = todo[:len(todo)-1]
 		for _, target := range s.c.S.Targets(ref) {

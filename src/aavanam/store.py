@@ -2433,9 +2433,14 @@ class Store:
                         queued.add(next_ref)
                         todo.append(next_ref)
         items, revised = {}, set()
+        by_identity: dict = {}  # the members of the current closure by kind and logical ID, read one time
+        for y in current:
+            key = identity(y)
+            if key is not None:
+                by_identity.setdefault(key, []).append(y)
         for x in covered - current:  # CHG-STL-6
             key = identity(x)
-            revisions = sorted(y for y in current if key is not None and identity(y) == key)
+            revisions = sorted(by_identity.get(key, ())) if key is not None else []
             if revisions:
                 items[x] = item(ref=x, kind=self.kind(x), change='revised', revisions=revisions)
                 revised.update(revisions)
