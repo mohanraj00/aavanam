@@ -31,6 +31,7 @@ var table = map[string]row{
 	"render":            {"14", true},
 	"compare":           {"12", true},
 	"impact":            {"12", true},
+	"stale_inputs":      {"12", false},
 	"create_snapshot":   {"13", false},
 	"create_candidate":  {"13", false},
 	"publish":           {"13", false},
@@ -57,7 +58,7 @@ var table = map[string]row{
 // (NET-SCP-1).
 var readBinding = map[string]bool{
 	"open_context": true, "close_context": true, "get": true, "query_data": true, "search": true, "context_bundle": true, "evidence": true,
-	"coverage": true, "observations": true, "render": true, "compare": true, "impact": true, "list_items": true,
+	"coverage": true, "observations": true, "render": true, "compare": true, "impact": true, "stale_inputs": true, "list_items": true,
 	"read": true, "search_text": true, "snapshot_changes": true, "item_history": true, "publications": true, "export": true,
 }
 

@@ -166,6 +166,7 @@ The operation table:
 | `render` | 14 | `ok`, `partial`, `not_found`, `unsupported`, `failed` |
 | `compare` | 12 | `ok`, `partial`, `not_found`, `incompatible`, `unsupported`, `failed` |
 | `impact` | 12 | `ok`, `partial`, `not_found`, `unsupported`, `failed` |
+| `stale_inputs` | 12 | `ok`, `not_found`, `unsupported`, `failed` |
 | `create_snapshot` | 13 | `ok`, `not_found`, `unsupported`, `failed` |
 | `create_candidate` | 13 | `ok`, `not_found`, `incompatible`, `unsupported`, `failed` |
 | `publish` | 13 | `ok`, `not_found`, `incompatible`, `unsupported`, `failed` |

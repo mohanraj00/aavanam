@@ -1,0 +1,158 @@
+{
+  "format": "aavanam-vector/v1",
+  "title": "In a layered context, a layer member that replaces a lock root is its revision",
+  "clauses": [
+    "CHG-STL-4",
+    "CHG-STL-5",
+    "CHG-STL-6",
+    "LYR-PRE-2",
+    "LYR-LCK-2"
+  ],
+  "provenance": {
+    "type": "spec",
+    "note": "Derived from the cited clauses and the definition of the fixture site-handbook."
+  },
+  "profile": "aavanam/layer/v1",
+  "fixture": "site-handbook",
+  "steps": [
+    {
+      "operation": "put",
+      "request": {
+        "descriptors": [
+          {
+            "as": "lb",
+            "value": {
+              "descriptor_profile": "aavanam/base/v1",
+              "kind": "build-lock",
+              "inputs": [
+                {
+                  "$ref": "u-pump"
+                }
+              ],
+              "consumer": "sample-index",
+              "completeness": "aavanam/closure-only/v1"
+            }
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      }
+    },
+    {
+      "operation": "open_context",
+      "request": {
+        "roots": [
+          {
+            "$ref": "base"
+          }
+        ],
+        "layer": {
+          "ref": {
+            "$ref": "layer-north"
+          },
+          "scope": "site-north"
+        }
+      },
+      "as_context": "n",
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          },
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      }
+    },
+    {
+      "operation": "stale_inputs",
+      "request": {
+        "context": {
+          "$context": "n"
+        },
+        "lock": {
+          "$ref": "lb"
+        }
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "a-pump-n"
+              },
+              "kind": "artifact",
+              "change": "added"
+            }
+          },
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "a-pump"
+              },
+              "kind": "artifact",
+              "change": "removed"
+            }
+          },
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "b-pump-n"
+              },
+              "kind": "binding-set",
+              "change": "added"
+            }
+          },
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "b-pump"
+              },
+              "kind": "binding-set",
+              "change": "removed"
+            }
+          },
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "u-pump"
+              },
+              "kind": "knowledge-unit",
+              "change": "revised",
+              "revisions": [
+                {
+                  "$ref": "u-pump-n"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

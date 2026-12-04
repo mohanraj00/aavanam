@@ -1,0 +1,200 @@
+package read
+
+import (
+	"sort"
+
+	"github.com/mohanraj00/aavanam/backend/core/envelope"
+	"github.com/mohanraj00/aavanam/backend/core/jsontext"
+	"github.com/mohanraj00/aavanam/backend/core/ops"
+)
+
+// identity is the kind and the logical ID of an object (IDN-LOG-1).
+type identity struct{ kind, logicalID string }
+
+// StaleInputs is the operation `stale_inputs` (CHG-STL-1 to CHG-STL-7).
+func StaleInputs(c *ops.Call) envelope.Envelope {
+	c.Form("field_type", ops.Req("context", ops.IsStr), ops.Req("lock", ops.IsRef)) // CHG-STL-1
+	rc := c.Context()
+	lock := str(c.Request, "lock")
+	desc, ok := c.Descriptor(lock) // a local output store also has the objects of its device store (BUN-IMP-8)
+	if !ok {
+		ops.FailWith("not_found", envelope.R("unknown_ref", lock)) // CHG-STL-2
+	}
+	var roots []string // CHG-STL-3
+	switch str(desc, "kind") {
+	case "execution-lock":
+		roots = append([]string{str(desc, "binding_set")}, ops.Strings(field(desc, "context_inputs"))...)
+	case "build-lock":
+		roots = ops.Strings(field(desc, "inputs"))
+	default:
+		ops.FailWith("unsupported", envelope.R("unsupported_target_kind", lock))
+	}
+	covered := c.References(roots...)
+	s := &stale{c: c, rc: rc}
+	var missing []envelope.Reason
+	for _, root := range sortedSet(roots) {
+		if len(s.counterparts(root)) == 0 {
+			missing = append(missing, envelope.R("not_in_context", root)) // CHG-STL-4
+		}
+	}
+	if len(missing) > 0 {
+		ops.FailWith("not_found", missing...)
+	}
+	current := s.closure(roots)
+	var refs []string
+	byRef := map[string]envelope.Item{}
+	revised := map[string]struct{}{}
+	for x := range covered { // CHG-STL-6
+		if _, in := current[x]; in {
+			continue
+		}
+		var revisions []string
+		if id, has := s.identity(x); has {
+			for y := range current {
+				if other, ok := s.identity(y); ok && other == id {
+					revisions = append(revisions, y)
+				}
+			}
+		}
+		refs = append(refs, x)
+		if len(revisions) > 0 {
+			sort.Strings(revisions)
+			values := make([]jsontext.Value, len(revisions))
+			for i, y := range revisions {
+				values[i] = jsontext.S(y)
+				revised[y] = struct{}{}
+			}
+			byRef[x] = item(m("ref", jsontext.S(x)), m("kind", jsontext.S(s.kind(x))), m("change", jsontext.S("revised")),
+				m("revisions", jsontext.A(values)))
+		} else {
+			byRef[x] = item(m("ref", jsontext.S(x)), m("kind", jsontext.S(s.kind(x))), m("change", jsontext.S("removed")))
+		}
+	}
+	for y := range current {
+		_, before := covered[y]
+		_, revision := revised[y]
+		if !before && !revision {
+			refs = append(refs, y)
+			byRef[y] = item(m("ref", jsontext.S(y)), m("kind", jsontext.S(s.kind(y))), m("change", jsontext.S("added")))
+		}
+	}
+	sort.Strings(refs)
+	items := make([]envelope.Item, len(refs))
+	for i, ref := range refs {
+		items[i] = byRef[ref]
+	}
+	return result(c, rc, items, false)
+}
+
+// stale has the reads of one `stale_inputs` call.
+type stale struct {
+	c       *ops.Call
+	rc      *ops.ReadContext
+	named   map[identity][]string // the members by kind and logical ID, read only when a counterpart needs them
+	removed map[string]string     // the kind of each removed object (REL-RMV-5)
+}
+
+// identity returns the kind and the logical ID of an object. A removed object has no descriptor, so it has
+// no logical ID for CHG-STL-4 (REL-RMV-7).
+func (s *stale) identity(ref string) (identity, bool) {
+	desc, ok := s.c.Descriptor(ref)
+	if !ok {
+		return identity{}, false
+	}
+	logicalID, has := desc.Get("logical_id")
+	if !has || logicalID.Kind != jsontext.String {
+		return identity{}, false
+	}
+	return identity{str(desc, "kind"), logicalID.Str}, true
+}
+
+// counterparts returns the counterparts of an object in the read context, in ascending order (CHG-STL-4).
+// The store does not select one of them (IDN-LOG-3).
+func (s *stale) counterparts(ref string) []string {
+	if s.rc.Has(ref) {
+		return []string{ref}
+	}
+	id, ok := s.identity(ref)
+	if !ok {
+		return nil
+	}
+	if s.named == nil {
+		s.named = map[identity][]string{}
+		for _, member := range s.rc.Members() {
+			if other, has := s.identity(member); has {
+				s.named[other] = append(s.named[other], member)
+			}
+		}
+	}
+	return s.named[id]
+}
+
+// closure returns the current closure of the roots of a lock (CHG-STL-5).
+func (s *stale) closure(roots []string) map[string]struct{} {
+	current := map[string]struct{}{}
+	queued := map[string]struct{}{}
+	var todo []string
+	for _, root := range roots { // rule 1
+		for _, c := range s.counterparts(root) {
+			current[c] = struct{}{}
+			if _, done := queued[c]; !done {
+				queued[c] = struct{}{}
+				todo = append(todo, c)
+			}
+		}
+	}
+	seen := map[string]struct{}{}
+	for len(todo) > 0 {
+		ref := todo[len(todo)-1]
+		todo = todo[:len(todo)-1]
+		for _, target := range s.c.S.Targets(ref) {
+			if _, done := seen[target]; done {
+				continue
+			}
+			seen[target] = struct{}{}
+			found := s.counterparts(target)
+			next := found
+			if len(found) == 0 {
+				next = []string{target} // rule 3: the walk goes on through the target, which is not in the closure
+			}
+			for _, n := range next {
+				if len(found) > 0 {
+					current[n] = struct{}{} // rule 2
+				}
+				if _, done := queued[n]; !done {
+					queued[n] = struct{}{}
+					todo = append(todo, n)
+				}
+			}
+		}
+	}
+	return current
+}
+
+// kind returns the kind of an object, or the kind of its removal record if the store removed it (REL-RMV-5).
+func (s *stale) kind(ref string) string {
+	if kind := s.c.Kind(ref); kind != "" {
+		return kind
+	}
+	if s.removed == nil {
+		s.removed = map[string]string{}
+		for _, r := range s.c.S.Removals() {
+			s.removed[r.Ref] = r.Kind
+		}
+	}
+	return s.removed[ref]
+}
+
+// sortedSet returns the strings in ascending order, with no duplicate.
+func sortedSet(values []string) []string {
+	out := append([]string(nil), values...)
+	sort.Strings(out)
+	n := 0
+	for i, v := range out {
+		if i == 0 || v != out[n-1] {
+			out[n] = v
+			n++
+		}
+	}
+	return out[:n]
+}

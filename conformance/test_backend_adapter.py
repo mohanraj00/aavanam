@@ -212,7 +212,7 @@ class BackendAdapterTest(unittest.TestCase):
         rows = cs.table(cs.STATUSES.read_text(), 'The operation table:', 3, cs.STATUSES.name, [])
         table = {row[0]: {s.strip() for s in row[2].split(',')} for row in rows}
         reads = {'open_context', 'close_context', 'get', 'query_data', 'search', 'context_bundle', 'evidence', 'coverage', 'observations', 'render',
-                 'compare', 'impact', 'list_items', 'read', 'search_text', 'snapshot_changes', 'item_history', 'publications',
+                 'compare', 'impact', 'stale_inputs', 'list_items', 'read', 'search_text', 'snapshot_changes', 'item_history', 'publications',
                  'export'}  # NET-SCP-1
         reserved = {op for op, statuses in table.items() if statuses == {'unsupported'}}
         self.assertEqual(backend_adapter.WRITES, set(table) - reads - reserved)

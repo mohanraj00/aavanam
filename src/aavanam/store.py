@@ -2381,6 +2381,75 @@ class Store:
         items = [item(ref=r, kind=self.kind(r), distance=distance[r]) for r in dependents[:limit]]  # CHG-IMP-4
         return self.result('impact', items, context, bounded)
 
+    def op_stale_inputs(self, request: dict) -> dict:
+        form(request, {'context': (True, is_str), 'lock': (True, is_digest)})  # CHG-STL-1
+        context, members = self.members(request)
+        lock = request['lock']
+        desc = self.descriptor(lock)  # a local output store also has the objects of its device store (BUN-IMP-8)
+        if desc is None:
+            raise Failure('not_found', [reason('unknown_ref', [lock])])  # CHG-STL-2
+        if desc['kind'] not in LOCK_KINDS.values():
+            raise Failure('unsupported', [reason('unsupported_target_kind', [lock])])
+        roots = ([desc['binding_set'], *desc.get('context_inputs', [])] if desc['kind'] == 'execution-lock'
+                 else list(desc['inputs']))  # CHG-STL-3
+        covered = self.closure(roots, references=True)
+        named: dict[tuple, list[str]] | None = None
+
+        def identity(ref: str) -> tuple | None:
+            found = self.descriptor(ref)  # None for a removed object (REL-RMV-7)
+            return (found['kind'], found['logical_id']) if found and 'logical_id' in found else None
+
+        def counterparts(ref: str) -> list[str]:  # CHG-STL-4
+            nonlocal named
+            if ref in members:
+                return [ref]
+            key = identity(ref)
+            if key is None:
+                return []
+            if named is None:  # the members by kind and logical ID, read only when a counterpart needs them
+                named = {}
+                for member in sorted(members):
+                    if (k := identity(member)) is not None:
+                        named.setdefault(k, []).append(member)
+            return named.get(key, [])
+
+        missing = sorted(r for r in set(roots) if not counterparts(r))
+        if missing:
+            raise Failure('not_found', [reason('not_in_context', [r]) for r in missing])
+        current = {c for r in roots for c in counterparts(r)}  # CHG-STL-5 rule 1
+        todo, queued, seen = deque(sorted(current)), set(current), set()
+        while todo:
+            for target in sorted(self.targets(todo.popleft())):
+                if target in seen:
+                    continue
+                seen.add(target)
+                found = counterparts(target)
+                # rule 2: each counterpart is in the closure. Rule 3: the walk goes on through a target with no
+                # counterpart, which is not in the closure.
+                for next_ref in found or [target]:
+                    if found:
+                        current.add(next_ref)
+                    if next_ref not in queued:
+                        queued.add(next_ref)
+                        todo.append(next_ref)
+        items, revised = {}, set()
+        for x in covered - current:  # CHG-STL-6
+            key = identity(x)
+            revisions = sorted(y for y in current if key is not None and identity(y) == key)
+            if revisions:
+                items[x] = item(ref=x, kind=self.kind(x), change='revised', revisions=revisions)
+                revised.update(revisions)
+            else:
+                items[x] = item(ref=x, kind=self.kind(x) or self.removed_kind(x), change='removed')
+        for y in current - covered - revised:
+            items[y] = item(ref=y, kind=self.kind(y), change='added')
+        return self.result('stale_inputs', [items[r] for r in sorted(items)], context)
+
+    def removed_kind(self, ref: str) -> str | None:
+        """The kind of a removed object, from its removal record (REL-RMV-5)."""
+        row = self.db.execute('SELECT kind FROM removals WHERE ref = ?', (ref,)).fetchone() if self.has_table('removals') else None
+        return row[0] if row else None
+
     # Publication (document 13)
 
     def op_create_snapshot(self, request: dict) -> dict:

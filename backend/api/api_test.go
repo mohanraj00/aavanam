@@ -239,9 +239,9 @@ func TestDeadline(t *testing.T) {
 func TestAbout(t *testing.T) {
 	s := start(t, nil, api.Config{MaxBodyBytes: 1000, Deadline: 2 * time.Second})
 	status, kind, body := s.do("GET", "/v1/about", nil)
-	want := `{"api":"aavanam-read/v1","api_minor":1,"deadline_ms":2000,"max_body_bytes":1000,` +
+	want := `{"api":"aavanam-read/v1","api_minor":2,"deadline_ms":2000,"max_body_bytes":1000,` +
 		`"operations":["close_context","compare","context_bundle","coverage","evidence","export","get","impact","item_history","list_items",` +
-		`"observations","open_context","publications","query_data","read","render","search","search_text","snapshot_changes"],` +
+		`"observations","open_context","publications","query_data","read","render","search","search_text","snapshot_changes","stale_inputs"],` +
 		`"profile":"aavanam/base/v1","profile_minor":` + strconv.Itoa(kinds.ProfileMinor) + `}` // kinds_test checks the constant against SPEC.md
 	if status != 200 || kind != "application/json" || body != want {
 		t.Errorf("the description: HTTP %d %s\n got  %s\n want %s", status, kind, body, want)
