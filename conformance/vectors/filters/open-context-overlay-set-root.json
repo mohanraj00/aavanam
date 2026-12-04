@@ -1,0 +1,390 @@
+{
+  "format": "aavanam-vector/v1",
+  "payloads": {
+    "schema": {
+      "media_type": "application/json",
+      "text": "{\"fields\": [\"notice\", \"text\"]}"
+    },
+    "accept": {
+      "media_type": "text/plain",
+      "text": "accepted"
+    },
+    "approval": {
+      "media_type": "text/plain",
+      "text": "approved"
+    },
+    "report": {
+      "media_type": "text/plain",
+      "text": "qualified"
+    },
+    "table-n1": {
+      "media_type": "application/json",
+      "text": "{\"columns\": [\"notice\", \"text\"], \"key\": [\"notice\"], \"rows\": [[\"notice-north-h1\", \"Sample notice n1.\"]]}"
+    },
+    "table-n2": {
+      "media_type": "application/json",
+      "text": "{\"columns\": [\"notice\", \"text\"], \"key\": [\"notice\"], \"rows\": [[\"notice-north-h2\", \"Sample notice n2.\"]]}"
+    },
+    "table-s1": {
+      "media_type": "application/json",
+      "text": "{\"columns\": [\"notice\", \"text\"], \"key\": [\"notice\"], \"rows\": [[\"notice-south-h1\", \"Sample notice s1.\"]]}"
+    }
+  },
+  "title": "A store of the base profile refuses an OverlaySet as a root of a read context",
+  "clauses": [
+    "CTX-OPN-1",
+    "STS-ENV-3"
+  ],
+  "provenance": {
+    "type": "spec",
+    "note": "Derived from the cited clauses. Only a store that declares the filter metadata profile permits a root of kind overlay-set."
+  },
+  "pair": "filter-metadata/two-overlay-sets-ok",
+  "profile": "aavanam/base/v1",
+  "steps": [
+    {
+      "operation": "put",
+      "request": {
+        "descriptors": [
+          {
+            "as": "s",
+            "value": {
+              "descriptor_profile": "aavanam/base/v1",
+              "kind": "schema",
+              "schema_profile": "sample/schema/v1",
+              "payload": {
+                "$payload": "schema"
+              }
+            }
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      }
+    },
+    {
+      "operation": "put",
+      "request": {
+        "descriptors": [
+          {
+            "as": "t-n1",
+            "value": {
+              "descriptor_profile": "aavanam/base/v1",
+              "kind": "data-resource",
+              "data_profile": "aavanam/table/v1",
+              "schema": {
+                "$ref": "s"
+              },
+              "payload": {
+                "$payload": "table-n1"
+              }
+            }
+          },
+          {
+            "as": "t-n2",
+            "value": {
+              "descriptor_profile": "aavanam/base/v1",
+              "kind": "data-resource",
+              "data_profile": "aavanam/table/v1",
+              "schema": {
+                "$ref": "s"
+              },
+              "payload": {
+                "$payload": "table-n2"
+              }
+            }
+          },
+          {
+            "as": "t-s1",
+            "value": {
+              "descriptor_profile": "aavanam/base/v1",
+              "kind": "data-resource",
+              "data_profile": "aavanam/table/v1",
+              "schema": {
+                "$ref": "s"
+              },
+              "payload": {
+                "$payload": "table-s1"
+              }
+            }
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          },
+          {
+            "status": "ok",
+            "reasons": []
+          },
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      }
+    },
+    {
+      "operation": "put",
+      "request": {
+        "descriptors": [
+          {
+            "as": "b-n1",
+            "value": {
+              "descriptor_profile": "aavanam/base/v1",
+              "kind": "binding-set",
+              "bindings": {
+                "data": {
+                  "$ref": "t-n1"
+                }
+              }
+            }
+          },
+          {
+            "as": "b-n2",
+            "value": {
+              "descriptor_profile": "aavanam/base/v1",
+              "kind": "binding-set",
+              "bindings": {
+                "data": {
+                  "$ref": "t-n2"
+                }
+              }
+            }
+          },
+          {
+            "as": "b-s1",
+            "value": {
+              "descriptor_profile": "aavanam/base/v1",
+              "kind": "binding-set",
+              "bindings": {
+                "data": {
+                  "$ref": "t-s1"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          },
+          {
+            "status": "ok",
+            "reasons": []
+          },
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      }
+    },
+    {
+      "operation": "put",
+      "request": {
+        "descriptors": [
+          {
+            "as": "u-n1",
+            "value": {
+              "descriptor_profile": "aavanam/base/v1",
+              "kind": "knowledge-unit",
+              "logical_id": "notice-north-h1",
+              "binding_set": {
+                "$ref": "b-n1"
+              }
+            }
+          },
+          {
+            "as": "u-n2",
+            "value": {
+              "descriptor_profile": "aavanam/base/v1",
+              "kind": "knowledge-unit",
+              "logical_id": "notice-north-h2",
+              "binding_set": {
+                "$ref": "b-n2"
+              }
+            }
+          },
+          {
+            "as": "u-s1",
+            "value": {
+              "descriptor_profile": "aavanam/base/v1",
+              "kind": "knowledge-unit",
+              "logical_id": "notice-south-h1",
+              "binding_set": {
+                "$ref": "b-s1"
+              }
+            }
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          },
+          {
+            "status": "ok",
+            "reasons": []
+          },
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      }
+    },
+    {
+      "operation": "put",
+      "request": {
+        "descriptors": [
+          {
+            "as": "oa",
+            "value": {
+              "descriptor_profile": "aavanam/base/v1",
+              "kind": "overlay",
+              "subject": {
+                "$ref": "u-n1"
+              },
+              "origin": "sample-producer",
+              "precedence": "reviewed",
+              "values": {
+                "region": "north"
+              }
+            }
+          },
+          {
+            "as": "ob",
+            "value": {
+              "descriptor_profile": "aavanam/base/v1",
+              "kind": "overlay",
+              "subject": {
+                "$ref": "u-n1"
+              },
+              "origin": "sample-producer",
+              "precedence": "draft",
+              "values": {
+                "region": "south"
+              }
+            }
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          },
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      }
+    },
+    {
+      "operation": "put",
+      "request": {
+        "descriptors": [
+          {
+            "as": "sa",
+            "value": {
+              "descriptor_profile": "aavanam/base/v1",
+              "kind": "overlay-set",
+              "members": [
+                {
+                  "$ref": "oa"
+                }
+              ]
+            }
+          },
+          {
+            "as": "sb",
+            "value": {
+              "descriptor_profile": "aavanam/base/v1",
+              "kind": "overlay-set",
+              "members": [
+                {
+                  "$ref": "ob"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          },
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      }
+    },
+    {
+      "operation": "open_context",
+      "request": {
+        "roots": [
+          {
+            "$ref": "sa"
+          }
+        ]
+      },
+      "expect": {
+        "status": "unsupported",
+        "reasons": [
+          "unsupported_target_kind"
+        ],
+        "items": [
+          {
+            "status": "unsupported",
+            "reasons": [
+              "unsupported_target_kind"
+            ],
+            "reason_details": [
+              {
+                "code": "unsupported_target_kind",
+                "refs": [
+                  {
+                    "$ref": "sa"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

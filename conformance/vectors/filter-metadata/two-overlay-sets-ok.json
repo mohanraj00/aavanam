@@ -1,0 +1,432 @@
+{
+  "format": "aavanam-vector/v1",
+  "profile": "aavanam/filter-metadata/v1",
+  "payloads": {
+    "schema": {
+      "media_type": "application/json",
+      "text": "{\"fields\": [\"notice\", \"text\"]}"
+    },
+    "accept": {
+      "media_type": "text/plain",
+      "text": "accepted"
+    },
+    "approval": {
+      "media_type": "text/plain",
+      "text": "approved"
+    },
+    "report": {
+      "media_type": "text/plain",
+      "text": "qualified"
+    },
+    "table-n1": {
+      "media_type": "application/json",
+      "text": "{\"columns\": [\"notice\", \"text\"], \"key\": [\"notice\"], \"rows\": [[\"notice-north-h1\", \"Sample notice n1.\"]]}"
+    },
+    "table-n2": {
+      "media_type": "application/json",
+      "text": "{\"columns\": [\"notice\", \"text\"], \"key\": [\"notice\"], \"rows\": [[\"notice-north-h2\", \"Sample notice n2.\"]]}"
+    },
+    "table-s1": {
+      "media_type": "application/json",
+      "text": "{\"columns\": [\"notice\", \"text\"], \"key\": [\"notice\"], \"rows\": [[\"notice-south-h1\", \"Sample notice s1.\"]]}"
+    }
+  },
+  "title": "The precedence of the filter selects one value of a key from two OverlaySet roots",
+  "clauses": [
+    "FMD-KEY-1",
+    "FMD-ROT-1",
+    "BND-OVL-3",
+    "DSC-FLT-2",
+    "DSC-FLT-10"
+  ],
+  "provenance": {
+    "type": "spec",
+    "note": "Derived from the cited clauses. Two OverlaySets are the roots of one read context. Each has one overlay about the same unit, with a different region and a different precedence. The unit is in the context through the subjects of the overlays."
+  },
+  "steps": [
+    {
+      "operation": "put",
+      "request": {
+        "descriptors": [
+          {
+            "as": "s",
+            "value": {
+              "descriptor_profile": "aavanam/base/v1",
+              "kind": "schema",
+              "schema_profile": "sample/schema/v1",
+              "payload": {
+                "$payload": "schema"
+              }
+            }
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      }
+    },
+    {
+      "operation": "put",
+      "request": {
+        "descriptors": [
+          {
+            "as": "t-n1",
+            "value": {
+              "descriptor_profile": "aavanam/base/v1",
+              "kind": "data-resource",
+              "data_profile": "aavanam/table/v1",
+              "schema": {
+                "$ref": "s"
+              },
+              "payload": {
+                "$payload": "table-n1"
+              }
+            }
+          },
+          {
+            "as": "t-n2",
+            "value": {
+              "descriptor_profile": "aavanam/base/v1",
+              "kind": "data-resource",
+              "data_profile": "aavanam/table/v1",
+              "schema": {
+                "$ref": "s"
+              },
+              "payload": {
+                "$payload": "table-n2"
+              }
+            }
+          },
+          {
+            "as": "t-s1",
+            "value": {
+              "descriptor_profile": "aavanam/base/v1",
+              "kind": "data-resource",
+              "data_profile": "aavanam/table/v1",
+              "schema": {
+                "$ref": "s"
+              },
+              "payload": {
+                "$payload": "table-s1"
+              }
+            }
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          },
+          {
+            "status": "ok",
+            "reasons": []
+          },
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      }
+    },
+    {
+      "operation": "put",
+      "request": {
+        "descriptors": [
+          {
+            "as": "b-n1",
+            "value": {
+              "descriptor_profile": "aavanam/base/v1",
+              "kind": "binding-set",
+              "bindings": {
+                "data": {
+                  "$ref": "t-n1"
+                }
+              }
+            }
+          },
+          {
+            "as": "b-n2",
+            "value": {
+              "descriptor_profile": "aavanam/base/v1",
+              "kind": "binding-set",
+              "bindings": {
+                "data": {
+                  "$ref": "t-n2"
+                }
+              }
+            }
+          },
+          {
+            "as": "b-s1",
+            "value": {
+              "descriptor_profile": "aavanam/base/v1",
+              "kind": "binding-set",
+              "bindings": {
+                "data": {
+                  "$ref": "t-s1"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          },
+          {
+            "status": "ok",
+            "reasons": []
+          },
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      }
+    },
+    {
+      "operation": "put",
+      "request": {
+        "descriptors": [
+          {
+            "as": "u-n1",
+            "value": {
+              "descriptor_profile": "aavanam/base/v1",
+              "kind": "knowledge-unit",
+              "logical_id": "notice-north-h1",
+              "binding_set": {
+                "$ref": "b-n1"
+              }
+            }
+          },
+          {
+            "as": "u-n2",
+            "value": {
+              "descriptor_profile": "aavanam/base/v1",
+              "kind": "knowledge-unit",
+              "logical_id": "notice-north-h2",
+              "binding_set": {
+                "$ref": "b-n2"
+              }
+            }
+          },
+          {
+            "as": "u-s1",
+            "value": {
+              "descriptor_profile": "aavanam/base/v1",
+              "kind": "knowledge-unit",
+              "logical_id": "notice-south-h1",
+              "binding_set": {
+                "$ref": "b-s1"
+              }
+            }
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          },
+          {
+            "status": "ok",
+            "reasons": []
+          },
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      }
+    },
+    {
+      "operation": "put",
+      "request": {
+        "descriptors": [
+          {
+            "as": "oa",
+            "value": {
+              "descriptor_profile": "aavanam/base/v1",
+              "kind": "overlay",
+              "subject": {
+                "$ref": "u-n1"
+              },
+              "origin": "sample-producer",
+              "precedence": "reviewed",
+              "values": {
+                "region": "north"
+              }
+            }
+          },
+          {
+            "as": "ob",
+            "value": {
+              "descriptor_profile": "aavanam/base/v1",
+              "kind": "overlay",
+              "subject": {
+                "$ref": "u-n1"
+              },
+              "origin": "sample-producer",
+              "precedence": "draft",
+              "values": {
+                "region": "south"
+              }
+            }
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          },
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      }
+    },
+    {
+      "operation": "put",
+      "request": {
+        "descriptors": [
+          {
+            "as": "sa",
+            "value": {
+              "descriptor_profile": "aavanam/base/v1",
+              "kind": "overlay-set",
+              "members": [
+                {
+                  "$ref": "oa"
+                }
+              ]
+            }
+          },
+          {
+            "as": "sb",
+            "value": {
+              "descriptor_profile": "aavanam/base/v1",
+              "kind": "overlay-set",
+              "members": [
+                {
+                  "$ref": "ob"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          },
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      }
+    },
+    {
+      "operation": "open_context",
+      "request": {
+        "roots": [
+          {
+            "$ref": "sa"
+          },
+          {
+            "$ref": "sb"
+          }
+        ]
+      },
+      "as_context": "kc",
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "sa"
+              }
+            }
+          },
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "sb"
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "operation": "list_items",
+      "request": {
+        "context": {
+          "$context": "kc"
+        },
+        "kinds": [
+          "knowledge-unit"
+        ],
+        "filter": {
+          "equals": {
+            "region": "north"
+          },
+          "precedence": [
+            "reviewed"
+          ]
+        }
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "u-n1"
+              },
+              "kind": "knowledge-unit",
+              "logical_id": "notice-north-h1"
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

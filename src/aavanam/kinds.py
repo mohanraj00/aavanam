@@ -11,8 +11,9 @@ BASE_PROFILE = 'aavanam/base/v1'
 LAYER_PROFILE = 'aavanam/layer/v1'  # document 23
 INDEX_PROFILE = 'aavanam/semantic-index/v1'  # document 24
 SIGNED_PROFILE = 'aavanam/signed-bundle/v1'  # document 26
+FILTER_METADATA_PROFILE = 'aavanam/filter-metadata/v1'  # document 27
 # The profiles that a store can declare (LYR-PRF-1, IDX-PRF-1, SGN-PRF-1)
-PROFILES = (LAYER_PROFILE, INDEX_PROFILE, SIGNED_PROFILE)
+PROFILES = (LAYER_PROFILE, INDEX_PROFILE, SIGNED_PROFILE, FILTER_METADATA_PROFILE)
 HASHED_TERMS = 'aavanam/hashed-terms/v1'  # the method of the retrieval index profile (IDX-MTH-1)
 REF_TYPES = ('ref', 'ref-map')
 SETS = ('0..n', '1..n')  # sets of KND-SCH-5; a count with 'list' keeps its order

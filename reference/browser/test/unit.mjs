@@ -1,9 +1,12 @@
-// Unit tests of the modules that need no SQLite: SHA-256 against node:crypto, the JSON form checks, and the
-// kind table against the table of the Python reference store. Exit 1 if a test fails.
+// Unit tests: SHA-256 against node:crypto, the JSON form checks, the kind
+// table against the table of the Python reference store, and the Ed25519 checks with each case of
+// conformance/signature-cases.json. Exit 1 if a test fails.
 //
 //   node reference/browser/test/unit.mjs
 
 import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
 import crypto from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -12,6 +15,12 @@ import { canonical, isIjson, parse } from '../src/jsontext.mjs';
 import { failList } from '../src/common.mjs';
 import { COMMON, KINDS } from '../src/kinds.mjs';
 import { cpCompare } from '../src/descriptors.mjs';
+import { Unchecked, validPublicKey, verify } from '../src/ed25519.mjs';
+import { isPublicKey, signaturePasses } from '../src/signed.mjs';
+import { Pending } from '../src/common.mjs';
+import { NodeConnection } from '../src/db.mjs';
+import { Store } from '../src/index.mjs';
+import { indexText } from '../src/reads.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 let failed = 0;
@@ -67,6 +76,70 @@ print(json.dumps({'common': {f: [t, c, list(g)] for f, (t, c, g) in k.COMMON.ite
 const table = JSON.parse(python);
 check('the common fields agree with the Python table', JSON.stringify(table.common) === JSON.stringify(COMMON));
 check('the kind table agrees with the Python table', JSON.stringify(table.kinds) === JSON.stringify(KINDS));
+
+// A check of SGN-SIG-2 can need a step of the Web Crypto API first (Store.prototype.callChecked).
+async function settled(run) {
+  for (;;) {
+    try {
+      return run();
+    } catch (e) {
+      if (!(e instanceof Unchecked)) throw e;
+      await e.resolve();
+    }
+  }
+}
+
+const cases = JSON.parse(readFileSync(path.join(ROOT, 'conformance/signature-cases.json'), 'utf8'));
+const bytes = (text) => Uint8Array.from(Buffer.from(text, 'hex'));
+for (const c of cases.keys) check(`key: ${c.name}`, isPublicKey(c.public_key) === c.valid);
+for (const c of cases.raw) {
+  const got = await settled(() => verify(bytes(c.public_key), bytes(c.message), bytes(c.signature)));
+  check(`raw: ${c.name}`, got === c.passes);
+}
+for (const c of cases.documents) {
+  const document = parse(JSON.stringify(c.document));
+  check(`document: ${c.name}`, (await settled(() => signaturePasses(document, c.public_key))) === c.passes);
+}
+check('the identity point is not a valid public key', !validPublicKey(Uint8Array.from([1, ...Array(31).fill(0)])));
+check('a short key is not valid', !validPublicKey(new Uint8Array(31)));
+for (let k = 0; k < 4; k++) {
+  const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519');
+  const key = Uint8Array.from(publicKey.export({ format: 'der', type: 'spki' }).subarray(12));
+  const message = Uint8Array.from(crypto.randomBytes(40 + k));
+  const signature = Uint8Array.from(crypto.sign(null, message, privateKey));
+  check('a key of node:crypto is valid', validPublicKey(key));
+  check('a signature of node:crypto passes', await settled(() => verify(key, message, signature)));
+  const other = Uint8Array.from(message);
+  other[0] ^= 1;
+  check('a signature of other bytes fails', !(await settled(() => verify(key, other, signature))));
+  const high = Uint8Array.from(signature);
+  high[63] |= 0xf0; // S is more than L
+  check('a signature with a high S fails', !verify(key, message, high));
+}
+
+// callChecked stops a call that always needs one more step.
+class Looping extends Store {
+  call() {
+    this.runs = (this.runs ?? 0) + 1;
+    throw new (class extends Pending {
+      async resolve() {}
+    })();
+  }
+}
+const looping = new Looping(new NodeConnection(new DatabaseSync(':memory:')));
+const stopped = await looping.callChecked('get', {});
+check('callChecked stops after four runs', looping.runs === 4 && stopped.status === 'failed' && stopped.reasons[0].code === 'storage_error');
+
+// gc_collect removes the bytes that no object names, with their rows of the search_text filter (DEV-RMV-3).
+const gcStore = new Store(new NodeConnection(new DatabaseSync(':memory:')));
+const loose = 'sha256:' + '0'.repeat(64);
+gcStore.db.run('INSERT INTO blobs (digest, data) VALUES (?, ?)', [loose, new TextEncoder().encode('river bank')]);
+indexText(gcStore, loose, new TextEncoder().encode('river bank'));
+const collected = gcStore.call('gc_collect', {});
+const rows = (table) => gcStore.db.get(`SELECT count(*) FROM ${table}`)[0];
+check('gc_collect removes loose bytes', collected.status === 'ok' && JSON.stringify(collected.payloads) === JSON.stringify([loose]));
+check('gc_collect removes the text rows', rows('blobs') === 0 && rows('text_docs') === 0 && rows('text_index') === 0);
+check('gc_collect refuses an absent root', gcStore.call('gc_collect', { roots: [loose] }).status === 'not_found');
 
 console.log(failed ? `${failed} failed` : 'all unit tests passed');
 process.exit(failed ? 1 : 0);
