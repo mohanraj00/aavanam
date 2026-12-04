@@ -1,6 +1,6 @@
 # Status
 
-This page describes release 1.0.0. Version 1.0.0 is the current version. The specification has 27 contract documents in the `normative` state. Document 25, the migration rules between versions, is new in version 1.0.0 (#159). Document 26, the signed root statement of a bundle, is new after version 1.0.0 (#197). Document 27, the filter metadata profile, is new after version 1.0.0 (#203). [COMPATIBILITY.md](COMPATIBILITY.md) tells which contracts are stable. No topic is in the `draft` state (#146). The reference implementation in `src/`, the backend in `backend/` and the device store in `reference/` each pass all conformance vectors. The null implementation fails, as it must.
+This page describes release 1.1.0. Version 1.1.0 is the current version. The specification has 27 contract documents in the `normative` state. Document 25, the migration rules between versions, is new in version 1.0.0 (#159). Document 26, the signed root statement of a bundle, is new in version 1.1.0 (#197). Document 27, the filter metadata profile, is new in version 1.1.0 (#203). [COMPATIBILITY.md](COMPATIBILITY.md) tells which contracts are stable. No topic is in the `draft` state (#146). The reference implementation in `src/`, the backend in `backend/` and the device store in `reference/` each pass all conformance vectors. The null implementation fails, as it must.
 
 ## Implementations
 
@@ -23,6 +23,14 @@ Release 1.0.0 adds:
 
 - The compatibility statement: [COMPATIBILITY.md](COMPATIBILITY.md) gives the release tags, the Go module paths and the status of each public contract, with the change rules of the 1.x series (#160).
 - Migration between versions: a later release opens a store file, a database and the files of a device store that an earlier release of the same major version wrote, and it imports a bundle of that release (document 25, #159). The release store `0.6.0` in `fixtures/releases/` has the data that release 0.6.0 wrote, and 13 vectors read it on the reference store, the backend and the device store. A device store does not change a file of an earlier layout at the open (DEV-MIG-4).
+
+Release 1.1.0 adds:
+
+- The signed root statement of a bundle (document 26, #197): a device store with a root key checks the Ed25519 signature and the roots of each bundle before it imports it. The Go package `backend/signature` gives the signed bytes and the signature check (#217). A statement can name the roots that its roots require, and `activate_set` refuses a set without them (#227).
+- The filter metadata profile (document 27, #203): a filtered export can carry the overlays of the filter keys of the matched units, so a device store can filter the units of a filtered bundle again.
+- The active set of a device store (#211), a read-only mode of the device store (#180), the no-bound value of a range (#198), the filter field `contains_any` (#199), a filter of `search_text` (#204) and the operation `stale_inputs` (#201, #264). The base profile is at minor version 23.
+- A reference reader of the device store for a web browser in `reference/browser/` (#228), an integrity check command for each store (#202), a backup and restore guide for PostgreSQL (#202), and the write service and bundle server examples (#210, #212).
+- Security fixes of the server sockets (#193, #194) and of the Python store (#152, #192).
 
 ## Next
 
