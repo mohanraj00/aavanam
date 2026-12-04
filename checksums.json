@@ -121,7 +121,7 @@
   "backend/internal/transfer/activeset.go": "97e3ab4ed9b89e22ded0b56209c0426a0b599fc153343f051a76b1d7bd52bd78",
   "backend/internal/transfer/bundle.go": "3b3892ce0e2eb2042e3a18b42281c297ed713b476726445685bd51d9f7dd115c",
   "backend/internal/transfer/locks.go": "72a578fcf5b5677619fdbc38807969a722ccf1075c00f3bb206978d1ab2c86a6",
-  "backend/internal/transfer/metadata_test.go": "93dc0be9fce27e159639a24c6f06185fc7129387955c0e167ea5842a228ced3e",
+  "backend/internal/transfer/metadata_test.go": "a0dba6ad272a3d2e3baf75e6cc6c7fc7eb2266a96713116f2ad8bfe4f95b4d35",
   "backend/internal/transfer/raw.go": "5bb790fda9b7646591a82b88bcdbfe30574412efffd61bc8308ec93d4bd0b39e",
   "backend/internal/transfer/raw_test.go": "3d336508e1d3e934d33e7ad30993cf56bc77bd465c6957c0cf3332982ff20a25",
   "backend/internal/transfer/register.go": "23019009f2ae4394ec3c99634133876a8515cbbf80b287796f40e33fdf70f715",

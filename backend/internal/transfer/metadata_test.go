@@ -232,3 +232,76 @@ func TestFilterMetadataOptionForm(t *testing.T) {
 		t.Errorf("open_context with an OverlaySet root and no profile: %s", e.JSON())
 	}
 }
+
+// An export with `with_filter_metadata` and `base_context` gives a delta bundle of the matched units and M
+// (FMD-EXP-3, BUN-DLT-2). The bundle has no object of the base closure, and M stays a root. A device store
+// with the base bundle imports the delta and filters the units again.
+func TestExportWithFilterMetadataAndBase(t *testing.T) {
+	declared := kinds.Profiles{kinds.FilterMetadataProfile: true}
+	s := newMetadataStore(t, declared)
+	opened := call(t, s.store, "open_context", `{"roots":["`+s.unit+`"]}`)
+	if opened.Status != "ok" {
+		t.Fatalf("open_context for the base: %s", opened.JSON())
+	}
+	baseContext := opened.Context.Str
+	full := call(t, s.store, "export", `{"context":"`+baseContext+`","roots":["`+s.unit+`"]}`)
+	if full.Status != "ok" {
+		t.Fatalf("export of the base: %s", full.JSON())
+	}
+	before := s.objects()
+	answer := s.export(t, `,`+northFilter+`,"with_filter_metadata":true,"base_context":"`+baseContext+`"`)
+	if answer.Status != "ok" {
+		t.Fatalf("export: %s", answer.JSON())
+	}
+	if after := s.objects(); !reflect.DeepEqual(after, before) {
+		t.Error("the delta export changed the objects of the writer store")
+	}
+	bundle := bundleOf(t, answer)
+	roots := []string{s.unit, s.metadata}
+	slices.Sort(roots)
+	if got := ops.Strings(get(bundle, "roots")); !slices.Equal(got, roots) {
+		t.Errorf("the roots are %v, not the matched unit and M: %v", got, roots)
+	}
+	if got := ops.Strings(get(bundle, "base")); !slices.Equal(got, []string{s.unit}) {
+		t.Errorf("the base is %v", got)
+	}
+	// The unit and its binding set are in the base closure. The delta has only M and the overlay.
+	want := []string{s.metadata, s.north}
+	slices.Sort(want)
+	var got []string
+	for _, i := range answer.Items {
+		got = append(got, itemField(t, i, "ref").Str)
+		if itemField(t, i, "matched").Bool {
+			t.Errorf("the item of %s has matched true", got[len(got)-1])
+		}
+	}
+	slices.Sort(got)
+	if !slices.Equal(got, want) {
+		t.Errorf("the items are %v, not M and the overlay: %v", got, want)
+	}
+	if n := len(get(bundle, "descriptors").Arr); n != len(want) {
+		t.Errorf("the delta bundle has %d descriptors", n)
+	}
+
+	device := ops.New(ops.Device, memstore.New(), registry())
+	device.Profiles = declared
+	delta := `{"bundle":` + string(canon.Canonical(bundle)) + `}`
+	if e := call(t, device, "import", delta); e.Status == "ok" {
+		t.Errorf("import of the delta with no base: %s", e.JSON())
+	}
+	if e := call(t, device, "import", `{"bundle":`+string(canon.Canonical(bundleOf(t, full)))+`}`); e.Status != "ok" {
+		t.Fatalf("import of the base: %s", e.JSON())
+	}
+	if e := call(t, device, "import", delta); e.Status != "ok" {
+		t.Fatalf("import of the delta: %s", e.JSON())
+	}
+	rootList := `["` + strings.Join(roots, `","`) + `"]`
+	read := call(t, device, "open_context", `{"roots":`+rootList+`}`)
+	if read.Status != "ok" {
+		t.Fatalf("open_context on the device store: %s", read.JSON())
+	}
+	listed := call(t, device, "list_items", `{"context":"`+read.Context.Str+`","kinds":["knowledge-unit"],`+northFilter+`}`)
+	if listed.Status != "ok" || len(listed.Items) != 1 || itemField(t, listed.Items[0], "ref").Str != s.unit {
+		t.Errorf("list_items on the device store: %s", listed.JSON())
+	}
+}
