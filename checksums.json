@@ -57,7 +57,7 @@
   "backend/cmd/aavanam-server/socket_lock_other_unix.go": "2c1cfc0e516c4c2b01e9be9a2f10d891b19d6825fe38c5ccdff10a996d8bef72",
   "backend/cmd/aavanam-server/socket_lock_unix.go": "88eeb4a3974d0592bd816851f4b974034a1458d45557f3531376d5cd43faed3f",
   "backend/cmd/aavanam-server/socket_lock_unix_test.go": "f42b3f128163def14724db7244b9e2dfee019d36eb9dbfe7c51713fb8fe6765a",
-  "backend/conformance/check_image.py": "b81cc3c2bbca6ed851dacec8d6dec71d83b85ad7c6ab023628dda0bc131823a0",
+  "backend/conformance/check_image.py": "904bd0a9b115224008c4116d60031f469e9c3db802f6aeb566b77733eaedff3c",
   "backend/conformance/core.go": "e9b71f361caac9de22563481b7ad872e78292d89a095d370d288af686b4367af",
   "backend/conformance/core_test.go": "b098896ce35be45bd61aa9b1fab2f4187dbacb82bece0dff8e2d7a19125f02fb",
   "backend/conformance/driver.go": "821299b98219c787092157407d1c314467c32454f918b7843cdbd1e80acd1047",
