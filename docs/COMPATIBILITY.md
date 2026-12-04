@@ -161,7 +161,7 @@ The profile has its own tables of reasons and operations (SGN-PRF-2, SGN-PRF-3).
 The evidence:
 
 - CI runs each vector of `statements` on the Python reference, on the Go backend and on the Go device store.
-- The vectors do not examine each edge of the signature rule. `conformance/signature-cases.json` has these cases, with the tests of RFC 8032, section 7.1. `tests/test_statements.py` and the Go tests of `backend/internal/transfer` read the file, so the two signature checks agree on each case.
+- The vectors do not examine each edge of the signature rule. `conformance/signature-cases.json` has these cases, with the tests of RFC 8032, section 7.1. `tests/test_statements.py` and the Go tests of `backend/signature` read the file, so the two signature checks agree on each case.
 - The Go tests of `reference/device` check the `meta` rows of the trust state (SGN-DEV-1).
 
 Minor version 1 of the profile adds the optional field `requires` of a statement, the reason `requirement_missing` and the requirement record of a device store (SGN-PRF-5, SGN-SET-2 to SGN-SET-5). This is a compatible addition, a new optional field of a statement and a new reason. A statement with no `requires` keeps its meaning. A store of minor version 0 refuses a statement with `requires`, with `failed` and `field_type`. Before a release, the record changed from one row for each pair (SGN-DEV-3) to one entry for each statement (SGN-SET-5, SGN-DEV-4). No release has the table `requirements`, so no store reads it.
@@ -221,6 +221,7 @@ The Go tools read a tag `v1.X.Y` as a promise of compatibility for each exported
 | `backend/core/jsontext` | Stable | The JSON value of `Store.Call` |
 | `backend/core/kinds` | Stable | The kind registry and `Profiles`, which `ops.New` and `ops.Store` use |
 | `backend/core/canon` | Stable | The canonical form and the reference digest (IDN-CAN-1, IDN-CAN-2) |
+| `backend/signature` | Stable | The signed bytes and the signature check of the signed bundle profile: `SignedBytes`, `ValidPublicKey`, `PublicKey`, `Verify` and `Passes` (SGN-SIG-1 to SGN-SIG-3) |
 | `reference/device` | Stable | The device store: `Create`, `Open`, `OpenReadOnly` and the methods of `Store` |
 | `backend/core/check`, `backend/core/text` | Experimental | Operations of the core that `reference/device` also uses. `ops.Store.Call` is their stable entry point |
 | `backend/core/memstore`, `backend/core/storagetest` | Experimental | A storage and a test suite for tests |
@@ -247,6 +248,8 @@ The other parts of this contract are experimental:
 - The commands, flags and environment variables of the conformance drivers `aavanam-conform` and `aavanam-device`.
 
 No vector checks a flag or a variable. Thus a 1.x minor release can change or remove one. CHANGELOG.md names each such change. A patch release does not change them.
+
+The integrity check is a compatible addition for 1.x. It adds three commands: `python3 -m aavanam.integrity`, `aavanam-check` and `aavanam-device-check`. They add no operation, no field and no reason code, and they change no clause. The commands only read a store. The report form `aavanam/store-check/v1`, the options of the commands, and the Go declarations `storecheck`, `pg.OpenReadOnly`, `(*pg.Store).Snapshot` and `(*device.Store).CheckIntegrity` are experimental. A later 1.x release can change them. The guide is [docs/how-to/check-a-store.md](how-to/check-a-store.md).
 
 ## The Python API of the reference store
 
