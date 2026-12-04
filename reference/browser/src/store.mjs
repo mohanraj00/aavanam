@@ -65,6 +65,10 @@ class Members extends Set {
 // The extension points: other modules add operations and helpers to the Store prototype.
 export const operations = obj();
 
+// The most runs of one call in callChecked. An import checks the signature of one statement, and
+// rotate_statement_keys checks one key set, so a call needs at most two runs. The limit stops a loop.
+const MAX_RUNS = 4;
+
 export class Store {
   // `db` is a connection of db.mjs. `profiles` are the declared profiles (LYR-PRF-1). `clock` gives the time in ms.
   constructor(db, { profiles = [], clock = () => Date.now() } = {}) {
@@ -193,9 +197,10 @@ export class Store {
   }
 
   // Run a call. If a check needs an asynchronous step (a Pending error), do the step and run the call again.
-  // Each step keeps a result, so each round gets further. The store did not change in a round that stopped.
+  // Each step keeps a result, so each run gets further. The store did not change in a run that stopped. A call
+  // with one signature check runs twice. After MAX_RUNS runs, the call gives storage_error.
   async callChecked(operation, request) {
-    for (let round = 0; round < 64; round++) {
+    for (let run = 0; run < MAX_RUNS; run++) {
       try {
         return this.call(operation, request);
       } catch (e) {

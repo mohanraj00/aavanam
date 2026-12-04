@@ -6,6 +6,7 @@
 
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
 import crypto from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -15,6 +16,9 @@ import { COMMON, KINDS } from '../src/kinds.mjs';
 import { cpCompare } from '../src/descriptors.mjs';
 import { Unchecked, validPublicKey, verify } from '../src/ed25519.mjs';
 import { isPublicKey, signaturePasses } from '../src/signed.mjs';
+import { Pending } from '../src/common.mjs';
+import { NodeConnection } from '../src/db.mjs';
+import { Store } from '../src/index.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 let failed = 0;
@@ -106,6 +110,19 @@ for (let k = 0; k < 4; k++) {
   high[63] |= 0xf0; // S is more than L
   check('a signature with a high S fails', !verify(key, message, high));
 }
+
+// callChecked stops a call that always needs one more step.
+class Looping extends Store {
+  call() {
+    this.runs = (this.runs ?? 0) + 1;
+    throw new (class extends Pending {
+      async resolve() {}
+    })();
+  }
+}
+const looping = new Looping(new NodeConnection(new DatabaseSync(':memory:')));
+const stopped = await looping.callChecked('get', {});
+check('callChecked stops after four runs', looping.runs === 4 && stopped.status === 'failed' && stopped.reasons[0].code === 'storage_error');
 
 console.log(failed ? `${failed} failed` : 'all unit tests passed');
 process.exit(failed ? 1 : 0);
