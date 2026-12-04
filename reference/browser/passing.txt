@@ -2,11 +2,13 @@ devices/active-set-bytes-later-ok
 devices/active-set-bytes-missing
 devices/active-set-duplicate-root
 devices/active-set-empty-id
+devices/active-set-gc-kept-ok
 devices/active-set-import-keeps-ok
 devices/active-set-kind-refused
 devices/active-set-ok
 devices/active-set-open-context-ok
 devices/active-set-repeat-ok
+devices/active-set-replaced-gc-ok
 devices/active-set-root-absent
 devices/active-set-unknown-field
 devices/delta-base-absent
@@ -36,6 +38,10 @@ devices/device-update-repeat-ok
 devices/device-update-search-ok
 devices/device-update-store-bytes-ok
 devices/export-serving-no-evidence-ok
+devices/gc-context-life-ok
+devices/gc-imported-roots-ok
+devices/gc-root-absent
+devices/gc-update-again-ok
 devices/import-statement-field-refused
 devices/raw-deep-manifest-refused
 devices/raw-delta-update-ok
@@ -83,6 +89,7 @@ redistribution/import-complete-ok
 redistribution/import-withheld-dropped-refused
 redistribution/import-withheld-ok
 removal/remove-device-refused
+statements/activate-set-gc-removes-requirements-ok
 statements/activate-set-no-requires-ok
 statements/activate-set-repeated-roots-ok
 statements/activate-set-repeated-roots-refused
@@ -95,6 +102,8 @@ statements/activate-set-requirements-added-ok
 statements/activate-set-requirements-added-refused
 statements/activate-set-requirements-all-ok
 statements/activate-set-requirements-kept-refused
+statements/activate-set-requirements-replay-ok
+statements/activate-set-requirements-replay-refused
 statements/activate-set-requires-later-root-ok
 statements/activate-set-requires-met-ok
 statements/activate-set-requires-other-root-ok

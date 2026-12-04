@@ -1,4 +1,4 @@
-// Unit tests of the modules that need no SQLite: SHA-256 against node:crypto, the JSON form checks, the kind
+// Unit tests: SHA-256 against node:crypto, the JSON form checks, the kind
 // table against the table of the Python reference store, and the Ed25519 checks with each case of
 // conformance/signature-cases.json. Exit 1 if a test fails.
 //
@@ -20,6 +20,7 @@ import { isPublicKey, signaturePasses } from '../src/signed.mjs';
 import { Pending } from '../src/common.mjs';
 import { NodeConnection } from '../src/db.mjs';
 import { Store } from '../src/index.mjs';
+import { indexText } from '../src/reads.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 let failed = 0;
@@ -128,6 +129,17 @@ class Looping extends Store {
 const looping = new Looping(new NodeConnection(new DatabaseSync(':memory:')));
 const stopped = await looping.callChecked('get', {});
 check('callChecked stops after four runs', looping.runs === 4 && stopped.status === 'failed' && stopped.reasons[0].code === 'storage_error');
+
+// gc_collect removes the bytes that no object names, with their rows of the search_text filter (DEV-RMV-3).
+const gcStore = new Store(new NodeConnection(new DatabaseSync(':memory:')));
+const loose = 'sha256:' + '0'.repeat(64);
+gcStore.db.run('INSERT INTO blobs (digest, data) VALUES (?, ?)', [loose, new TextEncoder().encode('river bank')]);
+indexText(gcStore, loose, new TextEncoder().encode('river bank'));
+const collected = gcStore.call('gc_collect', {});
+const rows = (table) => gcStore.db.get(`SELECT count(*) FROM ${table}`)[0];
+check('gc_collect removes loose bytes', collected.status === 'ok' && JSON.stringify(collected.payloads) === JSON.stringify([loose]));
+check('gc_collect removes the text rows', rows('blobs') === 0 && rows('text_docs') === 0 && rows('text_index') === 0);
+check('gc_collect refuses an absent root', gcStore.call('gc_collect', { roots: [loose] }).status === 'not_found');
 
 console.log(failed ? `${failed} failed` : 'all unit tests passed');
 process.exit(failed ? 1 : 0);
