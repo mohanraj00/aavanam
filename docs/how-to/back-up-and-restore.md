@@ -1,6 +1,6 @@
 # Back up and restore the server storage
 
-This page describes the PostgreSQL storage of `aavanam-server`. It is new after release 1.0.0. It uses these clauses: [document 25](../contracts/25-migration.md), MIG-VER-2, MIG-STG-1 and MIG-STG-4, and [document 06](../contracts/06-evidence-and-relations.md), REL-RMV-4. The last step of a restore is the integrity check of [check-a-store.md](check-a-store.md).
+This page describes the PostgreSQL storage of `aavanam-server`. It is new in release 1.1.0. It uses these clauses: [document 25](../contracts/25-migration.md), MIG-VER-2, MIG-STG-1 and MIG-STG-4, and [document 06](../contracts/06-evidence-and-relations.md), REL-RMV-4. The last step of a restore is the integrity check of [check-a-store.md](check-a-store.md).
 
 ## Problem
 

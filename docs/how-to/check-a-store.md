@@ -1,6 +1,6 @@
 # Check the integrity of a store
 
-This page describes three commands that are new after release 1.0.0. The commands are not operations of the contract. They use these clauses: [document 01](../contracts/01-identities-and-native-mappings.md), IDN-CAN-2, [document 02](../contracts/02-kinds-and-typed-references.md), KND-DEP-3, [document 06](../contracts/06-evidence-and-relations.md), REL-RMV-7 and REL-RMV-8, and [document 11](../contracts/11-bundles-and-closure.md), BUN-IMP-8 and BUN-IMP-9.
+This page describes three commands that are new in release 1.1.0. The commands are not operations of the contract. They use these clauses: [document 01](../contracts/01-identities-and-native-mappings.md), IDN-CAN-2, [document 02](../contracts/02-kinds-and-typed-references.md), KND-DEP-3, [document 06](../contracts/06-evidence-and-relations.md), REL-RMV-7 and REL-RMV-8, and [document 11](../contracts/11-bundles-and-closure.md), BUN-IMP-8 and BUN-IMP-9.
 
 ## Problem
 

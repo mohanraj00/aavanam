@@ -36,6 +36,7 @@ The three tags of a release have the same `X.Y.Z`. `reference/go.mod` requires t
 | The network read binding (document 22) | `aavanam-read/v1` | Stable | Each folder in `backend/conformance/passing.txt`. CI sends the read operations of these vectors over the binding (`make check-backend-mem`, `make check-backend-pg`) |
 | The Go packages of the section "The Go module APIs" that are marked stable | None | Stable | Each vector runs on these packages through the drivers |
 | The other Go packages, the server flags and the environment variables | None | Experimental | None |
+| The browser reader of `reference/browser/`, from release 1.1.0: its JavaScript modules and its page API | None | Experimental | The vectors of `reference/browser/passing.txt`. CI runs each one in headless Chrome (the job `browser`) |
 | The entry points of the Python reference store that the adapter uses | None | Stable | Each folder. The adapter `conformance/store_adapter.py` runs each vector through them |
 | The other parts of the Python API of the reference store (`src/aavanam`) | None | Experimental | None |
 
