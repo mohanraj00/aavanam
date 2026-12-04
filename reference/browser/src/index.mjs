@@ -5,3 +5,4 @@ import './imports.mjs';
 import './reads.mjs';
 import './signed.mjs';
 import './activeset.mjs';
+import './gc.mjs';
