@@ -57,7 +57,7 @@ export class Handler {
           return { result: envelope(message.op, 'unsupported', [reason('unsupported_operation')], []) };
         }
         const request = Object.hasOwn(message, 'raw') ? fromB64(message.raw) : message.request;
-        return { result: this.store.call(message.op, request) };
+        return { result: await this.store.callChecked(message.op, request) };
       }
       case 'raw_bundle':
         return { raw: toB64(rawForm(message.bundle)) };
