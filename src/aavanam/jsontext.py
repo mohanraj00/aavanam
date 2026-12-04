@@ -64,17 +64,29 @@ _LITERALS = (('null', None), ('true', True), ('false', False))
 _CONSTANTS = ('NaN', 'Infinity', '-Infinity')
 
 
+_LIST = object()  # the entry of an open list in the stack of keys
+
+
 def deep_loads(text: str, object_pairs_hook=dict, parse_float=float, parse_int=int, parse_constant=None):
     """Return the value of a JSON text as json.loads does, with an explicit stack and no recursion.
 
     json.loads raises RecursionError for a text with deep nesting. This function accepts the same texts and gives
     the same values, and it raises ValueError for each text that json.loads refuses with ValueError. It is slower,
     so it is only for a text that json.loads cannot read (STS-MAL-3 step 1 gives no limit of the depth).
+
+    Memory: the read uses the memory of the value that it returns, and two stack entries (about 16 bytes) for each
+    open object or list. With the default hooks in CPython, the total is less than 64 times the size of the text.
+    The largest value for its text is a text of nested lists: 44 times. Thus a limit of the text size is also a
+    limit of the memory of the read.
     """
     if text.startswith('\ufeff'):
         raise ValueError('a JSON text does not start with a byte order mark')
     scan = json.decoder.scanstring
-    stack: list[list] = []  # one frame for each open object or list: [is_object, items, key]
+    # One entry in each stack for each open object or list. `stack` has its items: the values of a list, which is
+    # also the list that the read returns, or the (key, value) pairs of an object. `keys` has the key that waits
+    # for its value, or _LIST for a list.
+    stack: list[list] = []
+    keys: list = []
     i = _SPACE.match(text, 0).end()
     while True:
         c = text[i:i + 1]
@@ -85,9 +97,11 @@ def deep_loads(text: str, object_pairs_hook=dict, parse_float=float, parse_int=i
             if text[i:i + 1] == ('}' if c == '{' else ']'):
                 value, i = (object_pairs_hook([]) if c == '{' else []), i + 1
             else:
-                stack.append([c == '{', [], None])
+                key = _LIST
                 if c == '{':
-                    i = _key(text, i, stack[-1])
+                    key, i = _key(text, i)
+                stack.append([])
+                keys.append(key)
                 continue
         else:
             value, i = _scalar(text, i, parse_float, parse_int, parse_constant)
@@ -97,30 +111,32 @@ def deep_loads(text: str, object_pairs_hook=dict, parse_float=float, parse_int=i
                 if i != len(text):
                     raise ValueError('extra data after the JSON value')
                 return value
-            frame = stack[-1]
-            frame[1].append((frame[2], value) if frame[0] else value)
+            items, key = stack[-1], keys[-1]
+            is_object = key is not _LIST
+            items.append((key, value) if is_object else value)
             c = text[i:i + 1]
-            if c == ('}' if frame[0] else ']'):
+            if c == ('}' if is_object else ']'):
                 stack.pop()
-                value, i = (object_pairs_hook(frame[1]) if frame[0] else frame[1]), i + 1
+                keys.pop()
+                value, i = (object_pairs_hook(items) if is_object else items), i + 1
                 continue
             if c != ',':
                 raise ValueError('expected a comma or the end of a container')
             i = _SPACE.match(text, i + 1).end()
-            if frame[0]:
-                i = _key(text, i, frame)
+            if is_object:
+                keys[-1], i = _key(text, i)
             break
 
 
-def _key(text: str, i: int, frame: list) -> int:
-    """Read a key and its colon into the frame of an object. Return the position of its value."""
+def _key(text: str, i: int) -> tuple[str, int]:
+    """Read a key and its colon. Return the key and the position of its value."""
     if text[i:i + 1] != '"':
         raise ValueError('expected a key in double quotes')
-    frame[2], i = json.decoder.scanstring(text, i + 1, True)
+    key, i = json.decoder.scanstring(text, i + 1, True)
     i = _SPACE.match(text, i).end()
     if text[i:i + 1] != ':':
         raise ValueError('expected a colon')
-    return _SPACE.match(text, i + 1).end()
+    return key, _SPACE.match(text, i + 1).end()
 
 
 def _scalar(text: str, i: int, parse_float, parse_int, parse_constant):

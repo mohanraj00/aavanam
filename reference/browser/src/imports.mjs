@@ -54,9 +54,10 @@ export function rawParts(bytes, signed) {
   }
   const entries = isObject(manifest) ? manifest.payloads : undefined;
   const digests = Array.isArray(entries) ? entries.map((e) => (isObject(e) ? e.digest : undefined)) : [];
+  const payloads = new Set(digests); // a Set, so that the check of the withheld list is linear
   if (!(isManifest(manifest, RAW_FORMAT, signed) && Array.isArray(entries)
     && entries.every((e) => keysAre(e, ['digest', 'size']) && isDigest(e.digest) && isCount(e.size) && e.size < RAW_SIZE)
-    && unique(digests) && !(manifest.withheld ?? []).some((w) => digests.includes(w)))) throw fail('field_type'); // step 2
+    && unique(digests) && !(manifest.withheld ?? []).some((w) => payloads.has(w)))) throw fail('field_type'); // step 2
   const data = new Map();
   let at = end + 1;
   for (const e of entries) { // step 3

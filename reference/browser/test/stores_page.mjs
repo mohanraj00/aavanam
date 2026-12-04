@@ -71,6 +71,16 @@ export async function storesTest(startReader) {
   check('person-a finds "river"', found.status === 'ok' && found.items.length === 1, JSON.stringify(found));
   const none = await reader.call('person-a', 'search_text', { context: opened.context, query: 'lake' });
   check('person-a does not find "lake"', none.status === 'ok' && none.items.length === 0, JSON.stringify(none));
+  // A request that is not a JSON value gives an envelope, after the check of the operation (STS-MAL-1, STS-MAL-5).
+  const bad = await reader.call('person-a', 'read', '{');
+  check('a malformed JSON text gives malformed_json', bad.status === 'failed' &&
+    bad.reasons.length === 1 && bad.reasons[0].code === 'malformed_json', JSON.stringify(bad));
+  const unknown = await reader.call('person-a', 'no_such_operation', '{');
+  check('an unknown operation gives unsupported_operation', unknown.status === 'unsupported' &&
+    unknown.reasons[0].code === 'unsupported_operation', JSON.stringify(unknown));
+  const writes = await reader.call('person-a', 'put', '{');
+  check('a write gives read_only_store', writes.status === 'unsupported' &&
+    writes.reasons[0].code === 'read_only_store', JSON.stringify(writes));
   await reader.remove('person-a');
   reader.terminate();
   return checks;

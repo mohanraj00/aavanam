@@ -71,6 +71,14 @@ export class Failure extends Error {
   }
 }
 
+// A request that the API could not parse as a JSON value. Store.call gives its reasons in a failed envelope,
+// after the checks of the operation and of the role (STS-MAL-1, STS-MAL-5).
+export class Unparsed {
+  constructor(codes) {
+    this.codes = codes;
+  }
+}
+
 export function reason(code, refs = [], capabilities = []) {
   return { code, refs: [...refs], capabilities: [...capabilities] };
 }
