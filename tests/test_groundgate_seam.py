@@ -1,7 +1,7 @@
 """The seam tests of aavanam adapters with a pinned groundgate.
 
 The chained-log adapter (PRD-PRO-1 to PRD-PRO-3, issue #7) and the admitted-facts adapter (ADP-FACT-1 to
-ADP-FACT-5, issue #54) use the same pin: the groundgate 1.0.0 release. It has the facts@1 export (groundgate#584)
+ADP-FACT-5, issue #54) use the same pin: the groundgate 1.1.0 release. It has the facts@1 export (groundgate#584)
 and the store vectors in the wheel (groundgate.store.contract).
 CI installs the pin from `tests/requirements-seam.txt` and sets AAVANAM_SEAM=1, so an absent package or a different pin fails there.
 Without AAVANAM_SEAM=1, an absent package skips this test, because the reference implementation uses only the
@@ -21,7 +21,7 @@ from aavanam.admitted import put_export_facts
 from aavanam.chained import ChainedLogStore
 from aavanam.jsontext import canonical
 
-PINNED = '1.0.0'
+PINNED = '1.1.0'
 try:
     from groundgate import verify
     from groundgate.canonical import jcs
