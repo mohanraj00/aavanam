@@ -1,0 +1,78 @@
+// The commands of the line protocol of a conformance driver (conformance/README.md), for the browser reader.
+// The reader is a device store with no local output store, so a call on the store `output` gives
+// `unsupported_operation`. The page of the headless browser and the Node.js driver use this module.
+
+import { Store } from '../src/index.mjs';
+import { envelope, reason } from '../src/common.mjs';
+import { parse } from '../src/jsontext.mjs';
+import { rawForm } from '../src/imports.mjs';
+import { toB64 } from '../src/common.mjs';
+
+function fromB64(text) {
+  const s = atob(text);
+  const out = new Uint8Array(s.length);
+  for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i);
+  return out;
+}
+
+export class Handler {
+  // `open()` gives a new empty SQLite connection. `drop(connection)` removes its storage.
+  // `open()` and `drop()` can return a promise. Call `renew()` one time before the first command.
+  constructor(open, drop = (c) => c.close()) {
+    this.open = open;
+    this.drop = drop;
+    this.profiles = [];
+    this.store = null;
+  }
+
+  // If the store refuses the profiles, renew removes the new connection and keeps no store.
+  async renew() {
+    const old = this.store;
+    this.store = null;
+    if (old) await this.drop(old.db);
+    const db = await this.open();
+    try {
+      this.store = new Store(db, { profiles: this.profiles });
+    } catch (e) {
+      await this.drop(db);
+      throw e;
+    }
+  }
+
+  // One command line in, one reply object out. A request keeps the JSON values of the line: the reader parses
+  // the line with its own parser, so a duplicate key or a number outside I-JSON reaches the store as it is.
+  async handle(line) {
+    const message = parse(line, { lenient: true });
+    switch (message.cmd) {
+      case 'reset':
+        this.profiles = [];
+        await this.renew();
+        return { ok: true };
+      case 'declare':
+        this.profiles = [...message.profiles];
+        await this.renew();
+        return { ok: true };
+      case 'call': {
+        if (message.store !== 'device') {
+          return { result: envelope(message.op, 'unsupported', [reason('unsupported_operation')], []) };
+        }
+        const request = Object.hasOwn(message, 'raw') ? fromB64(message.raw) : message.request;
+        return { result: this.store.call(message.op, request) };
+      }
+      case 'raw_bundle':
+        return { raw: toB64(rawForm(message.bundle)) };
+      case 'fingerprint':
+        return { fingerprint: message.store === 'device' ? this.store.fingerprint() : '' };
+      case 'accept':
+      case 'gate':
+        return { ok: true };
+      case 'restore':
+        return { restored: false };
+      case 'clock':
+        this.store.later += message.advance;
+        return { ok: true };
+      default:
+        throw new Error(`unknown command ${message.cmd}`);
+    }
+  }
+}
