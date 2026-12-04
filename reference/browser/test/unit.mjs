@@ -22,6 +22,14 @@ const check = (name, good) => {
 };
 const hex = (b) => Buffer.from(b).toString('hex');
 
+// The test vectors of FIPS 180-4 (the examples of NIST CSRC): the empty input, "abc" and the 448-bit message.
+const known = [
+  ['', 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855'],
+  ['abc', 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad'],
+  ['abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq', '248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1'],
+];
+for (const [text, want] of known) check(`sha256 of "${text.slice(0, 8)}"`, hex(sha256(new TextEncoder().encode(text))) === want);
+
 for (const n of [0, 1, 55, 56, 63, 64, 111, 112, 127, 128, 129, 1000, 70000]) {
   const data = crypto.randomBytes(n);
   check(`sha256 of ${n} bytes`, hex(sha256(data)) === crypto.createHash('sha256').update(data).digest('hex'));

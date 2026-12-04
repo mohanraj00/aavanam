@@ -1353,7 +1353,7 @@
   "reference/browser/test/page.mjs": "8fd947c9e03de1867469ce141d0aa306f7ec5b427491b5c27b7c91474a86f8b1",
   "reference/browser/test/stores.mjs": "01c41db8f416fc9774d983c9ee364d223f5946bb0a58d73a4f88914e1bdd6b0a",
   "reference/browser/test/stores_page.mjs": "a0468381d6621c45bf49e7ee8a0afd6380a341b02385052612c1396012bb7f86",
-  "reference/browser/test/unit.mjs": "95caef576d9ae1ec286c2ec5be1e189875dbc563da86e49864fe413a0d8ca899",
+  "reference/browser/test/unit.mjs": "fd0dfdbf9b869c1f0fac84b1270b724817b32d24de17b7f0b51219c2cb63b83c",
   "reference/cmd/aavanam-device-check/main.go": "859db3bfc83c82dc08f72fb1276ce374d0bb7766c78ea4ad491d37b6ea789d0b",
   "reference/cmd/aavanam-device-check/main_test.go": "db043a22d7d5b39e4d533d9e579256706178f6901f01540e05d3b72f8a48725e",
   "reference/cmd/aavanam-device/main.go": "f4b96e9319c204fa93e46416c2b6484dd66133ab7835287a76b81b5e572a666a",
