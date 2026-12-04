@@ -213,6 +213,7 @@ export class Store {
   }
 
   rollback() {
+    this.cache.clear(); // the rolled back transaction can have added a cached descriptor
     try {
       if (this.db.inTransaction()) this.db.exec('ROLLBACK');
     } catch {

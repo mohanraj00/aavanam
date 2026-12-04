@@ -1342,7 +1342,7 @@
   "reference/browser/src/reader.mjs": "84fb4dced140f4cb0b09a0217dec1058a43045020e0b22de304bdd381dc36971",
   "reference/browser/src/reads.mjs": "e5a167408f02babb1a57a5a862a1b730450dbb89225b21bfc8daa89cdf3e400b",
   "reference/browser/src/sha.mjs": "e353d96891952f56afeb5f45514186687fd9d1bb26bbef260cd29ae0e22eddce",
-  "reference/browser/src/store.mjs": "8176576150c02189ddb880b51a18b500e01d16e9d85686a3338bb540f5d310ca",
+  "reference/browser/src/store.mjs": "eadf3e4025085c58992e15e8bc12322165ff58198fcbcd71bf32c67d4cb7a1de",
   "reference/browser/src/worker.mjs": "ba4c1edb48907cd392d81f0b425132b4bd231cf99b326e5bcde7e832b2b04ae2",
   "reference/browser/test/browser_driver.mjs": "c6c3b8a99535c7b8d6fa7b6acfc4d9a44a79292332b90de2a35b3a35cd4348d6",
   "reference/browser/test/chrome.mjs": "8a0a4dd6a587fa41dfd46dd7f9e5aefb2c30e59c6c12bd7cc219fbd68813affd",
