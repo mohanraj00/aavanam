@@ -55,6 +55,14 @@ export const PARTIAL = new Set(['query_data', 'search', 'context_bundle', 'evide
   'render', 'compare', 'impact', 'snapshot_changes', 'list_items', 'search_text', 'semantic_search', 'item_history']);
 
 // An outcome that ends a call with an envelope and no items.
+// A check that needs an asynchronous step before the store can give its result, for example a signature check
+// of the Web Crypto API. `resolve()` does the step. Store.prototype.callChecked then runs the call again.
+export class Pending extends Error {
+  async resolve() {
+    throw new Error('Pending.resolve has no step');
+  }
+}
+
 export class Failure extends Error {
   constructor(status, reasons) {
     super(status);

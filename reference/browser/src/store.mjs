@@ -8,7 +8,7 @@ import { canonical, detached, digest, FormError, isDigest, isObject, obj, parse,
 import * as d from './descriptors.mjs';
 import { INDEX_PROFILE, LAYER_PROFILE, PROFILES, SIGNED_PROFILE } from './kinds.mjs';
 import {
-  envelope, fail, Failure, firstStatus, form, isCount, isRefs, isStr, isText, item, ok, reason, refused, RESERVED,
+  envelope, fail, Failure, firstStatus, Pending, form, isCount, isRefs, isStr, isText, item, ok, reason, refused, RESERVED,
   strict, summary,
 } from './common.mjs';
 
@@ -186,9 +186,24 @@ export class Store {
     } catch (e) {
       if (e instanceof Failure) return envelope(operation, e.status, e.reasons, [], context);
       this.rollback();
+      if (e instanceof Pending) throw e;
       if (globalThis.AAVANAM_DEBUG) throw e;
       return envelope(operation, 'failed', [reason('storage_error')], [], context);
     }
+  }
+
+  // Run a call. If a check needs an asynchronous step (a Pending error), do the step and run the call again.
+  // Each step keeps a result, so each round gets further. The store did not change in a round that stopped.
+  async callChecked(operation, request) {
+    for (let round = 0; round < 64; round++) {
+      try {
+        return this.call(operation, request);
+      } catch (e) {
+        if (!(e instanceof Pending)) throw e;
+        await e.resolve();
+      }
+    }
+    return envelope(operation, 'failed', [reason('storage_error')]);
   }
 
   // The reason of a check of the role, after STS-MAL-5 and before the request, or null.

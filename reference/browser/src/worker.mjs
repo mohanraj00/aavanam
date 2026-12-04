@@ -38,7 +38,7 @@ const methods = {
     return true;
   },
   async call(name, operation, value) {
-    return store(name).call(operation, request(value));
+    return store(name).callChecked(operation, request(value));
   },
   async close(name) {
     const s = store(name);

@@ -1,9 +1,11 @@
-// Unit tests of the modules that need no SQLite: SHA-256 against node:crypto, the JSON form checks, and the
-// kind table against the table of the Python reference store. Exit 1 if a test fails.
+// Unit tests of the modules that need no SQLite: SHA-256 against node:crypto, the JSON form checks, the kind
+// table against the table of the Python reference store, and the Ed25519 checks with each case of
+// conformance/signature-cases.json. Exit 1 if a test fails.
 //
 //   node reference/browser/test/unit.mjs
 
 import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import crypto from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -11,6 +13,8 @@ import { sha256 } from '../src/sha.mjs';
 import { canonical, parse } from '../src/jsontext.mjs';
 import { COMMON, KINDS } from '../src/kinds.mjs';
 import { cpCompare } from '../src/descriptors.mjs';
+import { Unchecked, validPublicKey, verify } from '../src/ed25519.mjs';
+import { isPublicKey, signaturePasses } from '../src/signed.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 let failed = 0;
@@ -62,6 +66,46 @@ print(json.dumps({'common': {f: [t, c, list(g)] for f, (t, c, g) in k.COMMON.ite
 const table = JSON.parse(python);
 check('the common fields agree with the Python table', JSON.stringify(table.common) === JSON.stringify(COMMON));
 check('the kind table agrees with the Python table', JSON.stringify(table.kinds) === JSON.stringify(KINDS));
+
+// A check of SGN-SIG-2 can need a step of the Web Crypto API first (Store.prototype.callChecked).
+async function settled(run) {
+  for (;;) {
+    try {
+      return run();
+    } catch (e) {
+      if (!(e instanceof Unchecked)) throw e;
+      await e.resolve();
+    }
+  }
+}
+
+const cases = JSON.parse(readFileSync(path.join(ROOT, 'conformance/signature-cases.json'), 'utf8'));
+const bytes = (text) => Uint8Array.from(Buffer.from(text, 'hex'));
+for (const c of cases.keys) check(`key: ${c.name}`, isPublicKey(c.public_key) === c.valid);
+for (const c of cases.raw) {
+  const got = await settled(() => verify(bytes(c.public_key), bytes(c.message), bytes(c.signature)));
+  check(`raw: ${c.name}`, got === c.passes);
+}
+for (const c of cases.documents) {
+  const document = parse(JSON.stringify(c.document));
+  check(`document: ${c.name}`, (await settled(() => signaturePasses(document, c.public_key))) === c.passes);
+}
+check('the identity point is not a valid public key', !validPublicKey(Uint8Array.from([1, ...Array(31).fill(0)])));
+check('a short key is not valid', !validPublicKey(new Uint8Array(31)));
+for (let k = 0; k < 4; k++) {
+  const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519');
+  const key = Uint8Array.from(publicKey.export({ format: 'der', type: 'spki' }).subarray(12));
+  const message = Uint8Array.from(crypto.randomBytes(40 + k));
+  const signature = Uint8Array.from(crypto.sign(null, message, privateKey));
+  check('a key of node:crypto is valid', validPublicKey(key));
+  check('a signature of node:crypto passes', await settled(() => verify(key, message, signature)));
+  const other = Uint8Array.from(message);
+  other[0] ^= 1;
+  check('a signature of other bytes fails', !(await settled(() => verify(key, other, signature))));
+  const high = Uint8Array.from(signature);
+  high[63] |= 0xf0; // S is more than L
+  check('a signature with a high S fails', !verify(key, message, high));
+}
 
 console.log(failed ? `${failed} failed` : 'all unit tests passed');
 process.exit(failed ? 1 : 0);
