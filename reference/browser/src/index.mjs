@@ -1,0 +1,5 @@
+// The browser reader of the device store. Import this module in a dedicated Worker (README).
+
+export { Store } from './store.mjs';
+import './imports.mjs';
+import './reads.mjs';
