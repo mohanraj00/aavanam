@@ -50,8 +50,7 @@ func isValues(v jsontext.Value) bool {
 
 // redistributionOf returns the redistribution value and the license value of an object (BUN-RED-2). No
 // value is inherited (BUN-RED-3).
-func redistributionOf(c *ops.Call, ref string, statements []read.Record) (string, jsontext.Value) {
-	desc, _ := c.Descriptor(ref)
+func redistributionOf(desc jsontext.Value, ref string, statements []read.Record) (string, jsontext.Value) {
 	if len(check.Payloads(desc)) == 0 {
 		return "no_payload", jsontext.Value{}
 	}
@@ -86,9 +85,20 @@ func canonEqual(a, b jsontext.Value) bool {
 }
 
 // Export is the operation `export` (BUN-EXP-1, BUN-EXP-2, BUN-RED-1 to BUN-RED-7, BUN-FLT-1 to BUN-FLT-4).
+// With the filter metadata profile and the option `with_filter_metadata`, the bundle also has one OverlaySet
+// with the overlays that give the filter values of the matched units (FMD-EXP-1 to FMD-EXP-3).
 func Export(c *ops.Call) envelope.Envelope {
-	c.Form("field_type", ops.Req("context", ops.IsStr), ops.Req("roots", ops.IsRefs), ops.Opt("permit", isPermit),
-		ops.Opt("filter", filter.IsFilter), ops.Opt("base_context", ops.IsStr)) // BUN-DLT-1
+	fields := []ops.Field{ops.Req("context", ops.IsStr), ops.Req("roots", ops.IsRefs), ops.Opt("permit", isPermit),
+		ops.Opt("filter", filter.IsFilter), ops.Opt("base_context", ops.IsStr)} // BUN-DLT-1
+	if c.Store.Profiles[kinds.FilterMetadataProfile] {
+		fields = append(fields, ops.Opt("with_filter_metadata", ops.IsBool)) // FMD-EXP-1
+	}
+	c.Form("field_type", fields...)
+	option, _ := c.Request.Get("with_filter_metadata")
+	withMetadata := option.Kind == jsontext.Bool && option.Bool
+	if _, hasFilter := c.Request.Get("filter"); withMetadata && !hasFilter {
+		ops.Fail("field_count") // FMD-EXP-1: the option needs a filter
+	}
 	permitValue, hasPermit := c.Request.Get("permit")
 	if hasPermit && ops.HasDuplicate(permitValue.Arr) {
 		ops.Fail("field_count") // KND-SCH-5
@@ -173,7 +183,22 @@ func Export(c *ops.Call) envelope.Envelope {
 	if outside := rc.Outside(roots...); len(outside) > 0 {
 		return stop("not_found", outside)
 	}
-	objects := ops.Sorted(c.Closure(roots...))
+	closure := c.Closure(roots...)
+	matchedRoots := roots
+	made := map[string]jsontext.Value{} // FMD-EXP-2: the OverlaySet that the export makes, and does not write
+	if withMetadata {
+		ref, desc, members := metadataSet(c, flt, roots, rc.Members())
+		made[ref] = desc
+		// FMD-EXP-3 rule 2: the closure of M is M, its members and the closure of each subject. The only
+		// reference of an overlay is its subject (BND-OVL-1), and each subject is a matched unit.
+		for _, m := range members {
+			closure[m] = struct{}{}
+		}
+		closure[ref] = struct{}{}
+		roots = append(slices.Clone(roots), ref)
+		sort.Strings(roots) // FMD-EXP-3 rule 1
+	}
+	objects := ops.Sorted(closure)
 	var statements []read.Record
 	for _, r := range read.Records(c, objects, "observation") {
 		if field(r.Desc, "observation_type").Str == redistribution {
@@ -189,7 +214,10 @@ func Export(c *ops.Call) envelope.Envelope {
 	withheld := map[string]bool{}
 	for n, r := range objects {
 		descs[n], _ = c.Descriptor(r)
-		values[n].redistribution, values[n].license = redistributionOf(c, r, statements)
+		if desc, ok := made[r]; ok {
+			descs[n] = desc // FMD-EXP-3 rule 3: M has no payload, so its redistribution value is no_payload
+		}
+		values[n].redistribution, values[n].license = redistributionOf(descs[n], r, statements)
 		// BUN-RED-4 and BUN-RED-5: the bytes of a withheld object
 		if hasPermit && values[n].redistribution != "no_payload" && !permit[values[n].redistribution] {
 			for _, p := range check.Payloads(descs[n]) {
@@ -276,7 +304,8 @@ func Export(c *ops.Call) envelope.Envelope {
 	matched := map[string]bool{}
 	if hasFilter {
 		bundle = append(bundle, jsontext.M("filter", flt)) // BUN-FLT-4
-		for _, r := range roots {
+		// FMD-EXP-3 rule 3: M and its members have matched false.
+		for _, r := range matchedRoots {
 			matched[r] = true
 		}
 	}
@@ -296,6 +325,36 @@ func Export(c *ops.Call) envelope.Envelope {
 	e := c.Envelope("ok", nil, items).WithContext(rc.ID)
 	e.Fields = append(e.Fields, jsontext.M("bundle", jsontext.O(bundle...)))
 	return e
+}
+
+// metadataSet returns the OverlaySet M of FMD-EXP-2, its revision and its members. The members are the
+// overlays of the read context about a matched unit with one or more filter keys in `values`. A filter has one
+// or more keys (DSC-FLT-8), and each matched unit has a value for each key, so M has one or more members.
+// Thus this descriptor is the normal form of M, and its revision is the revision that an import gives.
+func metadataSet(c *ops.Call, flt jsontext.Value, matched, members []string) (string, jsontext.Value, []string) {
+	keys := filter.Keys(flt)
+	isMatched := map[string]bool{}
+	for _, r := range matched {
+		isMatched[r] = true
+	}
+	var overlays []string
+	for _, ref := range members {
+		desc, ok := c.Descriptor(ref)
+		if !ok || check.Kind(desc) != "overlay" || !isMatched[field(desc, "subject").Str] {
+			continue
+		}
+		values := field(desc, "values")
+		if values.Kind != jsontext.Object {
+			continue
+		}
+		if slices.ContainsFunc(keys, func(k string) bool { _, has := values.Get(k); return has }) {
+			overlays = append(overlays, ref)
+		}
+	}
+	sort.Strings(overlays)
+	desc := jsontext.O(jsontext.M("descriptor_profile", jsontext.S(kinds.BaseProfile)), jsontext.M("kind", jsontext.S("overlay-set")),
+		jsontext.M("members", jsontext.Strings(overlays)))
+	return canon.Revision(desc), desc, overlays
 }
 
 // isManifest checks the fields that a bundle and the manifest of a raw bundle share (BUN-MAN-1, BUN-RAW-1,
