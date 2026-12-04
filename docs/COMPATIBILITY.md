@@ -115,6 +115,14 @@ Minor version 21 permits the status `incompatible` for `activate_set`. Only a de
 - A store that does not declare the profile has no requirement record. Its `activate_set` gives the results of minor version 20.
 - A pair of the record comes only from a statement with the field `requires` (SGN-SET-5). A store of an earlier minor version of the profile refuses such a statement with `failed` and `field_type`. Thus a set that activated before still activates, unless a later import adds a requirement.
 
+### Minor version 22 gives a limit to the size of a raw entry
+
+Minor version 22 adds BUN-RAW-6: the `size` of an entry of a raw bundle is less than 2 to the power of 63. A manifest with a larger `size` gives `failed` with `field_type` at step 2 of BUN-RAW-4. This is a compatible change. These are the reasons:
+
+- A payload section cannot have the bytes of such an entry. Thus on an earlier release, the import of such a raw bundle also gives `failed`, and the store does not change. Only the reason can change: an earlier release can give `digest_mismatch` for an earlier entry at step 3.
+- No raw form that a store makes has such an entry (BUN-RAW-3). Thus the raw form of each bundle that an earlier release exported imports with the same result (MIG-TRF-1).
+- The request forms, the statuses, the canonical form and the other bundle forms do not change. No vector outcome of an earlier release changes.
+
 ## The bundle forms
 
 Status: stable. Identities: `aavanam-bundle/v1` for the full form and the delta form, and `aavanam-bundle-raw/v1` for the raw form (document 11).

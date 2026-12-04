@@ -24,13 +24,14 @@ from decimal import Decimal
 
 from . import descriptors as d
 from . import ed25519
-from .jsontext import FormError, canonical, detached, digest, is_digest, is_ijson, number_value, parse, revision, valid_string
+from .jsontext import FormError, canonical, detached, digest, is_digest, is_ijson, loads, number_value, parse, revision, valid_string
 from .kinds import BASE_PROFILE, HASHED_TERMS, INDEX_PROFILE, LAYER_PROFILE, PROFILES, SIGNED_PROFILE, registered
 from .statuses import ORDER, REASON_STATUS, RESERVED
 
 BUNDLE_FORMAT = 'aavanam-bundle/v1'
 RAW_FORMAT = 'aavanam-bundle-raw/v1'  # BUN-RAW-1
 RAW_PIECE = 1 << 20  # the most bytes of one read of a payload section (BUN-RAW-4)
+RAW_SIZE = 1 << 63  # the limit of the size of an entry of a raw bundle (BUN-RAW-6)
 STATEMENT_FORMAT = 'aavanam-root-statement/v1'  # SGN-STM-1
 KEYS_FORMAT = 'aavanam-statement-keys/v1'  # SGN-KEY-4
 MAX_VERSION = 2**53 - 1  # the highest version of a key set (SGN-KEY-4)
@@ -563,6 +564,7 @@ def raw_parts(source, signed: bool = False) -> tuple[dict, dict[str, bytes]]:
     entries = manifest.get('payloads') if isinstance(manifest, dict) else None
     if not (is_manifest(manifest, RAW_FORMAT, signed) and isinstance(entries, list)
             and all(isinstance(e, dict) and set(e) == {'digest', 'size'} and is_digest(e['digest']) and is_count(e['size'])
+                    and e['size'] < RAW_SIZE  # BUN-RAW-6
                     for e in entries)
             and len({e['digest'] for e in entries}) == len(entries)
             and not set(manifest.get('withheld', [])) & {e['digest'] for e in entries}):
@@ -776,7 +778,7 @@ class Store:
                     raise ValueError(f'the collection already has the section {declared} (PUB-SEC-2)')
                 if declared is None:
                     for kind, text in self.db.execute("SELECT kind, descriptor FROM objects WHERE kind IN ('snapshot', 'layer')"):
-                        if json.loads(text, parse_float=number_value)[COLLECTION_FIELD[kind]] == collection:
+                        if loads(text, parse_float=number_value)[COLLECTION_FIELD[kind]] == collection:
                             raise ValueError(f'the collection already has a {kind} (PUB-SEC-2, LYR-DEF-5)')
                     self.db.execute('INSERT INTO sections VALUES (?, ?)', (collection, section))
                 self.db.execute('COMMIT')
@@ -805,7 +807,7 @@ class Store:
             row = self.db.execute('SELECT descriptor FROM objects WHERE ref = ?', (ref,)).fetchone()
             if row is None:
                 return self.device.descriptor(ref) if self.device else None  # BUN-IMP-8
-            self.cache[ref] = json.loads(row[0], parse_float=number_value)  # the same values as parse()
+            self.cache[ref] = loads(row[0], parse_float=number_value)  # the same values as parse(), at each depth
         return self.cache[ref]
 
     def kind(self, ref: str) -> str | None:
@@ -1040,14 +1042,47 @@ class Store:
         self.called = True
         context = (request.get('context') if isinstance(request, dict) and isinstance(request.get('context'), str)
                    and operation not in STORE_READS else None)  # LIF-ITM-4
+        # The store reads and checks a raw bundle before it takes a mutex. Thus a stream that gives its bytes
+        # slowly makes only this call wait, not the calls of other threads. The checks of BUN-RAW-4 use no state
+        # of the store. The checks before the request come first (STS-MAL-5), so the store reads no stream
+        # that such a check refuses.
+        parts = self.raw(request) if operation == 'import' and is_raw(request) and self.refusal(operation) is None else None
         # A local output store reads its device store, so it waits for a device call, for example an import (CTX-OPN-2).
         # The order is always the device store, then the output store.
         with self.device.mutex if self.device else contextlib.nullcontext(), self.mutex:
-            outer, self.parts = self.parts, None  # a call in a call has its own raw bundle
+            outer, self.parts = self.parts, parts  # a call in a call has its own raw bundle
             try:
                 return self.attempts(operation, method, request, context)
             finally:
                 self.parts = outer
+
+    def raw(self, source) -> tuple | Exception:
+        """The manifest and the bytes of a raw bundle (BUN-RAW-4), or the exception of its checks or of its read."""
+        try:
+            return raw_parts(source, SIGNED_PROFILE in self.profiles)
+        except Failure as f:
+            return f
+        except Exception as e:  # noqa: BLE001  the call gives storage_error for it (STS-MAL-1)
+            if self.debug:
+                raise
+            return e
+
+    def refusal(self, operation: str) -> str | None:
+        """The reason of a check of the role or of the mode, after STS-MAL-5 and before the request, or None.
+        The role and the mode do not change while the store is open."""
+        if self.role == 'device' and operation in WRITES:  # an import is permitted, also a second one (BUN-UPD-1)
+            return 'read_only_store'  # BUN-IMP-6
+        if operation.startswith('producer_') and self.role != 'writer':
+            return 'producer_section_absent'  # PRD-SEC-1
+        if (operation in ('remove', 'removals') and self.role != 'writer') or (operation == 'gc_collect' and self.role == 'output'):
+            return 'unsupported_role'  # REL-RMV-1, LIF-GC-1
+        if operation in ('activate_set', 'active_set') and self.role != 'device':
+            return 'unsupported_role'  # BUN-SET-1
+        if operation in TRUST_OPERATIONS and self.role != 'device':
+            return 'unsupported_role'  # SGN-PRF-4
+        if self._read_only and (operation in WRITES or operation in MODE_WRITES):
+            return 'read_only_mode'  # BUN-RO-3: after the role checks
+        return None
 
     def attempts(self, operation: str, method, request, context) -> dict:
         """Run the call until a run does not raise Stale. The caller has the mutexes."""
@@ -1075,18 +1110,8 @@ class Store:
         self.fresh()
         if self.device:  # the store reads the descriptors of its device store (BUN-IMP-8), also from its cache
             self.device.fresh()
-        if self.role == 'device' and operation in WRITES:  # an import is permitted, also a second one (BUN-UPD-1)
-            raise fail('read_only_store')  # BUN-IMP-6: after STS-MAL-5, before the request
-        if operation.startswith('producer_') and self.role != 'writer':
-            raise fail('producer_section_absent')  # PRD-SEC-1: after STS-MAL-5, before the request
-        if (operation in ('remove', 'removals') and self.role != 'writer') or (operation == 'gc_collect' and self.role == 'output'):
-            raise fail('unsupported_role')  # REL-RMV-1, LIF-GC-1: after STS-MAL-5, before the request
-        if operation in ('activate_set', 'active_set') and self.role != 'device':
-            raise fail('unsupported_role')  # BUN-SET-1: after STS-MAL-5, before the request
-        if operation in TRUST_OPERATIONS and self.role != 'device':
-            raise fail('unsupported_role')  # SGN-PRF-4: after STS-MAL-5, before the request
-        if self._read_only and (operation in WRITES or operation in MODE_WRITES):
-            raise fail('read_only_mode')  # BUN-RO-3: after the role checks, before request validation
+        if refused := self.refusal(operation):  # after STS-MAL-5, before the request
+            raise fail(refused)
         if not isinstance(request, dict) and not (operation == 'import' and is_raw(request)):  # BUN-RAW-4
             raise fail('field_type')
         return self.marked(detached(method(request)), request)  # a caller cannot change the cached descriptors (CTX-OPN-2)
@@ -1838,6 +1863,8 @@ class Store:
         if is_raw(request):
             if self.parts is None:  # a stream gives its bytes one time, so a later run of the call uses these parts
                 self.parts = raw_parts(request, signed)  # BUN-RAW-4; then the import of its bundle (BUN-RAW-5)
+            if isinstance(self.parts, Exception):  # the read before the mutex failed (Store.call)
+                raise self.parts
             bundle, data = detached(self.parts[0]), dict(self.parts[1])
         else:
             bundle = request.get('bundle')
@@ -2721,7 +2748,7 @@ class Store:
         for store in (self, self.output) if self.output else (self,):
             for (text,) in store.db.execute('SELECT descriptor FROM objects'):
                 if digests is None or any(k in text for k in digests):  # the text of a descriptor has each digest that it names
-                    named |= {p['digest'] for p in d.payloads(json.loads(text))}
+                    named |= {p['digest'] for p in d.payloads(loads(text))}
         have = {k for (k,) in self.db.execute('SELECT digest FROM blobs')}
         dropped = sorted((have if digests is None else have & set(digests)) - named)
         self.db.executemany('DELETE FROM blobs WHERE digest = ?', [(k,) for k in dropped])

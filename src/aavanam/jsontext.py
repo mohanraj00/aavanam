@@ -58,13 +58,108 @@ def valid_string(text: str) -> bool:
     return not any(0xFDD0 <= ord(c) <= 0xFDEF or ord(c) & 0xFFFE == 0xFFFE for c in text)
 
 
+_SPACE = re.compile(r'[ \t\n\r]*')
+_NUMBER = re.compile(r'(-?(?:0|[1-9][0-9]*))(\.[0-9]+)?([eE][-+]?[0-9]+)?')  # the number of the C scanner of json
+_LITERALS = (('null', None), ('true', True), ('false', False))
+_CONSTANTS = ('NaN', 'Infinity', '-Infinity')
+
+
+def deep_loads(text: str, object_pairs_hook=dict, parse_float=float, parse_int=int, parse_constant=None):
+    """Return the value of a JSON text as json.loads does, with an explicit stack and no recursion.
+
+    json.loads raises RecursionError for a text with deep nesting. This function accepts the same texts and gives
+    the same values, and it raises ValueError for each text that json.loads refuses with ValueError. It is slower,
+    so it is only for a text that json.loads cannot read (STS-MAL-3 step 1 gives no limit of the depth).
+    """
+    if text.startswith('\ufeff'):
+        raise ValueError('a JSON text does not start with a byte order mark')
+    scan = json.decoder.scanstring
+    stack: list[list] = []  # one frame for each open object or list: [is_object, items, key]
+    i = _SPACE.match(text, 0).end()
+    while True:
+        c = text[i:i + 1]
+        if c == '"':
+            value, i = scan(text, i + 1, True)
+        elif c in ('{', '['):
+            i = _SPACE.match(text, i + 1).end()
+            if text[i:i + 1] == ('}' if c == '{' else ']'):
+                value, i = (object_pairs_hook([]) if c == '{' else []), i + 1
+            else:
+                stack.append([c == '{', [], None])
+                if c == '{':
+                    i = _key(text, i, stack[-1])
+                continue
+        else:
+            value, i = _scalar(text, i, parse_float, parse_int, parse_constant)
+        while True:  # put the value in its container, and close each container that ends
+            i = _SPACE.match(text, i).end()
+            if not stack:
+                if i != len(text):
+                    raise ValueError('extra data after the JSON value')
+                return value
+            frame = stack[-1]
+            frame[1].append((frame[2], value) if frame[0] else value)
+            c = text[i:i + 1]
+            if c == ('}' if frame[0] else ']'):
+                stack.pop()
+                value, i = (object_pairs_hook(frame[1]) if frame[0] else frame[1]), i + 1
+                continue
+            if c != ',':
+                raise ValueError('expected a comma or the end of a container')
+            i = _SPACE.match(text, i + 1).end()
+            if frame[0]:
+                i = _key(text, i, frame)
+            break
+
+
+def _key(text: str, i: int, frame: list) -> int:
+    """Read a key and its colon into the frame of an object. Return the position of its value."""
+    if text[i:i + 1] != '"':
+        raise ValueError('expected a key in double quotes')
+    frame[2], i = json.decoder.scanstring(text, i + 1, True)
+    i = _SPACE.match(text, i).end()
+    if text[i:i + 1] != ':':
+        raise ValueError('expected a colon')
+    return _SPACE.match(text, i + 1).end()
+
+
+def _scalar(text: str, i: int, parse_float, parse_int, parse_constant):
+    """Read a literal, a number or a constant at the position. Return the value and the next position."""
+    for word, value in _LITERALS:
+        if text.startswith(word, i):
+            return value, i + len(word)
+    m = _NUMBER.match(text, i)
+    if m:
+        whole, fraction, exponent = m.groups()
+        if fraction or exponent:
+            return parse_float(whole + (fraction or '') + (exponent or '')), m.end()
+        return parse_int(whole), m.end()
+    for word in _CONSTANTS:
+        if text.startswith(word, i):
+            if parse_constant is None:
+                return float(word), i + len(word)
+            return parse_constant(word), i + len(word)
+    raise ValueError('expected a JSON value')
+
+
+def loads(text: str, **hooks):
+    """json.loads, also for a text whose depth is more than json.loads can read."""
+    try:
+        return json.loads(text, **hooks)
+    except RecursionError:
+        return deep_loads(text, **hooks)
+
+
 def parse(text: str):
     """Return the value of a JSON text. Raise FormError with the codes of the first check that fails."""
     duplicates, outside = [], []
 
     def pairs(items):
-        keys = [k for k, _ in items]
-        duplicates.extend(k for i, k in enumerate(keys) if k in keys[:i])
+        seen = set()
+        for k, _ in items:  # a set, so the check is linear in the number of keys
+            if k in seen:
+                duplicates.append(k)
+            seen.add(k)
         return dict(items)
 
     def number(s):
@@ -82,9 +177,15 @@ def parse(text: str):
     def constant(s):
         raise ValueError(s)  # NaN and Infinity are not JSON
 
+    hooks = {'object_pairs_hook': pairs, 'parse_float': number, 'parse_int': integer, 'parse_constant': constant}
     try:
-        value = json.loads(text, object_pairs_hook=pairs, parse_float=number, parse_int=integer, parse_constant=constant)
-    except (ValueError, RecursionError):
+        try:
+            value = json.loads(text, **hooks)
+        except RecursionError:  # a text with deep nesting is still a JSON text (STS-MAL-3 step 1)
+            duplicates.clear()
+            outside.clear()
+            value = deep_loads(text, **hooks)
+    except ValueError:
         raise FormError(['malformed_json']) from None
     if duplicates:
         raise FormError(['duplicate_key'] * len(duplicates))
