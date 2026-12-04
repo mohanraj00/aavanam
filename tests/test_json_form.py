@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import contextlib
+import io
 import json
 import os
 import random
@@ -11,6 +12,7 @@ import unittest
 
 from support import BASE, Store, payload, put_ref, revision
 
+from aavanam import integrity
 from aavanam.jsontext import FormError, deep_loads, parse
 
 DEPTH = 300000  # more than json.loads reads with no RecursionError
@@ -87,6 +89,11 @@ class JsonFormTest(unittest.TestCase):
                 snap = store.call('create_snapshot', {'collection': 'sample-manual', 'units': [unit]})
                 self.assertEqual(snap['status'], 'ok', snap['reasons'])
                 root = snap['items'][0]['ref']
+            out = io.StringIO()  # the integrity check reads the deep descriptor: 4 objects, and the payload of the artifact
+            self.assertEqual(integrity.main([path], out), 0)
+            report = json.loads(out.getvalue())
+            self.assertEqual(report['counts'], {'snapshots': 1, 'objects': 4, 'payloads': 1, 'withheld': 0, 'removed': 0})
+            self.assertEqual(report['problems'], [])
             with contextlib.closing(Store(path, debug=True)) as store:  # a new open reads the stored text
                 context = store.call('open_context', {'roots': [root]})['context']
                 self.assertEqual(store.call('get', {'context': context, 'refs': [doc]})['status'], 'ok')
