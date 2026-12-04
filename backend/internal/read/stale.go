@@ -8,12 +8,25 @@ import (
 	"github.com/mohanraj00/aavanam/backend/core/ops"
 )
 
+// staleMaxRefs is the default and the largest `max_refs` of `stale_inputs` (CHG-STL-1).
+const staleMaxRefs = 10000
+
+// isMaxRefs tells if a value is a correct `max_refs`: an integer from 1 to staleMaxRefs (CHG-STL-1).
+func isMaxRefs(v jsontext.Value) bool {
+	n, ok := v.Int()
+	return ok && n >= 1 && n <= staleMaxRefs
+}
+
 // identity is the kind and the logical ID of an object (IDN-LOG-1).
 type identity struct{ kind, logicalID string }
 
-// StaleInputs is the operation `stale_inputs` (CHG-STL-1 to CHG-STL-7).
+// StaleInputs is the operation `stale_inputs` (CHG-STL-1 to CHG-STL-8).
 func StaleInputs(c *ops.Call) envelope.Envelope {
-	c.Form("field_type", ops.Req("context", ops.IsStr), ops.Req("lock", ops.IsRef)) // CHG-STL-1
+	c.Form("field_type", ops.Req("context", ops.IsStr), ops.Req("lock", ops.IsRef), ops.Opt("max_refs", isMaxRefs)) // CHG-STL-1
+	maxRefs := int64(staleMaxRefs)
+	if v, has := c.Request.Get("max_refs"); has {
+		maxRefs = count(v)
+	}
 	rc := c.Context()
 	lock := str(c.Request, "lock")
 	desc, ok := c.Descriptor(lock) // a local output store also has the objects of its device store (BUN-IMP-8)
@@ -44,6 +57,7 @@ func StaleInputs(c *ops.Call) envelope.Envelope {
 	var refs []string
 	byRef := map[string]envelope.Item{}
 	revised := map[string]struct{}{}
+	var total int64                       // the count of CHG-STL-8
 	byIdentity := map[identity][]string{} // the members of the current closure by kind and logical ID, read one time
 	for y := range current {
 		s.check()
@@ -56,10 +70,15 @@ func StaleInputs(c *ops.Call) envelope.Envelope {
 		if _, in := current[x]; in {
 			continue
 		}
-		var revisions []string
+		var same []string
 		if id, has := s.identity(x); has {
-			revisions = append(revisions, byIdentity[id]...)
+			same = byIdentity[id]
 		}
+		total += 1 + int64(len(same))
+		if total > maxRefs { // CHG-STL-8: stop before the store copies the revisions and builds the rest of the items
+			return result(c, rc, nil, true)
+		}
+		revisions := append([]string(nil), same...)
 		refs = append(refs, x)
 		if len(revisions) > 0 {
 			sort.Strings(revisions)
@@ -79,6 +98,9 @@ func StaleInputs(c *ops.Call) envelope.Envelope {
 		_, before := covered[y]
 		_, revision := revised[y]
 		if !before && !revision {
+			if total++; total > maxRefs { // CHG-STL-8
+				return result(c, rc, nil, true)
+			}
 			refs = append(refs, y)
 			byRef[y] = item(m("ref", jsontext.S(y)), m("kind", jsontext.S(s.kind(y))), m("change", jsontext.S("added")))
 		}

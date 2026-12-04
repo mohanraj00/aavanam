@@ -48,7 +48,7 @@ In these two cases, the result has no items (STS-ENV-3 rule 1).
 
 ### Stale derived inputs
 
-**CHG-STL-1.** The request of `stale_inputs` has the fields `context` (CTX-OPN-3) and `lock`, one reference. It has no other field. If a field does not agree with this clause, the result has status `failed` and reason `field_type`. The operation is in the base profile from minor version 23.
+**CHG-STL-1.** The request of `stale_inputs` has the fields `context` (CTX-OPN-3) and `lock`, one reference. It can also have the field `max_refs`, an integer from 1 to 10000. The default is 10000. It has no other field. If a field does not agree with this clause, the result has status `failed` and reason `field_type`. The operation is in the base profile from minor version 23.
 
 **CHG-STL-2.** If the form is correct, the store checks the read context (CTX-OPN-3, CTX-LIF-2). Then it checks the lock in this order, and stops at the first check that fails:
 
@@ -81,6 +81,8 @@ In a read context with no layer, C is the part of the read context that the coun
 2. An object X of L that is not in C, if no item of rule 1 applies to X. The item has the field `change` with the value `removed`.
 3. An object Y of C that is not in L, if Y is not in the `revisions` of an item of rule 1. The item has the field `change` with the value `added`.
 
-Each item has status `ok` and the fields `ref`, `kind` and `change`. `ref` is X or Y. The `kind` of a removed object is the `kind` of its removal record (REL-RMV-5). The order of the items is `ref`, in ascending string order. An object in both L and C gives no item.
+Each item has status `ok` and the fields `ref`, `kind` and `change`. `ref` is X or Y. The `kind` of a removed object is the `kind` of its removal record (REL-RMV-5). The order of the items is `ref`, in ascending string order. An object in both L and C gives no item. CHG-STL-8 limits the size of this result.
 
 **CHG-STL-7.** A result with status `ok` and no items states only that the covered closure of the lock is the same in the read context. It does not state that a derived output of the lock is correct or current (CHG-SEL-4, CHG-IMP-5, LCK-CMPL-3). `revised` states only that C has a different revision with the same kind and logical ID. It does not state that one revision is later than the other (IDN-LOG-3). The store does not read or run a payload to make the result, and the store does not change. A device store and a writer store give the same result for the same lock and a read context with the same members (BUN-CLS-3).
+
+**CHG-STL-8.** The count of the result of CHG-STL-6 is the number of its items plus the number of the entries of each `revisions` list. If the count is more than `max_refs` (CHG-STL-1), a declared bound stopped the operation. The operation does not permit `partial`, so the result has status `failed` and reason `incomplete_result`, with no items (STS-ENV-3 rule 3). The store does not give a part of the items, because a part of the list can look like a full list (CHG-STL-7). The default makes sure that each result has a bound, also for a request with no `max_refs`.
