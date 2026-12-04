@@ -8,8 +8,8 @@ import { canonical, detached, digest, FormError, isDigest, isObject, obj, parse,
 import * as d from './descriptors.mjs';
 import { INDEX_PROFILE, LAYER_PROFILE, PROFILES, SIGNED_PROFILE } from './kinds.mjs';
 import {
-  envelope, fail, failList, Failure, firstStatus, form, isCount, isRefs, isStr, isText, item, ok, reason, refused, RESERVED,
-  strict, summary, Unparsed,
+  envelope, fail, failList, Failure, firstStatus, Pending, form, isCount, isRefs, isStr, isText, item, ok, reason,
+  refused, RESERVED, strict, summary, Unparsed,
 } from './common.mjs';
 
 const { has } = d;
@@ -64,6 +64,10 @@ class Members extends Set {
 
 // The extension points: other modules add operations and helpers to the Store prototype.
 export const operations = obj();
+
+// The most runs of one call in callChecked. An import checks the signature of one statement, and
+// rotate_statement_keys checks one key set, so a call needs at most two runs. The limit stops a loop.
+const MAX_RUNS = 4;
 
 export class Store {
   // `db` is a connection of db.mjs. `profiles` are the declared profiles (LYR-PRF-1). `clock` gives the time in ms.
@@ -187,9 +191,25 @@ export class Store {
     } catch (e) {
       if (e instanceof Failure) return envelope(operation, e.status, e.reasons, [], context);
       this.rollback();
+      if (e instanceof Pending) throw e;
       if (globalThis.AAVANAM_DEBUG) throw e;
       return envelope(operation, 'failed', [reason('storage_error')], [], context);
     }
+  }
+
+  // Run a call. If a check needs an asynchronous step (a Pending error), do the step and run the call again.
+  // Each step keeps a result, so each run gets further. The store did not change in a run that stopped. A call
+  // with one signature check runs twice. After MAX_RUNS runs, the call gives storage_error.
+  async callChecked(operation, request) {
+    for (let run = 0; run < MAX_RUNS; run++) {
+      try {
+        return this.call(operation, request);
+      } catch (e) {
+        if (!(e instanceof Pending)) throw e;
+        await e.resolve();
+      }
+    }
+    return envelope(operation, 'failed', [reason('storage_error')]);
   }
 
   // The reason of a check of the role, after STS-MAL-5 and before the request, or null.

@@ -7,16 +7,19 @@ This folder has a reference reader of the device store for a web browser. It is 
 The reader is a device store of document 11 with no local output store (BUN-IMP-5). It has these operations:
 
 - `import`, of a bundle and of a raw bundle (BUN-IMP, BUN-RAW, BUN-DLT), with the checks of the device store;
+- `declare_statement_root` and `rotate_statement_keys` (document 26, profile `aavanam/signed-bundle/v1`);
+- `activate_set` and `active_set` (BUN-SET), with the requirement check of SGN-SET-3;
+- `gc_collect`, with the retained roots of BUN-RMV-4 (rules 1, 3 and 4: the reader has no local output store);
 - `open_context` and `close_context` (document 08);
 - `get`, `read`, `search_text`, `list_items` and `query_data` (documents 09 and 20).
-
-The reader does not have the signed bundle profile `aavanam/signed-bundle/v1` (document 26) or the active set (BUN-SET) yet. A store with the signed bundle profile fails to open, and `activate_set` and `active_set` give `unsupported_operation`.
 
 `put`, `create_snapshot`, `create_candidate` and `publish` give `read_only_store` (BUN-IMP-6). Each other operation of the base profile gives `unsupported_operation`: for example the locks, `export` and `evidence`. A device store has one local output store, so the reader is not a complete device store. It does not declare the layout profile `aavanam/device-sqlite/v1` (DEV-LAY-1).
 
 The file `passing.txt` names the conformance vectors that the reader passes. The browser job of CI runs them in headless Chrome.
 
-The vectors `migration/device-read-only-*` are not in the list. Each one opens a device store from the stored form of an earlier release, the two SQLite files of DEV-LAY-1, in read-only mode (DEV-RO-1). The reader has no such stored form, so its driver gives `restored: false` for `restore`, and the store cannot get to read-only mode.
+The vectors `migration/device-read-only-*` and `migration/output-read-only-*` are not in the list. Each one opens a device store from the stored form of an earlier release, the two SQLite files of DEV-LAY-1, in read-only mode (DEV-RO-1). The reader has no such stored form, so its driver gives `restored: false` for `restore`, and the store cannot get to read-only mode.
+
+The guide [docs/how-to/read-in-a-browser.md](../../docs/how-to/read-in-a-browser.md) gives the procedure. The size and speed note is in [bench/README.md](bench/README.md).
 
 ## Use
 
@@ -26,7 +29,7 @@ Run the reader in a page of a secure context, for example `https://` or `http://
 import { Reader } from './reference/browser/src/reader.mjs';
 
 const reader = await Reader.start({ sqlite: '/sqlite/jswasm/sqlite3.mjs' });
-await reader.open('person-a');
+await reader.open('person-a', { profiles: ['aavanam/signed-bundle/v1'] });
 await reader.call('person-a', 'import', rawBundleBytes);
 const context = await reader.call('person-a', 'open_context', { roots: [snapshotRef] });
 const found = await reader.call('person-a', 'search_text', { context: context.context, query: 'river' });
@@ -42,6 +45,7 @@ await reader.remove('person-b');
 ## Security
 
 - Each bundle comes from a source that the application does not control. The reader applies each check of the device store before a write. It parses each JSON text with its own parser. Each object that it makes has no prototype, so a key such as `__proto__` is a plain member.
+- The Web Crypto API does each Ed25519 signature check (`crypto.subtle.verify`). The reader does the public key check of SGN-SIG-3 itself, with the steps of `ValidPublicKey` in `backend/signature/signature.go`, and it refuses an `S` that is not less than `L` before the Web Crypto check. The store is synchronous, so a call with a signature check runs again after the Web Crypto step (`Store.prototype.callChecked`). The store does not change in the first run.
 - The reader does not encrypt a store. On a shared browser, the application must encrypt each store at rest, or keep the stores of different people apart by other means.
 - The reader keeps the SQLite file with `secure_delete` on, so a deleted row leaves no bytes in a free page. OPFS can keep removed bytes on the disk until the browser reuses the space. The browser controls this.
 
@@ -52,10 +56,13 @@ await reader.remove('person-b');
 | `src/reader.mjs` | The page API: one Worker and one promise for each call |
 | `src/worker.mjs`, `src/opfs.mjs` | The Worker, and the named stores on OPFS (VFS `opfs-sahpool`) |
 | `src/store.mjs`, `src/imports.mjs`, `src/reads.mjs` | The device store: contexts, import and reads |
-| `src/jsontext.mjs`, `src/sha.mjs` | JSON form checks and the canonical form, and SHA-256 |
+| `src/signed.mjs`, `src/activeset.mjs` | The signed bundle profile (trust state, statement checks) and the active set |
+| `src/gc.mjs` | `gc_collect` of a device store with no local output store |
+| `src/jsontext.mjs`, `src/sha.mjs`, `src/ed25519.mjs` | JSON form checks and the canonical form, SHA-256, and the Ed25519 check |
 | `src/descriptors.mjs`, `src/kinds.mjs`, `src/common.mjs` | The descriptor checks, the kind table, envelopes and request checks |
 | `sqlite-wasm.json`, `fetch_sqlite.mjs` | The pinned SQLite WebAssembly build, and its download with the SHA-256 check |
 | `test/` | The conformance drivers, the test page and the test of the named stores |
+| `bench/` | The size and speed note, with its bundle generator and its bench script |
 
 ## Tests
 
