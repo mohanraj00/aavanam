@@ -123,7 +123,13 @@ export async function start({ page = 'test/page.html' } = {}) {
     chrome.kill();
     await new Promise((r) => chrome.once('exit', r)).catch(() => {});
     server.close();
-    rmSync(profile, { recursive: true, force: true });
+    // Child processes of Chrome can write to the profile after the main process exits, so the removal tries
+    // again (ENOTEMPTY). A profile that stays is a temporary folder, not a failed test.
+    try {
+      rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    } catch (e) {
+      process.stderr.write(`chrome.mjs: the profile ${profile} stays: ${e.message}\n`);
+    }
   }
   return { evaluate, close, origin };
 }

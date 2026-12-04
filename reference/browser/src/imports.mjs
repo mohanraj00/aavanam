@@ -109,6 +109,7 @@ Store.prototype.deferredFailures = function deferredFailures(objects, blobs) {
   const fresh = new Map([...blobs].filter(([k]) => this.rawBlob(k) === null));
   const lookup = (r) => objects.get(r) ?? this.descriptor(r);
   const dataOf = (k) => (fresh.has(k) ? fresh.get(k) : this.rawBlob(k));
+  const hashes = new Map();
   const found = new Map();
   let carriers = null; // the digest of a payload, then the objects that carry it, in the order of `objects`
   const carriersOf = (key) => {
@@ -130,7 +131,7 @@ Store.prototype.deferredFailures = function deferredFailures(objects, blobs) {
       if (desc.kind === 'excerpt') needed.add(lookup(desc.parent).payload.digest);
       const absent = new Set([...needed].filter((k) => dataOf(k) === null));
       try {
-        stepPayloads(desc, lookup, dataOf, false, absent);
+        stepPayloads(desc, lookup, dataOf, false, absent, hashes);
         stepContent(desc, lookup, dataOf, false, absent);
       } catch (e) {
         if (!(e instanceof d.Refusal)) throw e;
@@ -152,10 +153,11 @@ Store.prototype.write = function write(objects, blobs, withheld, imported, requi
     if (withheld.size) { // BUN-IMP-11: bytes can arrive after the first absence check
       const lookup = (r) => objects.get(r) ?? this.descriptor(r);
       const dataOf = (k) => (blobs.has(k) ? blobs.get(k) : this.rawBlob(k));
+      const hashes = new Map();
       const found = new Map();
       for (const [ref, desc] of objects) {
         try {
-          stepPayloads(desc, lookup, dataOf, true, withheld);
+          stepPayloads(desc, lookup, dataOf, true, withheld, hashes);
           stepContent(desc, lookup, dataOf, true, withheld);
         } catch (e) {
           if (!(e instanceof d.Refusal)) throw e;
