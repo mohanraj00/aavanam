@@ -18,7 +18,7 @@ Aavanam puts the document, the table and the evidence that links them into one i
 
 ## Try it
 
-You need Python 3.14 or later, because the CI tests only Python 3.14. There are no other dependencies: the store uses the SQLite module that ships with Python. This README describes release 1.0.0.
+You need Python 3.14 or later, because the CI tests only Python 3.14. There are no other dependencies: the store uses the SQLite module that ships with Python. This README describes release 1.1.0.
 
 ```bash
 git clone https://github.com/mohanraj00/aavanam && cd aavanam
@@ -122,11 +122,11 @@ A changed byte is a new object, so a new table means a new snapshot. A context t
 - [examples/](examples/README.md): complete examples, from a clean install of the package.
 - [docs/STATUS.md](docs/STATUS.md): the status and the vector result of each implementation.
 - [CHANGELOG.md](CHANGELOG.md): the contents and the known limits of each release.
-- [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md): the compatibility statement for 1.0.0. It tells which contracts are stable and what a later 1.x release can change.
+- [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md): the compatibility statement for the 1.x series. It tells which contracts are stable and what a later 1.x release can change.
 
 ## Where it stands
 
-Version 1.0.0 is the current version, and it is the first stable release. On the main branch, all 27 contract documents are normative. Version 1.0.0 adds document 25, the migration rules between versions, and a release store of 0.6.0 that the vectors read. Document 26, the signed root statement of a bundle, and document 27, the filter metadata profile, are new after version 1.0.0. [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md) tells which contracts are stable.
+Version 1.1.0 is the current version. Version 1.0.0 is the first stable release. In version 1.1.0, all 27 contract documents are normative. Version 1.1.0 adds document 26, the signed root statement of a bundle, and document 27, the filter metadata profile. [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md) tells which contracts are stable.
 
 | Fact | Value |
 |---|---|
