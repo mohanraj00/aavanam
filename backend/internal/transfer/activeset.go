@@ -6,8 +6,8 @@ import (
 	"github.com/mohanraj00/aavanam/backend/core/check"
 	"github.com/mohanraj00/aavanam/backend/core/envelope"
 	"github.com/mohanraj00/aavanam/backend/core/jsontext"
-	"github.com/mohanraj00/aavanam/backend/core/kinds"
 	"github.com/mohanraj00/aavanam/backend/core/ops"
+	"github.com/mohanraj00/aavanam/backend/internal/read"
 )
 
 // isSetID is the test of the field `set_id`: a string with one or more characters (BUN-SET-2).
@@ -19,7 +19,7 @@ func setOutcome(c *ops.Call, root string) (envelope.Item, bool) {
 	switch kind := c.Kind(root); {
 	case kind == "":
 		return envelope.Refused([]string{"unknown_ref"}, root), true
-	case kind == "knowledge-unit", kind == "snapshot", kind == "retrieval-index" && c.Store.Profiles[kinds.IndexProfile]:
+	case read.RootKind(c, kind):
 	default:
 		return envelope.Refused([]string{"unsupported_target_kind"}, root), true // the roots of CTX-OPN-1
 	}

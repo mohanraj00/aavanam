@@ -1,8 +1,3 @@
 # The vectors that a Go implementation does not pass yet. The reference implementation in src/ passes each of them.
 # tools/check_project.py reads this file: a vector must be in the lists of each Go implementation or in this file.
 # A line that ends with /** names each vector of a folder. Remove a line when each Go implementation lists its vectors.
-# The filter metadata profile (document 27): the Go stores declare it in a later change (#203).
-filter-metadata/**
-filters/export-filter-device-refilter-no-metadata
-filters/export-filter-metadata-unknown
-filters/open-context-overlay-set-root

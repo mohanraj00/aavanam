@@ -51,7 +51,8 @@ def main(image, command):
     status = 1
     try:
         # The service declares its profile at start. A vector uses the base profile or one optional profile.
-        for profile in ('', 'aavanam/layer/v1', 'aavanam/semantic-index/v1', 'aavanam/signed-bundle/v1'):
+        for profile in ('', 'aavanam/layer/v1', 'aavanam/semantic-index/v1', 'aavanam/signed-bundle/v1',
+                        'aavanam/filter-metadata/v1'):
             flags = ['--profile', profile] if profile else []
             container = docker('run', '-d', *network_args, '-p', '127.0.0.1::8437', '-e', 'AAVANAM_PG_DSN',
                                image, '--read-addr', '0.0.0.0:8437', '--context-life', '0', *flags,
