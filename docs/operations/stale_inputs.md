@@ -1,6 +1,6 @@
 # `stale_inputs`
 
-This page describes release 1.1.0. The operation is new in minor version 23 of the base profile. Contract: [document 12](../contracts/12-change-and-impact.md), CHG-STL-1 to CHG-STL-7.
+This page describes release 1.1.0. The operation is new in minor version 23 of the base profile. Contract: [document 12](../contracts/12-change-and-impact.md), CHG-STL-1 to CHG-STL-8.
 
 Compare the covered closure of a lock with a read context, for example the context of a later snapshot.
 
@@ -10,6 +10,7 @@ Compare the covered closure of a lock with a read context, for example the conte
 |---|---|
 | `context` | The identity of the context. |
 | `lock` | The reference of an `execution-lock` or a `build-lock`. |
+| `max_refs` | Optional. An integer from 1 to 10000. The default is 10000. The largest count of references in the result. |
 
 ## Example
 
@@ -38,10 +39,13 @@ One item for each difference, in reference order, with the fields `ref`, `kind` 
 
 No items states only that the covered closure did not change. It does not state that a derived output is correct.
 
+The count of the result is the number of items plus the number of entries in each `revisions` list. If the count is more than `max_refs`, the result has no items (CHG-STL-8).
+
 ## Typed reasons
 
 - `unknown_ref`: The lock is not in the store. On a device, send the call to the local output store, which has the lock.
 - `unsupported_target_kind`: The reference is not a lock.
 - `not_in_context`: A root of the lock has no counterpart in the context.
+- `incomplete_result`: The result has more references than `max_refs`. The store gives no part of the items.
 
 Each operation can also give the reasons of a malformed request (STS-MAL-1). See [the index](README.md#typed-reasons).

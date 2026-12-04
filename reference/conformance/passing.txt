@@ -285,6 +285,10 @@ impact/stale-added-ok
 impact/stale-changes-ok
 impact/stale-device-ok
 impact/stale-layered-ok
+impact/stale-max-refs-above-default
+impact/stale-max-refs-exceeded
+impact/stale-max-refs-malformed
+impact/stale-max-refs-ok
 impact/stale-malformed
 impact/stale-not-a-lock
 impact/stale-removed-object-ok

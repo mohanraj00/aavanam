@@ -8,6 +8,7 @@ import (
 
 	"github.com/mohanraj00/aavanam/backend/core/canon"
 	"github.com/mohanraj00/aavanam/backend/core/check"
+	"github.com/mohanraj00/aavanam/backend/core/envelope"
 	"github.com/mohanraj00/aavanam/backend/core/jsontext"
 	"github.com/mohanraj00/aavanam/backend/core/memstore"
 	"github.com/mohanraj00/aavanam/backend/core/ops"
@@ -141,5 +142,51 @@ func TestStaleInputsStopsAtTheDeadline(t *testing.T) {
 	out := store.Call(past, jsontext.S("stale_inputs"), request)
 	if out.Status != "failed" || len(out.Reasons) != 1 || out.Reasons[0].Code != "deadline_exceeded" {
 		t.Errorf("stale_inputs past the deadline: %s", out.JSON())
+	}
+}
+
+// `max_refs` bounds the result of `stale_inputs`: the count is the items plus the revisions (CHG-STL-8).
+// A value that is not an integer from 1 to 10000 gives `field_type` (CHG-STL-1).
+func TestStaleInputsMaxRefs(t *testing.T) {
+	r := ops.NewRegistry()
+	read.Register(r)
+	write.Register(r)
+	store := ops.New(ops.Writer, memstore.New(), r)
+	bs1 := `{` + profile + `,"kind":"binding-set","logical_id":"bindings:rule-1"}`
+	bs2 := `{` + profile + `,"bindings":{},"kind":"binding-set","logical_id":"bindings:rule-1"}`
+	unit2 := `{` + profile + `,"kind":"knowledge-unit","logical_id":"rule-1","binding_set":"` + ref(t, bs2) + `"}`
+	snapshot := `{` + profile + `,"kind":"snapshot","collection":"c","units":["` + ref(t, unit2) + `"]}`
+	lock := `{` + profile + `,"kind":"execution-lock","binding_set":"` + ref(t, bs1) +
+		`","consumer":"sample-index","completeness":"aavanam/closure-only/v1"}`
+	var texts []string
+	for _, d := range []string{bs1, bs2, unit2, snapshot, lock} {
+		texts = append(texts, string(canon.AppendString(nil, d)))
+	}
+	if out := store.Call(context.Background(), jsontext.S("put"), []byte(`{"descriptors":[`+strings.Join(texts, ",")+`]}`)); out.Status != "ok" {
+		t.Fatalf("put: %s", out.JSON())
+	}
+	opened := store.Call(context.Background(), jsontext.S("open_context"), []byte(`{"roots":["`+ref(t, snapshot)+`"]}`))
+	if opened.Status != "ok" {
+		t.Fatalf("open_context: %s", opened.JSON())
+	}
+	call := func(extra string) envelope.Envelope {
+		return store.Call(context.Background(), jsontext.S("stale_inputs"),
+			[]byte(`{"context":"`+opened.Context.Str+`","lock":"`+ref(t, lock)+`"`+extra+`}`))
+	}
+	full := call("")
+	if full.Status != "ok" || len(full.Items) != 1 { // bs1 is revised by bs2: the count is 2
+		t.Fatalf("stale_inputs: %s", full.JSON())
+	}
+	if out := call(`,"max_refs":2`); string(out.JSON()) != string(full.JSON()) {
+		t.Errorf("max_refs 2: %s", out.JSON())
+	}
+	out := call(`,"max_refs":1`)
+	if out.Status != "failed" || len(out.Reasons) != 1 || out.Reasons[0].Code != "incomplete_result" || len(out.Items) != 0 {
+		t.Errorf("max_refs 1: %s", out.JSON())
+	}
+	for _, bad := range []string{"0", "10001", "true", `"2"`, "null", "-1"} {
+		if out := call(`,"max_refs":` + bad); out.Status != "failed" || len(out.Reasons) != 1 || out.Reasons[0].Code != "field_type" {
+			t.Errorf("max_refs %s: %s", bad, out.JSON())
+		}
 	}
 }

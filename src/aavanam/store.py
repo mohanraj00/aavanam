@@ -214,6 +214,9 @@ def joined(outcomes: list[dict]) -> dict:
     return item(status, [reason(c, [x for r in reasons if r['code'] == c for x in r['refs']]) for c in codes])
 
 
+STALE_MAX_REFS = 10000  # the default and the largest `max_refs` of `stale_inputs` (CHG-STL-1)
+
+
 def is_count(value, least: int = 0) -> bool:
     return isinstance(value, int) and not isinstance(value, bool) and value >= least
 
@@ -2409,9 +2412,11 @@ class Store:
         return self.result('impact', items, context, bounded)
 
     def op_stale_inputs(self, request: dict) -> dict:
-        form(request, {'context': (True, is_str), 'lock': (True, is_digest)})  # CHG-STL-1
+        form(request, {'context': (True, is_str), 'lock': (True, is_digest),
+                       'max_refs': (False, lambda v: is_count(v, 1) and v <= STALE_MAX_REFS)})  # CHG-STL-1
         context, members = self.members(request)
         lock = request['lock']
+        max_refs = request.get('max_refs', STALE_MAX_REFS)
         desc = self.descriptor(lock)  # a local output store also has the objects of its device store (BUN-IMP-8)
         if desc is None:
             raise Failure('not_found', [reason('unknown_ref', [lock])])  # CHG-STL-2
@@ -2459,7 +2464,7 @@ class Store:
                     if next_ref not in queued:
                         queued.add(next_ref)
                         todo.append(next_ref)
-        items, revised = {}, set()
+        items, revised, count = {}, set(), 0
         by_identity: dict = {}  # the members of the current closure by kind and logical ID, read one time
         for y in current:
             key = identity(y)
@@ -2468,12 +2473,18 @@ class Store:
         for x in covered - current:  # CHG-STL-6
             key = identity(x)
             revisions = sorted(by_identity.get(key, ())) if key is not None else []
+            count += 1 + len(revisions)
+            if count > max_refs:  # CHG-STL-8: stop before the store builds the rest of the items
+                return self.result('stale_inputs', [], context, bounded=True)
             if revisions:
                 items[x] = item(ref=x, kind=self.kind(x), change='revised', revisions=revisions)
                 revised.update(revisions)
             else:
                 items[x] = item(ref=x, kind=self.kind(x) or self.removed_kind(x), change='removed')
-        for y in current - covered - revised:
+        added = current - covered - revised
+        if count + len(added) > max_refs:  # CHG-STL-8
+            return self.result('stale_inputs', [], context, bounded=True)
+        for y in added:
             items[y] = item(ref=y, kind=self.kind(y), change='added')
         return self.result('stale_inputs', [items[r] for r in sorted(items)], context)
 
