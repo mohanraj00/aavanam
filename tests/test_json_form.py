@@ -2,15 +2,18 @@
 from __future__ import annotations
 
 import contextlib
+import io
 import json
 import os
 import random
 import tempfile
 import time
+import tracemalloc
 import unittest
 
 from support import BASE, Store, payload, put_ref, revision
 
+from aavanam import integrity
 from aavanam.jsontext import FormError, deep_loads, parse
 
 DEPTH = 300000  # more than json.loads reads with no RecursionError
@@ -72,6 +75,23 @@ class JsonFormTest(unittest.TestCase):
                     parse(text)
                 self.assertEqual(caught.exception.codes, [code])
 
+    def test_the_deep_reader_has_a_memory_bound(self):
+        """The memory of a read is less than 64 times the size of the text. The reader adds a small stack to the
+        value that it returns: the peak is less than the value and 8 times the size of the text (#253)."""
+        depth = 100000
+        for name, text in (('nested lists', deep(depth)), ('nested objects', '{"a":' * depth + '1' + '}' * depth),
+                           ('a long list', '[' + '[],{},' * depth + '1]')):
+            with self.subTest(name=name):
+                tracemalloc.start()
+                try:
+                    value = deep_loads(text)
+                    kept, peak = tracemalloc.get_traced_memory()
+                finally:
+                    tracemalloc.stop()
+                self.assertLess(peak, 64 * len(text))
+                self.assertLess(peak - kept, 8 * len(text))
+                del value
+
     def test_a_descriptor_with_deep_nesting_is_stored_read_and_imported(self):  # KND-SCH-3: a json value of any depth
         obj, data = payload('Check the pump seal every week.\n')
         head = json.dumps({'descriptor_profile': BASE, 'kind': 'artifact', 'artifact_type': 'sample/document/v1', 'payload': obj})
@@ -87,6 +107,11 @@ class JsonFormTest(unittest.TestCase):
                 snap = store.call('create_snapshot', {'collection': 'sample-manual', 'units': [unit]})
                 self.assertEqual(snap['status'], 'ok', snap['reasons'])
                 root = snap['items'][0]['ref']
+            out = io.StringIO()  # the integrity check reads the deep descriptor: 4 objects, and the payload of the artifact
+            self.assertEqual(integrity.main([path], out), 0)
+            report = json.loads(out.getvalue())
+            self.assertEqual(report['counts'], {'snapshots': 1, 'objects': 4, 'payloads': 1, 'withheld': 0, 'removed': 0})
+            self.assertEqual(report['problems'], [])
             with contextlib.closing(Store(path, debug=True)) as store:  # a new open reads the stored text
                 context = store.call('open_context', {'roots': [root]})['context']
                 self.assertEqual(store.call('get', {'context': context, 'refs': [doc]})['status'], 'ok')
