@@ -663,6 +663,8 @@ def bundle_problems(operation: str, request: dict, expect: dict, actual: dict, s
         if delta:  # BUN-DLT-2: a matched root in the base closure has no item
             if not roots or roots != sorted(map(str, roots)) or not set(matched) <= set(roots) or not set(roots) - set(matched) <= omitted:
                 problems.append('bundle roots are not the matched items and matched objects of the base closure, in ascending order (BUN-FLT-3, BUN-DLT-2)')
+        elif request.get('with_filter_metadata') is True:  # FMD-EXP-3 rule 1: the matched items and one OverlaySet M
+            problems += metadata_root_problems(bundle, roots, matched)
         elif not matched or bundle['roots'] != sorted(map(str, matched)):
             problems.append('bundle roots are not the matched items in ascending order (BUN-FLT-3)')
         if 'filter' not in bundle or json.dumps(bundle['filter'], sort_keys=True) != json.dumps(request['filter'], sort_keys=True):
@@ -1169,6 +1171,30 @@ def run_vector(adapter, vid: str, vector: dict) -> list[str]:
             ref = actual['items'][i]['ref']  # revision_problems() checked it (IDN-CAN-2).
             expander.refs[name] = ref
             expander.stored[ref] = request['descriptors'][i]
+    return []
+
+
+
+def metadata_root_problems(bundle: dict, roots: list, matched: list) -> list[str]:
+    """The roots of a filtered bundle with the filter metadata: the matched items and M, in ascending order (FMD-EXP-3).
+    Each member of M is in the bundle and is an overlay about a matched item (FMD-EXP-2)."""
+    extra = [r for r in roots if r not in matched]
+    if not matched or len(extra) != 1 or roots != sorted(map(str, [*matched, *extra])):
+        return ['bundle roots are not the matched items and one OverlaySet, in ascending order (FMD-EXP-3)']
+    found, schemas = {}, check_spec.schemas()
+    for text in bundle['descriptors'] if isinstance(bundle['descriptors'], list) else []:
+        try:
+            value = json.loads(text)
+            found[revision(value, schemas)] = value
+        except (ValueError, TypeError, KeyError, AttributeError):
+            continue
+    made = found.get(extra[0])
+    if not isinstance(made, dict) or made.get('kind') != 'overlay-set' or set(made) != {'descriptor_profile', 'kind', 'members'}:
+        return ['the root that is not matched is not an OverlaySet with only the field members (FMD-EXP-2)']
+    for member in made['members']:
+        overlay = found.get(member)
+        if not isinstance(overlay, dict) or overlay.get('kind') != 'overlay' or overlay.get('subject') not in matched:
+            return [f'member {member} of the OverlaySet is not an overlay about a matched item in the bundle (FMD-EXP-2)']
     return []
 
 

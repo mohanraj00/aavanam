@@ -25,7 +25,7 @@ from decimal import Decimal
 from . import descriptors as d
 from . import ed25519
 from .jsontext import FormError, canonical, detached, digest, is_digest, is_ijson, loads, number_value, parse, revision, valid_string
-from .kinds import BASE_PROFILE, HASHED_TERMS, INDEX_PROFILE, LAYER_PROFILE, PROFILES, SIGNED_PROFILE, registered
+from .kinds import BASE_PROFILE, FILTER_METADATA_PROFILE, HASHED_TERMS, INDEX_PROFILE, LAYER_PROFILE, PROFILES, SIGNED_PROFILE, registered
 from .statuses import ORDER, REASON_STATUS, RESERVED
 
 BUNDLE_FORMAT = 'aavanam-bundle/v1'
@@ -311,6 +311,13 @@ def form(request: dict, fields: dict, code: str = 'field_type') -> None:
     if not (set(request) <= set(fields) and all(f in request for f, (required, _) in fields.items() if required)
             and all(test(request[f]) for f, (_, test) in fields.items() if f in request)):
         raise fail(code)
+
+
+def filter_keys(flt: dict) -> list[str]:
+    """The metadata keys that a filter reads, in the order of the filter (DSC-FLT-2, FMD-EXP-2)."""
+    ranges = flt.get('ranges', [])
+    return list(dict.fromkeys([*flt.get('equals', {}), *flt.get('contains_any', {}),
+                               *(c[f] for c in ranges for f in ('lower', 'upper'))]))
 
 
 def strict(request: dict, fields: dict, sets=(), many=()) -> None:
@@ -1253,6 +1260,11 @@ class Store:
         if counts or repeats:
             raise fail(*['field_count'] * (len(counts) + repeats))
 
+    def root_kind(self, kind: str) -> bool:
+        """Tell if a root of open_context can have the kind (CTX-OPN-1). A profile adds a kind: IDX-DEF-3, FMD-ROT-1."""
+        return (kind in ('knowledge-unit', 'snapshot') or (kind == 'retrieval-index' and INDEX_PROFILE in self.profiles)
+                or (kind == 'overlay-set' and FILTER_METADATA_PROFILE in self.profiles))
+
     def op_open_context(self, request: dict) -> dict:
         self.open_form(request)
         capabilities = request.get('capabilities', list(self.capabilities))  # CTX-PRJ-2
@@ -1266,8 +1278,8 @@ class Store:
             kind = self.kind(root)
             if kind is None:
                 items.append(refused(['unknown_ref'], [root]))
-            elif kind not in ('knowledge-unit', 'snapshot') and not (kind == 'retrieval-index' and INDEX_PROFILE in self.profiles):
-                items.append(refused(['unsupported_target_kind'], [root]))  # IDX-DEF-3: an index root with the profile
+            elif not self.root_kind(kind):
+                items.append(refused(['unsupported_target_kind'], [root]))
             else:
                 items.append(item(ref=root))
         items += [item(ref=found[n]) if found[n] else refused(['no_head']) for n in heads]  # CTX-VIW-2
@@ -1794,7 +1806,11 @@ class Store:
                        'permit': (False, lambda v: isinstance(v, list) and all(x in DECLARED for x in v if isinstance(x, str))
                                   and all(isinstance(x, str) for x in v)),  # BUN-RED-4
                        'filter': (False, is_filter),  # BUN-FLT-1
-                       'base_context': (False, is_str)})  # BUN-DLT-1
+                       'base_context': (False, is_str),  # BUN-DLT-1
+                       **({'with_filter_metadata': (False, lambda v: isinstance(v, bool))}  # FMD-EXP-1
+                          if FILTER_METADATA_PROFILE in self.profiles else {})})
+        if request.get('with_filter_metadata') is True and 'filter' not in request:
+            raise fail('field_count')  # FMD-EXP-1: the option needs a filter
         permit = request.get('permit')
         if permit is not None and len(set(permit)) != len(permit):
             raise fail('field_count')  # KND-SCH-5
@@ -1817,23 +1833,34 @@ class Store:
             inside = sorted(r for r in self.closure(roots) if self.kind(r) == 'knowledge-unit' and r not in roots)
             if inside:  # BUN-FLT-2 rule 3: the closure of a match has a unit that does not match
                 return self.envelope('export', 'incompatible', [reason('unmatched_dependency', [r]) for r in inside], [], context)
-        objects = sorted(self.checked_closure(roots, members))  # REL-RMV-10, REL-RMV-13: no bundle of a closure with a removed object
+        matched = list(roots)
+        made: dict[str, dict] = {}  # FMD-EXP-2: the OverlaySet that the export makes, and does not write
+        if request.get('with_filter_metadata') is True:
+            keys = filter_keys(flt)
+            overlays = sorted(r for r, o in self.records(members, {'overlay'})
+                              if o['subject'] in matched and isinstance(o['values'], dict) and any(k in o['values'] for k in keys))
+            made_set = {'descriptor_profile': BASE_PROFILE, 'kind': 'overlay-set', 'members': overlays}
+            made[revision(made_set)] = made_set
+            roots = sorted([*matched, *made])  # FMD-EXP-3 rule 1
+        describe = lambda r: made.get(r) or self.descriptor(r)
+        # REL-RMV-10, REL-RMV-13: no bundle of a closure with a removed object. FMD-EXP-3 rule 2: M and its members.
+        objects = sorted(self.checked_closure(matched, members) | {r for m in made.values() for r in m['members']} | set(made))
         statements = [o for _, o in self.records(set(objects), {'observation'}) if o['observation_type'] == REDISTRIBUTION]
-        values = {r: self.redistribution(r, statements) for r in objects}  # BUN-RED-2
+        values = {r: ('no_payload', None) if r in made else self.redistribution(r, statements) for r in objects}  # BUN-RED-2, FMD-EXP-3
         # BUN-RED-4 and BUN-RED-5: the bytes of a withheld object
         withheld = {p['digest'] for r in objects if permit is not None and values[r][0] != 'no_payload' and values[r][0] not in permit
-                    for p in d.payloads(self.descriptor(r))}
+                    for p in d.payloads(describe(r))}
         # BUN-DLT-2: a delta bundle has the objects that are not in the base closure, and no bytes of a base digest
         omitted = self.closure(base) if base is not None else set()
         kept = [r for r in objects if r not in omitted]
         base_digests = {p['digest'] for r in omitted for p in d.payloads(self.descriptor(r))}
-        named = {p['digest'] for r in kept for p in d.payloads(self.descriptor(r))}
+        named = {p['digest'] for r in kept for p in d.payloads(describe(r))}
         # BUN-DLT-2 rule 3: the check of an excerpt reads the bytes of its parent (BUN-EXC-3), also for a parent of the base closure
         named |= {p['digest'] for r in kept if self.kind(r) == 'excerpt' for p in d.payloads(self.descriptor(self.descriptor(r)['parent']))}
         # BUN-IMP-12: only descriptors in this closure can withhold a shared digest.
         payloads = {}
         for ref in objects:
-            for p in d.payloads(self.descriptor(ref)):
+            for p in d.payloads(describe(ref)):
                 key = p['digest']
                 if key in withheld or key not in named:
                     continue
@@ -1843,7 +1870,7 @@ class Store:
                     payloads.pop(key, None)
                 else:
                     payloads[key] = data
-        bundle = {'format': BUNDLE_FORMAT, 'roots': roots, 'descriptors': [canonical(self.descriptor(r)) for r in kept],
+        bundle = {'format': BUNDLE_FORMAT, 'roots': roots, 'descriptors': [canonical(describe(r)) for r in kept],
                   'payloads': {k: b64(data) for k, data in payloads.items()
                                if data is not None and k not in base_digests}}  # BUN-EXP-2, BUN-DLT-2 rule 2
         if withheld & named:
@@ -1851,11 +1878,11 @@ class Store:
         if base is not None:
             bundle['base'] = base  # BUN-DLT-2 rule 4
         items = [item(ref=r, redistribution=values[r][0], license=values[r][1],
-                      withheld=any(p['digest'] in withheld for p in d.payloads(self.descriptor(r)))) for r in kept]  # BUN-RED-6
+                      withheld=any(p['digest'] in withheld for p in d.payloads(describe(r)))) for r in kept]  # BUN-RED-6
         if flt is not None:
             bundle['filter'] = flt  # BUN-FLT-4
             for i in items:
-                i['matched'] = i['ref'] in roots  # BUN-FLT-3
+                i['matched'] = i['ref'] in matched  # BUN-FLT-3, FMD-EXP-3 rule 3
         return self.envelope('export', 'ok', [], items, context, bundle=bundle)
 
     def op_import(self, request) -> dict:
@@ -2019,7 +2046,7 @@ class Store:
         """For each reference, return a match, a non-match or a failed check (DSC-FLT-2, DSC-FLT-9, DSC-FLT-10)."""
         equals, ranges, precedence = flt.get('equals', {}), flt.get('ranges', []), flt.get('precedence', [])
         contains_any = flt.get('contains_any', {})
-        keys = list(dict.fromkeys([*equals, *contains_any, *(c[f] for c in ranges for f in ('lower', 'upper'))]))
+        keys = filter_keys(flt)
         about: dict[str, list[dict]] = {}
         for _, o in self.records(members, {'overlay'}):  # only the overlays of the read context give a value
             if isinstance(o['values'], dict):
@@ -2863,7 +2890,7 @@ class Store:
         kind = self.kind(root)
         if kind is None:
             return refused(['unknown_ref'], [root])
-        if kind not in ('knowledge-unit', 'snapshot') and not (kind == 'retrieval-index' and INDEX_PROFILE in self.profiles):
+        if not self.root_kind(kind):
             return refused(['unsupported_target_kind'], [root])  # the roots of open_context (CTX-OPN-1)
         for member in sorted(self.closure([root])):  # KND-DEP-3: each object of the closure is in the store
             if any(self.blob(p['digest'], ref=member) is None for p in d.payloads(self.descriptor(member))):

@@ -526,6 +526,27 @@ class RunVectorTest(unittest.TestCase):
         plain = {'operation': 'export', 'request': {'roots': ['a', 'b']}, 'expect': ok}
         self.assertIn('export with no filter has a filter', run(good, step=plain)[0])
 
+    def test_filter_metadata_bundle_roots(self):
+        # FMD-EXP-3: the roots are the matched items and one OverlaySet M. Each member of M is about a matched item.
+        schemas = runner.check_spec.schemas()
+        ua, ub, uc = ('sha256:' + c * 64 for c in 'abc')
+        base = {'descriptor_profile': 'aavanam/base/v1'}
+        overlay = lambda subject: {**base, 'kind': 'overlay', 'subject': subject, 'origin': 'sample', 'values': {'region': 'north'}}
+
+        def bundle(subject: str, **extra) -> tuple[dict, str]:
+            o = overlay(subject)
+            m = {**base, 'kind': 'overlay-set', 'members': [runner.revision(o, schemas)], **extra}
+            return {'descriptors': [json.dumps(o), json.dumps(m)]}, runner.revision(m, schemas)
+
+        good, m = bundle(ua)
+        self.assertEqual(runner.metadata_root_problems(good, sorted([ua, ub, m]), [ua, ub]), [])
+        self.assertIn('one OverlaySet', runner.metadata_root_problems(good, sorted([ua, ub]), [ua, ub])[0])
+        self.assertIn('one OverlaySet', runner.metadata_root_problems(good, [m, ub, ua], [ua, ub])[0])
+        other, m2 = bundle(uc)
+        self.assertIn('not an overlay about a matched item', runner.metadata_root_problems(other, sorted([ua, ub, m2]), [ua, ub])[0])
+        extra, m3 = bundle(ua, logical_id='set')
+        self.assertIn('only the field members', runner.metadata_root_problems(extra, sorted([ua, ub, m3]), [ua, ub])[0])
+
     def test_filter_form_bundle_fault(self):
         ok = {'status': 'ok', 'reasons': []}
         text, digest = source(b'a')
@@ -754,6 +775,9 @@ def echo(vector: dict) -> list[dict]:
                                 'payloads': {d: sent[d] for d in digests - withheld}}
             if 'filter' in request:  # BUN-FLT-3, BUN-FLT-4
                 result['bundle'].update(roots=sorted(i['ref'] for i in items if i.get('matched') is True), filter=request['filter'])
+                if request.get('with_filter_metadata') is True:  # FMD-EXP-3 rule 1: M is a root also
+                    made = [i['ref'] for i in items if json.loads(stored[i['ref']]).get('kind') == 'overlay-set']
+                    result['bundle']['roots'] = sorted([*result['bundle']['roots'], *made])
             if 'base_context' in request:  # BUN-DLT-2: the items are the objects that are not in the base closure
                 base = bases[request['base_context']]
                 omitted = runner.stored_closure(base, stored, fields)
