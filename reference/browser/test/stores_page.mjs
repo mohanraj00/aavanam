@@ -1,0 +1,77 @@
+// The test of the named stores, in the page: two stores in one origin, the removal of one, and a check that
+// the other store is complete and that no file of the removed store stays in OPFS.
+
+import { canonical, digest, revision } from '../src/jsontext.mjs';
+
+const BASE = 'aavanam/base/v1';
+const utf8 = new TextEncoder();
+const b64 = (bytes) => btoa(String.fromCharCode(...bytes));
+
+// A neutral synthetic bundle: one snapshot, one unit, one binding set and one text artifact.
+function bundle(collection, text) {
+  const bytes = utf8.encode(text);
+  const artifact = { descriptor_profile: BASE, kind: 'artifact', artifact_type: 'note',
+    payload: { digest: digest(bytes), media_type: 'text/plain', size: bytes.length } };
+  const bindings = { descriptor_profile: BASE, kind: 'binding-set', bindings: { note: revision(artifact) } };
+  const unit = { descriptor_profile: BASE, kind: 'knowledge-unit', binding_set: revision(bindings) };
+  const snapshot = { descriptor_profile: BASE, kind: 'snapshot', collection, units: [revision(unit)] };
+  const all = [artifact, bindings, unit, snapshot];
+  return {
+    root: revision(snapshot),
+    refs: all.map(revision),
+    request: { bundle: { format: 'aavanam-bundle/v1', roots: [revision(snapshot)], descriptors: all.map(canonical),
+      payloads: { [digest(bytes)]: b64(bytes) } } },
+  };
+}
+
+async function paths(dir, prefix = '') {
+  const out = [];
+  for await (const [name, handle] of dir.entries()) {
+    out.push(prefix + name);
+    if (handle.kind === 'directory') out.push(...await paths(handle, `${prefix}${name}/`));
+  }
+  return out;
+}
+
+export async function storesTest(startReader) {
+  const checks = [];
+  const check = (name, good, detail = '') => {
+    checks.push({ name, good: Boolean(good), detail });
+    if (!good) throw new Error(`${name}: ${detail}`);
+  };
+  let reader = await startReader();
+  for (const name of await reader.list()) await reader.remove(name);
+  const a = bundle('catalog', 'The river path ends at the old mill.');
+  const b = bundle('catalog', 'The lake path ends at the boat house.');
+  await reader.open('person-a');
+  await reader.open('person-b');
+  for (const [name, x] of [['person-a', a], ['person-b', b]]) {
+    const out = await reader.call(name, 'import', x.request);
+    check(`import into ${name}`, out.status === 'ok' && out.items.length === 4, JSON.stringify(out.reasons));
+  }
+  check('two stores in the origin', JSON.stringify(await reader.list()) === '["person-a","person-b"]');
+  const before = (await paths(await navigator.storage.getDirectory())).filter((p) => p.includes('person-b'));
+  check('the store person-b has files', before.length > 0, before.join(', '));
+
+  await reader.remove('person-b');
+  check('one store after the removal', JSON.stringify(await reader.list()) === '["person-a"]');
+  const left = (await paths(await navigator.storage.getDirectory())).filter((p) => p.includes('person-b'));
+  check('no file of person-b stays', left.length === 0, left.join(', '));
+
+  // The other store is complete, also after a close and a new Worker.
+  await reader.close('person-a');
+  reader.terminate();
+  reader = await startReader();
+  await reader.open('person-a');
+  const opened = await reader.call('person-a', 'open_context', { roots: [a.root] });
+  check('open a context on person-a', opened.status === 'ok', JSON.stringify(opened.reasons));
+  const got = await reader.call('person-a', 'get', { context: opened.context, refs: a.refs });
+  check('each object of person-a is there', got.status === 'ok' && got.items.length === 4, JSON.stringify(got.reasons));
+  const found = await reader.call('person-a', 'search_text', { context: opened.context, query: 'river' });
+  check('person-a finds "river"', found.status === 'ok' && found.items.length === 1, JSON.stringify(found));
+  const none = await reader.call('person-a', 'search_text', { context: opened.context, query: 'lake' });
+  check('person-a does not find "lake"', none.status === 'ok' && none.items.length === 0, JSON.stringify(none));
+  await reader.remove('person-a');
+  reader.terminate();
+  return checks;
+}
