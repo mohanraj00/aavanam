@@ -12,6 +12,20 @@ import (
 	"github.com/mohanraj00/aavanam/backend/core/ops"
 )
 
+// RootKind tells if a root of open_context can have the kind (CTX-OPN-1). A profile adds a kind: an index
+// root (IDX-DEF-3) and an OverlaySet root (FMD-ROT-1).
+func RootKind(c *ops.Call, kind string) bool {
+	switch kind {
+	case "knowledge-unit", "snapshot":
+		return true
+	case "retrieval-index":
+		return c.Store.Profiles[kinds.IndexProfile]
+	case "overlay-set":
+		return c.Store.Profiles[kinds.FilterMetadataProfile]
+	}
+	return false
+}
+
 func repeat(code string, n int) []string {
 	out := make([]string, n)
 	for i := range out {
@@ -148,8 +162,7 @@ func OpenContext(c *ops.Call) envelope.Envelope {
 		switch {
 		case kind == "":
 			items = append(items, envelope.Refused([]string{"unknown_ref"}, root.Str))
-		case kind == "knowledge-unit", kind == "snapshot",
-			kind == "retrieval-index" && c.Store.Profiles[kinds.IndexProfile]: // IDX-DEF-3: an index root with the profile
+		case RootKind(c, kind):
 			items = append(items, envelope.Ref(root.Str))
 		default:
 			items = append(items, envelope.Refused([]string{"unsupported_target_kind"}, root.Str))

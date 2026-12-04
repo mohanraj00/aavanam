@@ -331,13 +331,9 @@ func valueOf(values []jsontext.Member, key string) jsontext.Value {
 	return jsontext.Value{}
 }
 
-// Filtered checks and matches each reference with the overlays of the read context
-// (DSC-FLT-2, DSC-FLT-9, DSC-FLT-10).
-func Filtered(c *ops.Call, filter jsontext.Value, refs, members []string) []Outcome {
-	equals := field(filter, "equals")
-	containsAny := field(filter, "contains_any")
-	ranges := field(filter, "ranges")
-	precedence := field(filter, "precedence")
+// Keys returns the metadata keys that a filter reads, in the order of the filter: the keys of `equals`
+// and of `contains_any`, then the `lower` and the `upper` of each range (DSC-FLT-2, FMD-EXP-2).
+func Keys(filter jsontext.Value) []string {
 	var keys []string
 	seen := map[string]bool{}
 	add := func(key string) {
@@ -346,16 +342,27 @@ func Filtered(c *ops.Call, filter jsontext.Value, refs, members []string) []Outc
 			keys = append(keys, key)
 		}
 	}
-	for _, mem := range equals.Obj {
+	for _, mem := range field(filter, "equals").Obj {
 		add(mem.Key)
 	}
-	for _, mem := range containsAny.Obj {
+	for _, mem := range field(filter, "contains_any").Obj {
 		add(mem.Key)
 	}
-	for _, clause := range ranges.Arr {
+	for _, clause := range field(filter, "ranges").Arr {
 		add(str(clause, "lower"))
 		add(str(clause, "upper"))
 	}
+	return keys
+}
+
+// Filtered checks and matches each reference with the overlays of the read context
+// (DSC-FLT-2, DSC-FLT-9, DSC-FLT-10).
+func Filtered(c *ops.Call, filter jsontext.Value, refs, members []string) []Outcome {
+	equals := field(filter, "equals")
+	containsAny := field(filter, "contains_any")
+	ranges := field(filter, "ranges")
+	precedence := field(filter, "precedence")
+	keys := Keys(filter)
 	about := Overlays(c, members)
 	out := make([]Outcome, 0, len(refs))
 	for _, ref := range refs {

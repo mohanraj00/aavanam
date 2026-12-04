@@ -118,7 +118,7 @@ A changed byte is a new object, so a new table means a new snapshot. A context t
 - [docs/operations/](docs/operations/README.md): one page for each operation, with an example that runs.
 - [docs/how-to/update-a-device.md](docs/how-to/update-a-device.md): update a device with more than one bundle, and read the last complete set after a restart.
 - [docs/operations/rotate_statement_keys.md](docs/operations/rotate_statement_keys.md): sign a bundle, and make a device store refuse a bundle that the holder of a signing key did not release.
-- [SPEC.md](SPEC.md): the specification and its 26 contract documents.
+- [SPEC.md](SPEC.md): the specification and its 27 contract documents.
 - [examples/](examples/README.md): complete examples, from a clean install of the package.
 - [docs/STATUS.md](docs/STATUS.md): the status and the vector result of each implementation.
 - [CHANGELOG.md](CHANGELOG.md): the contents and the known limits of each release.
@@ -126,13 +126,13 @@ A changed byte is a new object, so a new table means a new snapshot. A context t
 
 ## Where it stands
 
-Version 1.0.0 is the current version, and it is the first stable release. On the main branch, all 26 contract documents are normative. Version 1.0.0 adds document 25, the migration rules between versions, and a release store of 0.6.0 that the vectors read. Document 26, the signed root statement of a bundle, is new after version 1.0.0. [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md) tells which contracts are stable.
+Version 1.0.0 is the current version, and it is the first stable release. On the main branch, all 27 contract documents are normative. Version 1.0.0 adds document 25, the migration rules between versions, and a release store of 0.6.0 that the vectors read. Document 26, the signed root statement of a bundle, and document 27, the filter metadata profile, are new after version 1.0.0. [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md) tells which contracts are stable.
 
 | Fact | Value |
 |---|---|
-| Contract clauses | 614, in 26 documents under `docs/contracts/`. Nineteen clauses are withdrawn |
-| Conformance vectors | 1010. The reference implementation passes all of them |
-| Null implementation | Passes 1 vector and fails 1009. The runner exits with 1 |
+| Contract clauses | 627, in 27 documents under `docs/contracts/`. Nineteen clauses are withdrawn |
+| Conformance vectors | 1023. The reference implementation passes all of them |
+| Null implementation | Passes 1 vector and fails 1022. The runner exits with 1 |
 | End-to-end acceptance | 9 vectors. Four consumers on two neutral collections, through an export, a device import and a read on the device, plus 1 composed context |
 | Reference implementation | Python over SQLite. The standard library only |
 

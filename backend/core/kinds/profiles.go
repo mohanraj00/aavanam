@@ -1,16 +1,19 @@
 // The tables of the profiles that a store declares separately from the base profile: the layer profile
-// (document 23), the retrieval index profile (document 24) and the signed bundle profile (document 26).
-// The signed bundle profile adds no kind and no field. The test of this package compares them with
+// (document 23), the retrieval index profile (document 24), the signed bundle profile (document 26) and
+// the filter metadata profile (document 27). The signed bundle profile and the filter metadata profile add
+// no kind and no field. The test of this package compares them with
 // the tables of the documents.
 package kinds
 
 import "sort"
 
-// The profiles that a store can declare (LYR-PRF-1, IDX-PRF-1, SGN-PRF-1).
+// The profiles that a store can declare (LYR-PRF-1, IDX-PRF-1, SGN-PRF-1, FMD-PRF-1).
 const (
 	LayerProfile  = "aavanam/layer/v1"
 	IndexProfile  = "aavanam/semantic-index/v1"
 	SignedProfile = "aavanam/signed-bundle/v1"
+	// FilterMetadataProfile adds an OverlaySet root and an export option (FMD-PRF-1).
+	FilterMetadataProfile = "aavanam/filter-metadata/v1"
 )
 
 // HashedTerms is the method that each store with the retrieval index profile supports (IDX-MTH-1).
@@ -100,7 +103,8 @@ var added = map[string]profileTable{
 			"build-lock":     {{Name: "indexes", Type: "ref", Count: "0..n", Targets: []string{"retrieval-index"}}},
 		},
 	},
-	SignedProfile: {}, // SGN-PRF-2, SGN-PRF-3: reasons and operations only
+	SignedProfile:         {}, // SGN-PRF-2, SGN-PRF-3: reasons and operations only
+	FilterMetadataProfile: {}, // FMD-PRF-2: no kind, field, reason or operation
 }
 
 // kindProfile has the profile of each kind that a profile registers.

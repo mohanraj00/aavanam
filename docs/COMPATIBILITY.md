@@ -26,11 +26,12 @@ The three tags of a release have the same `X.Y.Z`. `reference/go.mod` requires t
 
 | Contract | Identity | Status | Vector folders |
 |---|---|---|---|
-| The base profile, at minor version 14 or later | `aavanam/base/v1` | Stable | Each folder of `conformance/vectors/` except `layers`, `retrieval` and `statements` |
+| The base profile, at minor version 14 or later | `aavanam/base/v1` | Stable | Each folder of `conformance/vectors/` except `layers`, `retrieval`, `statements` and `filter-metadata` |
 | The bundle forms of document 11: the full form, the delta form and the raw form | `aavanam-bundle/v1`, `aavanam-bundle-raw/v1` | Stable | The full form: `filters`, `redistribution`, `regressions`. The delta form: `devices`, `filters`, `migration`. The raw form: `devices`, `migration` |
 | The layer profile (document 23) | `aavanam/layer/v1` | Stable | `layers` |
 | The retrieval index profile (document 24) | `aavanam/semantic-index/v1` | Stable | `retrieval` |
 | The signed bundle profile (document 26), from minor version 19 of the base profile | `aavanam/signed-bundle/v1` | Stable | `statements` |
+| The filter metadata profile (document 27), from release 1.1.0 | `aavanam/filter-metadata/v1` | Stable | `filter-metadata` |
 | The device layout (document 21) | `aavanam/device-sqlite/v1` | Stable | `devices`, and `migration/device-*.json`. CI runs each vector on the device store (`make check-device`) |
 | The network read binding (document 22) | `aavanam-read/v1` | Stable | Each folder in `backend/conformance/passing.txt`. CI sends the read operations of these vectors over the binding (`make check-backend-mem`, `make check-backend-pg`) |
 | The Go packages of the section "The Go module APIs" that are marked stable | None | Stable | Each vector runs on these packages through the drivers |
@@ -125,9 +126,9 @@ Minor version 22 adds BUN-RAW-6: the `size` of an entry of a raw bundle is less 
 
 ### Minor version 23 adds the operation `stale_inputs`
 
-Minor version 23 adds the operation `stale_inputs` (CHG-STL-1 to CHG-STL-7). It compares the covered closure of an `execution-lock` or a `build-lock` with a read context. This is a compatible addition for 1.x. These are the reasons:
+Minor version 23 adds the operation `stale_inputs` (CHG-STL-1 to CHG-STL-8). It compares the covered closure of an `execution-lock` or a `build-lock` with a read context. The request field `max_refs`, with the default 10000, limits the size of the result (CHG-STL-8). This is a compatible addition for 1.x. These are the reasons:
 
-- It adds one row to the operation table of document 03. It adds no kind, no field of a descriptor and no reason code. The statuses and reasons of the other operations do not change.
+- It adds one row to the operation table of document 03. It adds no kind, no field of a descriptor and no reason code. A result over `max_refs` uses the existing reason `incomplete_result`. The statuses and reasons of the other operations do not change.
 - A store of an earlier minor version gives `unsupported` with `unsupported_operation` for `stale_inputs` (STS-MAL-5). A client can use this outcome to find a store that does not have the operation.
 - The operation does not change the store. Each stored form and each bundle of an earlier release stays valid, and no vector outcome of an earlier release changes.
 - The network read binding has the operation from `api_minor` 2 (NET-SCP-1). This is a compatible change of `aavanam-read/v1` (NET-VER-2).
@@ -216,6 +217,20 @@ Compatible additions: a compatible change increments `api_minor`. It is a new op
 The removal of a field, a change of a reason code or a change of the transport needs `aavanam-read/v2`, with the path prefix `/v2`.
 
 Deprecation: as for the base profile, in the clauses of document 22. A deprecated operation stays in NET-SCP-1 and in the field `operations` of the description.
+
+## The filter metadata profile
+
+Status: stable. Identity: `aavanam/filter-metadata/v1` (document 27).
+
+The profile is a compatible addition for 1.x. It adds an OverlaySet root of a read context and the export field `with_filter_metadata` (FMD-ROT-1, FMD-EXP-1). It adds no kind, no descriptor field, no reason, no operation and no bundle field (FMD-PRF-2). Thus it does not change the tables or the minor version of the base profile. A store that does not declare the profile keeps each result of the base profile. CTX-OPN-1, BUN-EXP-1 and BUN-CLS-3 name document 27 only for a store that declares it. A store declares the profile over its stored data with no migration. A bundle of an export with the option is a bundle of `aavanam-bundle/v1`, so each 1.x store imports it.
+
+The profile has its own minor version, at 0 (FMD-PRF-3). A compatible addition to the profile increments it. An incompatible change makes a new identity, for example `aavanam/filter-metadata/v2`. A change of the members of the OverlaySet of FMD-EXP-2 is incompatible, because it changes the revision of the OverlaySet and the roots of the bundle.
+
+The evidence: CI runs each vector of `filter-metadata` on the Python reference. The Go backend and the Go device store declare the profile, and CI runs the same vectors on them. The vectors `filters/export-filter-metadata-unknown` and `filters/open-context-overlay-set-root` show the results of a store of the base profile.
+
+Limits: an overlay of the OverlaySet can have keys that are not filter keys. The profile gives no rule for the values of these keys on a device store (FMD-EXP-4). The browser reader of `reference/browser` does not declare the profile.
+
+Deprecation: as for the base profile, in the clauses of the profile document.
 
 ## The Go module APIs, the server flags and the environment variables
 
