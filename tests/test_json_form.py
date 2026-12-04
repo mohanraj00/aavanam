@@ -8,6 +8,7 @@ import os
 import random
 import tempfile
 import time
+import tracemalloc
 import unittest
 
 from support import BASE, Store, payload, put_ref, revision
@@ -73,6 +74,23 @@ class JsonFormTest(unittest.TestCase):
                 with self.assertRaises(FormError) as caught:
                     parse(text)
                 self.assertEqual(caught.exception.codes, [code])
+
+    def test_the_deep_reader_has_a_memory_bound(self):
+        """The memory of a read is less than 64 times the size of the text. The reader adds a small stack to the
+        value that it returns: the peak is less than the value and 8 times the size of the text (#253)."""
+        depth = 100000
+        for name, text in (('nested lists', deep(depth)), ('nested objects', '{"a":' * depth + '1' + '}' * depth),
+                           ('a long list', '[' + '[],{},' * depth + '1]')):
+            with self.subTest(name=name):
+                tracemalloc.start()
+                try:
+                    value = deep_loads(text)
+                    kept, peak = tracemalloc.get_traced_memory()
+                finally:
+                    tracemalloc.stop()
+                self.assertLess(peak, 64 * len(text))
+                self.assertLess(peak - kept, 8 * len(text))
+                del value
 
     def test_a_descriptor_with_deep_nesting_is_stored_read_and_imported(self):  # KND-SCH-3: a json value of any depth
         obj, data = payload('Check the pump seal every week.\n')
