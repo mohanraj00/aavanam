@@ -226,7 +226,7 @@ The profile is a compatible addition for 1.x. It adds an OverlaySet root of a re
 
 The profile has its own minor version, at 0 (FMD-PRF-3). A compatible addition to the profile increments it. An incompatible change makes a new identity, for example `aavanam/filter-metadata/v2`. A change of the members of the OverlaySet of FMD-EXP-2 is incompatible, because it changes the revision of the OverlaySet and the roots of the bundle.
 
-The evidence: CI runs each vector of `filter-metadata` on the Python reference. The Go backend and the Go device store do not declare the profile yet. The vectors `filters/export-filter-metadata-unknown` and `filters/open-context-overlay-set-root` show the results of a store of the base profile.
+The evidence: CI runs each vector of `filter-metadata` on the Python reference. The Go backend and the Go device store declare the profile, and CI runs the same vectors on them. The vectors `filters/export-filter-metadata-unknown` and `filters/open-context-overlay-set-root` show the results of a store of the base profile.
 
 Limits: an overlay of the OverlaySet can have keys that are not filter keys. The profile gives no rule for the values of these keys on a device store (FMD-EXP-4). The browser reader of `reference/browser` does not declare the profile.
 

@@ -1179,7 +1179,7 @@
   "conformance/vectors/statuses/put-batch-aborted.json": "7fe2184040071fb36957239843e1763a36d1f47c61c7dc4d631ca6e0a199fa59",
   "conformance/vectors/statuses/put-batch-ok.json": "45f13ace0d3f42dd1128fb8a4bdc68611c04df546f44b09776c1573c4bde864a",
   "conformance/vectors/statuses/unsupported-operation.json": "9fa59597c4baca83cfa2516c6dc829aa3c49806cf35ea8d1559ca6b5f8b55871",
-  "docs/COMPATIBILITY.md": "bea3b1cb8dd8d90a89b2839ea84ba1cde1843bfb987096c2adb21e589c5d7802",
+  "docs/COMPATIBILITY.md": "b9800d2348aeea4c7d8b8ea751b1745b59c364f9dc79f38161c42f1a731504f0",
   "docs/REVIEW.md": "df9b4c43b05c6456a78e8085a49d7edc017277e9efb916357f722f7c3888ccc8",
   "docs/STANDARD.md": "a748a429fba33253789edff7d52cf6318c295e0a3712cced303cbc165a448cbc",
   "docs/STATUS.md": "4e9bc49ae8b618ee9a6578f10f7ed39f703414d919de177c4c31004c989b0ba2",
