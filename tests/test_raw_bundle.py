@@ -1,8 +1,12 @@
 """The raw bundle form and the delta bundle (BUN-RAW-1 to BUN-RAW-5, BUN-DLT-1 to BUN-DLT-5). The faults are planted."""
 from __future__ import annotations
 
+import contextlib
 import io
 import json
+import os
+import tempfile
+import threading
 import unittest
 
 from support import BASE, Store, canonical, payload, put, revision
@@ -157,6 +161,119 @@ class RawBundleTest(unittest.TestCase):
         changed = {**self.bundle, 'descriptors': [canonical(doc)], 'roots': [revision(doc)]}
         result = self.device().call('import', raw_form(changed))
         self.assertEqual(codes(result), ('failed', ['size_mismatch']))
+
+
+    def test_a_size_of_2_to_the_power_63_fails_before_the_digest_check(self):  # BUN-RAW-6, BUN-RAW-4 steps 2 and 3
+        line, _, section = self.raw.partition(b'\n')
+        flipped = section[:-1] + bytes([section[-1] ^ 1])  # the bytes of the entry with bytes have a different digest
+        # The largest exact I-JSON integer below 2**63, and the canonical forms of 2**63 and of larger sizes
+        cases = (('9223372036854775000', 'digest_mismatch'), ('9223372036854776000', 'field_type'),
+                 ('10000000000000000000', 'field_type'), ('1e30', 'field_type'))
+        for size, code in cases:
+            with self.subTest(size):
+                added = ',{"digest":"%s","size":%s}]' % ('sha256:' + 'a' * 64, size)
+                text = line.decode()
+                at = text.index('"payloads":[') + len('"payloads":[')
+                end = text.index(']', at)
+                data = (text[:end] + added + text[end + 1:]).encode() + b'\n' + flipped
+                device = Store(role='device')
+                self.addCleanup(device.close)
+                before = device.fingerprint()
+                result = device.call('import', data)
+                self.assertEqual((codes(result), result['items']), (('failed', [code]), []))
+                self.assertEqual(device.fingerprint(), before)
+
+    def test_a_manifest_with_deep_nesting_is_a_json_text(self):  # BUN-RAW-4 steps 1 and 2, STS-MAL-3 step 1
+        _, _, section = self.raw.partition(b'\n')
+        for depth in (1000, 400000):  # json.loads reads the first one, and it raises RecursionError for the second
+            with self.subTest(depth):
+                result = self.device().call('import', b'[' * depth + b']' * depth + b'\n' + section)
+                self.assertEqual(codes(result), ('failed', ['field_type']))
+        deep = b'{"format":' + b'[' * 400000 + b']' * 400000 + b',"format":1}\n' + section
+        self.assertEqual(codes(self.device().call('import', deep)), ('failed', ['duplicate_key']))  # the deep reader keeps the checks
+        broken = b'[' * 400000 + b']' * 399999 + b'\n' + section
+        self.assertEqual(codes(self.device().call('import', broken)), ('failed', ['malformed_json']))
+
+
+class Waiting(io.RawIOBase):
+    """A raw bundle stream that stops after its manifest line until the test releases it."""
+
+    def __init__(self, data: bytes):
+        self.inner, self.reading, self.release, self.reads = io.BytesIO(data), threading.Event(), threading.Event(), 0
+
+    def readline(self, size=-1):
+        return self.inner.readline()
+
+    def read(self, size=-1):
+        self.reads += 1
+        self.reading.set()
+        if not self.release.wait(30):
+            raise TimeoutError('the test did not release the stream')
+        return self.inner.read(size)
+
+
+class Broken(io.RawIOBase):
+    """A raw bundle stream whose read of the payload section raises an error."""
+
+    def __init__(self, data: bytes):
+        self.inner = io.BytesIO(data)
+
+    def readline(self, size=-1):
+        return self.inner.readline()
+
+    def read(self, size=-1):
+        raise OSError('the stream is broken')
+
+
+class StreamMutexTest(unittest.TestCase):
+    """The store does not hold its mutex while it waits for the bytes of a raw bundle (#192)."""
+
+    def setUp(self):
+        writer = Store(debug=True)
+        self.addCleanup(writer.close)
+        self.unit, _ = unit_of(writer, 'one\ntwo')
+        self.raw = raw_form(export(writer, [self.unit])['bundle'])
+        self.device = Store(debug=True, role='device')
+        self.addCleanup(self.device.close)
+
+    def test_other_calls_complete_while_a_stream_waits(self):
+        stream, results = Waiting(self.raw), {}
+        importer = threading.Thread(target=lambda: results.update(imported=self.device.call('import', stream)))
+        importer.start()
+        self.addCleanup(importer.join, 30)
+        self.addCleanup(stream.release.set)
+        self.assertTrue(stream.reading.wait(30))  # the import waits for the bytes of its first entry
+
+        def other():  # a call of a second thread
+            results['opened'] = self.device.call('active_set', {})
+        second = threading.Thread(target=other)
+        second.start()
+        second.join(10)
+        self.assertFalse(second.is_alive(), 'the second call waited for the stream')
+        self.assertEqual(results['opened']['status'], 'ok')
+        self.assertNotIn('imported', results)
+        stream.release.set()
+        importer.join(30)
+        self.assertEqual(results['imported']['status'], 'ok')
+        self.assertIsNotNone(self.device.descriptor(self.unit))
+
+    def test_a_check_before_the_request_reads_no_stream(self):  # STS-MAL-5, BUN-RO-3
+        with tempfile.TemporaryDirectory() as folder:
+            device, output = os.path.join(folder, 'device.db'), os.path.join(folder, 'output.db')
+            Store(device, role='device', output_path=output).close()
+            with contextlib.closing(Store(device, role='device', output_path=output, read_only=True)) as reader:
+                stream = Waiting(self.raw)
+                stream.release.set()
+                self.assertEqual(codes(reader.call('import', stream)), ('unsupported', ['read_only_mode']))
+                self.assertEqual((stream.reads, stream.inner.tell()), (0, 0))
+
+    def test_a_stream_error_gives_storage_error_and_the_store_stays_usable(self):  # STS-MAL-1
+        device = Store(role='device')  # no debug: no raw exception crosses the API
+        self.addCleanup(device.close)
+        before = device.fingerprint()
+        self.assertEqual(codes(device.call('import', Broken(self.raw))), ('failed', ['storage_error']))
+        self.assertEqual(device.fingerprint(), before)
+        self.assertEqual(device.call('import', self.raw)['status'], 'ok')
 
 
 class DeltaBundleTest(unittest.TestCase):

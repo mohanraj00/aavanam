@@ -560,6 +560,16 @@ class RunVectorTest(unittest.TestCase):
         self.assertEqual((changed[:len(line) + 1], changed[len(line) + 2:]), (raw[:len(line) + 1], raw[len(line) + 2:]))
         self.assertEqual(changed[len(line) + 1] ^ raw[len(line) + 1], 1)
         self.assertEqual(json.loads(expander.bundle('x', 'raw_format', 'raw').partition(b'\n')[0])['format'], 'aavanam-bundle/v1')
+        for fault, size in (('raw_size_large', 9223372036854775000), ('raw_size_beyond', 9223372036854776000)):
+            sized = expander.bundle('x', fault, 'raw')  # BUN-RAW-6: the digest fault of raw_digest, and one more entry
+            sized_line, _, sized_section = sized.partition(b'\n')
+            self.assertEqual(sized_section, changed[len(line) + 1:])
+            entries = json.loads(sized_line)['payloads']
+            self.assertEqual(entries[:-1], manifest['payloads'])
+            self.assertEqual(entries[-1], {'digest': runner.digest(runner.EXTRA_PAYLOAD), 'size': size})
+            self.assertIn(b'"size":%d' % size, sized_line)
+        deep_line, _, deep_section = expander.bundle('x', 'raw_deep', 'raw').partition(b'\n')
+        self.assertEqual((deep_line, deep_section), (b'[' * runner.RAW_DEPTH + b']' * runner.RAW_DEPTH, section))
         cut = expander.bundle('x', 'raw_manifest', 'raw').partition(b'\n')
         self.assertEqual((cut[0], cut[2]), (line[:(len(line) + 1) // 2], section))
         with self.assertRaises(ValueError):

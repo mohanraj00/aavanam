@@ -218,6 +218,8 @@ In each of these cases, the result has one reason and no items, and the store do
 
 **BUN-RAW-5.** If each check of BUN-RAW-4 passes, the result of the `import` is the result of an `import` of the bundle of the raw bundle (BUN-RAW-3): the checks of BUN-IMP-2, of BUN-IMP-9 to BUN-IMP-11, of BUN-UPD-1 to BUN-UPD-6 and of BUN-DLT-4 apply with no change. Thus a raw bundle can be a delta bundle, and it can withhold a digest. An `ok` import of a raw bundle gives the same items and the same store content as an `ok` import of its bundle. The digest check of BUN-RAW-4 does not replace the payload bytes step of STS-MAL-3. That step compares the bytes with the `digest` and the `size` of each descriptor that names them.
 
+**BUN-RAW-6.** The `size` of an entry of `payloads` (BUN-RAW-1) is less than 2 to the power of 63 (9223372036854775808). A manifest with an entry whose `size` is that value or more does not agree with BUN-RAW-1. Step 2 of BUN-RAW-4 gives `failed` with `field_type` for it, also if the bytes of an earlier entry have a different digest. A payload of a store has fewer bytes than that value, so this rule refuses no raw form that a store makes from its bundle (BUN-RAW-3).
+
 ### Excerpt objects
 
 **BUN-EXC-1.** The `ranges` of an `excerpt` is a list of one or more objects. Each object has the fields `start` and `end` and no other field. `start` and `end` are integers, and 0 <= `start` <= `end`. A range gives the bytes of the parent payload from offset `start` up to offset `end`, without the byte at `end`. If `ranges` does not agree with this form, the store MUST reject the write with status `failed` and reason `field_type`.

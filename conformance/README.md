@@ -138,6 +138,9 @@ A reference is the digest of the canonical form of a descriptor (IDN-CAN-2). It 
 | `{"$bundle": "x", "form": "raw", "fault": "raw_trailing"}` | That raw form with one more byte after its last entry |
 | `{"$bundle": "x", "form": "raw", "fault": "raw_format"}` | That raw form with the `format` `aavanam-bundle/v1` in its manifest |
 | `{"$bundle": "x", "form": "raw", "fault": "raw_manifest"}` | That raw form with only the first half of its manifest text in the manifest line |
+| `{"$bundle": "x", "form": "raw", "fault": "raw_size_large"}` | That raw form with one changed bit in the first byte of its payload section, and one more entry at the end of `payloads`, with the size 9223372036854775000 and no bytes in the section. This size is less than the limit of BUN-RAW-6. The digest of that entry is the digest of the extra payload bytes of the runner |
+| `{"$bundle": "x", "form": "raw", "fault": "raw_size_beyond"}` | As `raw_size_large`, but the added entry has the size 9223372036854776000, the canonical form of the limit of BUN-RAW-6 |
+| `{"$bundle": "x", "form": "raw", "fault": "raw_deep"}` | That raw form with a manifest line of 1000000 nested empty lists in place of its manifest |
 | `{"$bundle": "x", "fault": "merge", "with": "y"}` | That bundle with the descriptors and the payloads of the bundle `y` also. The roots stay the same |
 | `{"$bundle": "x", "fault": "extra_payload"}` | That bundle with the bytes of one more payload that no descriptor names |
 | `{"$bundle": "x", "fault": "withhold_payload"}` | That bundle with the payload that has the lowest digest as a withheld digest, without its bytes |
