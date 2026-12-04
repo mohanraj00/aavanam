@@ -21,6 +21,7 @@ import { Pending } from '../src/common.mjs';
 import { NodeConnection } from '../src/db.mjs';
 import { Store } from '../src/index.mjs';
 import { indexText } from '../src/reads.mjs';
+import { stepPayloads } from '../src/store.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 let failed = 0;
@@ -140,6 +141,33 @@ const rows = (table) => gcStore.db.get(`SELECT count(*) FROM ${table}`)[0];
 check('gc_collect removes loose bytes', collected.status === 'ok' && JSON.stringify(collected.payloads) === JSON.stringify([loose]));
 check('gc_collect removes the text rows', rows('blobs') === 0 && rows('text_docs') === 0 && rows('text_index') === 0);
 check('gc_collect refuses an absent root', gcStore.call('gc_collect', { roots: [loose] }).status === 'not_found');
+
+// stepPayloads computes the digest of a key one time for each batch (the Map `hashes`).
+const abc = new TextEncoder().encode('abc');
+const abcKey = 'sha256:' + crypto.createHash('sha256').update(abc).digest('hex');
+const abcDesc = { kind: 'artifact', payload: { digest: abcKey, media_type: 'text/plain', size: 3 } };
+const hashes = new Map();
+const refusedWith = (run) => {
+  try {
+    run();
+    return null;
+  } catch (e) {
+    return e.codes?.join(',') ?? String(e);
+  }
+};
+check('stepPayloads passes good bytes', refusedWith(() => stepPayloads(abcDesc, () => null, () => abc, false, new Set(), hashes)) === null);
+check('stepPayloads keeps the digest of the key', hashes.size === 1 && hashes.get(abcKey) === abcKey);
+check('stepPayloads uses the kept digest', refusedWith(() => stepPayloads(abcDesc, () => null, () => abc, false, new Set(), new Map([[abcKey, 'sha256:x']]))) === 'digest_mismatch');
+
+// A call in a read context reads the members of the context one time (contextOf).
+const ctxStore = new Store(new NodeConnection(new DatabaseSync(':memory:')));
+ctxStore.db.run('INSERT INTO contexts VALUES (?, ?, ?)', ['ctx:a', '[]', '[]']);
+ctxStore.db.run('INSERT INTO context_members VALUES (?, ?)', ['ctx:a', abcKey]);
+const first = ctxStore.contextOf({ context: 'ctx:a' })[1];
+ctxStore.db.run('DELETE FROM context_members');
+check('contextOf keeps the members of a context', first.has(abcKey) && ctxStore.contextOf({ context: 'ctx:a' })[1] === first);
+ctxStore.transaction(() => ctxStore.endContexts(['ctx:a']));
+check('an ended context gives context_expired', refusedWith(() => ctxStore.contextOf({ context: 'ctx:a' })) !== null && !ctxStore.contexts.has('ctx:a'));
 
 console.log(failed ? `${failed} failed` : 'all unit tests passed');
 process.exit(failed ? 1 : 0);

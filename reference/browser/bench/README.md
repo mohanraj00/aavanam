@@ -24,18 +24,19 @@ Machine: Apple M4, 24 GiB memory, macOS 27.0.1, Node.js 25.8.0, Google Chrome 15
 | Bundle (JSON) | 4.2 MB | 4.2 MB | 21.2 MB | 21.2 MB |
 | Descriptors, payloads | 6 001, 2 000 | 6 001, 2 000 | 30 001, 10 000 | 30 001, 10 000 |
 | Store size | 14.0 MB | 9.4 MB | 69.3 MB | 48.0 MB |
-| `import` | 1 570 ms | 1 795 ms | 3 689 ms | 6 462 ms |
-| `open_context` | 245 ms | 872 ms | 489 ms | 1 648 ms |
-| `active_set` (the cost of the protocol) | 0.2 ms | 1.8 ms | 0.1 ms | 0.3 ms |
-| `get` of one artifact | 0.4 ms | 13.8 ms | 0.1 ms | 28.2 ms |
-| `list_items`, limit 100 | 12.3 ms | 35.0 ms | 46.3 ms | 91.9 ms |
-| `search_text` `amber harbor`, limit 100 | 11.3 ms | 333 ms | 44.0 ms | 1 002 ms |
+| `import` | 315 ms | 565 ms | 1 625 ms | 2 867 ms |
+| `open_context` | 48 ms | 214 ms | 247 ms | 1 127 ms |
+| `active_set` (the cost of the protocol) | 0.0 ms | 0.2 ms | 0.0 ms | 0.2 ms |
+| `get` of one artifact | 0.1 ms | 0.2 ms | 0.1 ms | 0.2 ms |
+| `list_items`, limit 100 | 3.2 ms | 4.0 ms | 20.1 ms | 24.5 ms |
+| `search_text` `amber harbor`, limit 100 | 3.6 ms | 104 ms | 19.9 ms | 565 ms |
 
-Other processes ran on the machine during the run. In an earlier run of the same commands, some times were different by a factor of up to 2, for example the Go `import` of 10 000 records. Use the times to compare orders of size, not small differences.
+Other processes ran on the machine during the runs. Between runs of the same commands, some times were different by a factor of up to 3, for example the Go `import`. Use the times to compare orders of size, not small differences.
 
 ## Notes
 
 - Size: the browser store is about two thirds of the Go store. The payload bytes are most of each store. In the Go store of 2 000 records, the table `payloads` is about 9.4 MB of 14.0 MB. The rest of each store is the descriptors, the references and the FTS5 index.
 - Import: the two readers have the same order of time.
-- Reads: the browser reader is slower. A call in a read context reads the members of the context from SQLite at each call, so the time of `get` grows with the size of the context. `search_text` uses the FTS5 index only to remove candidates. Then it scans the bytes of each candidate in JavaScript. A cache of the members of an open context is a possible change. It is not in this release.
+- Reads: the reader reads the members of a read context one time, at the first call in the context (#267). Thus `get` and `list_items` have the same order of time as the Go reader, and the time of `get` does not grow with the size of the context. Before this change, `get` took 13.8 ms for 2 000 records and 28.2 ms for 10 000 records.
+- `search_text` is slower than in the Go reader. At each call, it reads the descriptor of each member of the context, it computes the closure of each root snapshot, and it reads the bytes of each text artifact to find absent bytes (CRD-TXT-5). The FTS5 index only removes candidates before the scan of the words.
 - The times of the browser include the cost of the protocol, which is more for Chrome. An application that calls the reader in the page has no pipe and no DevTools call, but it has the message to the Worker.

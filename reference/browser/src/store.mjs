@@ -85,6 +85,7 @@ export class Store {
     this.clock = clock;
     this.later = 0; // seconds that the conformance clock added (CTX-LIF-2)
     this.cache = new Map(); // descriptors do not change (IDN-CAN-1)
+    this.contexts = new Map(); // the members and the capabilities of each read context that a call read
     this.broken = false;
     db.exec(SCHEMA);
   }
@@ -235,6 +236,7 @@ export class Store {
 
   rollback() {
     this.cache.clear(); // the rolled back transaction can have added a cached descriptor
+    this.contexts.clear(); // or it can have rolled back the end of a context
     try {
       if (this.db.inTransaction()) this.db.exec('ROLLBACK');
     } catch {
@@ -267,13 +269,21 @@ export class Store {
   contextOf(request) {
     const context = request.context;
     if (typeof context !== 'string') throw fail('field_type');
-    const row = this.db.get('SELECT capabilities FROM contexts WHERE id = ?', [context]);
-    const end = this.db.get('SELECT expires FROM context_ends WHERE context = ?', [context]);
-    if (!row || (end && this.now() >= end[0])) throw fail('context_expired'); // CTX-LIF-2, CTX-LIF-5
-    const members = new Members(this.db.all('SELECT ref FROM context_members WHERE context = ?', [context]).map((r) => r[0]));
-    const view = this.db.get('SELECT view FROM context_views WHERE context = ?', [context]);
-    members.view = view ? JSON.parse(view[0]) : null;
-    return [context, members, JSON.parse(row[0])];
+    // The members of a context do not change after the open (CTX-OPN-2, BUN-UPD-3, CTX-LIF-6), so one read is
+    // enough. endContexts and a rollback remove the entry.
+    let entry = this.contexts.get(context);
+    if (entry === undefined) {
+      const row = this.db.get('SELECT capabilities FROM contexts WHERE id = ?', [context]);
+      if (!row) throw fail('context_expired'); // CTX-LIF-5
+      const end = this.db.get('SELECT expires FROM context_ends WHERE context = ?', [context]);
+      const members = new Members(this.db.all('SELECT ref FROM context_members WHERE context = ?', [context]).map((r) => r[0]));
+      const view = this.db.get('SELECT view FROM context_views WHERE context = ?', [context]);
+      members.view = view ? JSON.parse(view[0]) : null;
+      entry = { members, capabilities: JSON.parse(row[0]), expires: end ? end[0] : null };
+      this.contexts.set(context, entry);
+    }
+    if (entry.expires !== null && this.now() >= entry.expires) throw fail('context_expired'); // CTX-LIF-2
+    return [context, entry.members, entry.capabilities];
   }
 
   // The reason code of a reference that is not in the read context (QRY-GET-2, CTX-OPN-4, LYR-ISO-2).
@@ -457,6 +467,7 @@ operations.close_context = function closeContext(request) {
 // Remove the rows of the read contexts. The caller has the transaction.
 Store.prototype.endContexts = function endContexts(ids) {
   for (const id of ids) {
+    this.contexts.delete(id);
     for (const [table, column] of [['context_members', 'context'], ['context_views', 'context'], ['context_ends', 'context'], ['contexts', 'id']]) {
       this.db.run(`DELETE FROM ${table} WHERE ${column} = ?`, [id]);
     }
@@ -477,12 +488,17 @@ export function stepReferences(desc, lookup, dataOf, incomplete) {
   }
 }
 
-// STS-MAL-3 step 5 (KND-OPQ-1). Defer only absent withheld bytes (BUN-IMP-9).
-export function stepPayloads(desc, lookup, dataOf, incomplete, withheld = new Set()) {
+// STS-MAL-3 step 5 (KND-OPQ-1). Defer only absent withheld bytes (BUN-IMP-9). `hashes` is a Map that keeps
+// the computed digest of each key for one batch, so many descriptors of one payload hash its bytes one time.
+export function stepPayloads(desc, lookup, dataOf, incomplete, withheld = new Set(), hashes = new Map()) {
+  const hashOf = (key) => {
+    if (!hashes.has(key)) hashes.set(key, digest(dataOf(key)));
+    return hashes.get(key);
+  };
   const objects = d.payloads(desc).filter((p) => !withheld.has(p.digest) || dataOf(p.digest) !== null);
   const missing = objects.filter((p) => dataOf(p.digest) === null);
   if (missing.length) throw new d.Refusal(missing.map(() => (incomplete ? 'bundle_incomplete' : 'payload_missing')));
-  const wrong = objects.filter((p) => digest(dataOf(p.digest)) !== p.digest);
+  const wrong = objects.filter((p) => hashOf(p.digest) !== p.digest);
   if (wrong.length) throw new d.Refusal(wrong.map(() => 'digest_mismatch'));
   const sizes = objects.filter((p) => dataOf(p.digest).length !== p.size);
   if (sizes.length) throw new d.Refusal(sizes.map(() => 'size_mismatch'));
@@ -538,11 +554,12 @@ Store.prototype.checkBatch = function checkBatch(texts, data, incomplete, withhe
   }
   const lookup = (ref) => batch.get(ref) ?? this.descriptor(ref);
   const dataOf = (key) => (data.has(key) ? data.get(key) : this.rawBlob(key));
+  const hashes = new Map(); // the bytes of a key do not change in the batch
   out.forEach((desc, n) => {
     if (isResult(desc)) return;
     for (const step of [stepReferences, stepPayloads, stepContent]) {
       try {
-        step(desc, lookup, dataOf, incomplete, withheld);
+        step(desc, lookup, dataOf, incomplete, withheld, hashes);
       } catch (e) {
         if (!(e instanceof d.Refusal)) throw e;
         out[n] = refused(e.codes, e.refs);
