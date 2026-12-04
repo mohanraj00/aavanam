@@ -217,6 +217,7 @@ discovery/list-projected-ok
 discovery/list-two-revisions-ok
 discovery/list-unknown-field
 discovery/list-unknown-kind
+filter-metadata/export-metadata-delta-ok
 filter-metadata/export-metadata-malformed
 filter-metadata/export-metadata-no-filter
 filter-metadata/export-metadata-ok

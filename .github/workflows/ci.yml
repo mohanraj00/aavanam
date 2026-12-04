@@ -290,6 +290,41 @@ jobs:
           echo "AAVANAM_DEVICE_BIN=$RUNNER_TEMP/aavanam-device" >> "$GITHUB_ENV"
       - name: Run the listed vectors on the device store
         run: make check-device
+  # The browser reader (reference/browser/) in the headless Chrome of the runner, over the Chrome DevTools
+  # Protocol, with no npm package. The pinned SQLite WebAssembly build comes from sqlite.org, and the fetch
+  # script refuses it if its SHA-256 is different.
+  browser:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: 3.14.6
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 25.8.0
+      - name: Download and check the SQLite WebAssembly build
+        run: |
+          set -euo pipefail
+          dir="$(node reference/browser/fetch_sqlite.mjs "$RUNNER_TEMP/sqlite-wasm")"
+          echo "AAVANAM_SQLITE_DIR=$dir" >> "$GITHUB_ENV"
+          echo "CHROME_BIN=$(command -v google-chrome)" >> "$GITHUB_ENV"
+      - name: Run the unit tests of the reader
+        run: node reference/browser/test/unit.mjs
+      - name: Run the test of the named stores
+        run: node reference/browser/test/stores.mjs
+      - name: Run the listed vectors on the browser reader
+        env:
+          AAVANAM_WRITER: reference
+          AAVANAM_DEVICE_BIN: node reference/browser/test/browser_driver.mjs
+        run: python3 -B conformance/runner.py --adapter backend_adapter:BackendAdapter --expect reference/browser/passing.txt
   # Build the wheel and the source archive from a clean copy of the commit, then run the examples from the wheel.
   # The job always runs, because examples/ and README.md are not in the code paths of the gates.
   package:
@@ -361,7 +396,7 @@ jobs:
           if grep -q skipped library.txt; then echo "::error::A test of the library example skipped."; exit 1; fi
   # The required check. Add each project job to needs. A skipped job passes. A failed or cancelled job fails.
   ci-ok:
-    needs: [changes, shared-project, shared-gates, suite, backend, image, device, package]
+    needs: [changes, shared-project, shared-gates, suite, backend, image, device, browser, package]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 2
