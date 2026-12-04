@@ -110,6 +110,19 @@ Store.prototype.deferredFailures = function deferredFailures(objects, blobs) {
   const lookup = (r) => objects.get(r) ?? this.descriptor(r);
   const dataOf = (k) => (fresh.has(k) ? fresh.get(k) : this.rawBlob(k));
   const found = new Map();
+  let carriers = null; // the digest of a payload, then the objects that carry it, in the order of `objects`
+  const carriersOf = (key) => {
+    if (carriers === null) {
+      carriers = new Map();
+      for (const [carrier, c] of objects) {
+        for (const k of new Set(d.payloads(c).map((p) => p.digest))) {
+          if (!carriers.has(k)) carriers.set(k, []);
+          carriers.get(k).push(carrier);
+        }
+      }
+    }
+    return carriers.get(key) ?? [];
+  };
   for (const key of fresh.keys()) {
     for (const ref of d.sortedCp(this.deferredRefs(key))) {
       const desc = lookup(ref);
@@ -121,11 +134,9 @@ Store.prototype.deferredFailures = function deferredFailures(objects, blobs) {
         stepContent(desc, lookup, dataOf, false, absent);
       } catch (e) {
         if (!(e instanceof d.Refusal)) throw e;
-        for (const [carrier, c] of objects) {
-          if (d.payloads(c).some((p) => p.digest === key)) {
-            if (!found.has(carrier)) found.set(carrier, []);
-            found.get(carrier).push(...e.codes);
-          }
+        for (const carrier of carriersOf(key)) {
+          if (!found.has(carrier)) found.set(carrier, []);
+          for (const code of e.codes) found.get(carrier).push(code);
         }
       }
     }
@@ -222,7 +233,7 @@ operations.import = function importBundle(request) {
   let absent;
   if (has(bundle, 'base')) { // BUN-DLT-4: the store has each base root, and each root that the bundle does not have
     absent = bundle.roots.filter((r) => !present.has(r) && this.descriptor(r) === null).map((r) => refused(['bundle_incomplete'], [r]));
-    absent.push(...bundle.base.filter((r) => this.descriptor(r) === null).map((r) => refused(['bundle_incomplete'], [r])));
+    for (const r of bundle.base) if (this.descriptor(r) === null) absent.push(refused(['bundle_incomplete'], [r]));
   } else {
     absent = bundle.roots.filter((r) => !present.has(r)).map((r) => refused(['bundle_incomplete'], [r]));
   }

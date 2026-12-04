@@ -8,7 +8,7 @@ import { canonical, detached, digest, FormError, isDigest, isObject, obj, parse,
 import * as d from './descriptors.mjs';
 import { INDEX_PROFILE, LAYER_PROFILE, PROFILES, SIGNED_PROFILE } from './kinds.mjs';
 import {
-  envelope, fail, Failure, firstStatus, form, isCount, isRefs, isStr, isText, item, ok, reason, refused, RESERVED,
+  envelope, fail, failList, Failure, firstStatus, form, isCount, isRefs, isStr, isText, item, ok, reason, refused, RESERVED,
   strict, summary, Unparsed,
 } from './common.mjs';
 
@@ -140,8 +140,8 @@ export class Store {
   closure(roots) {
     const seen = new Set(roots);
     const todo = [...roots];
-    while (todo.length) {
-      for (const t of this.targets(todo.shift())) {
+    for (let i = 0; i < todo.length; i++) { // an index, not shift(), so that the walk is linear
+      for (const t of this.targets(todo[i])) {
         if (!seen.has(t)) {
           seen.add(t);
           todo.push(t);
@@ -296,11 +296,11 @@ export class Store {
       && has(this.descriptor(r), 'logical_id') && keys.has(key(r))));
     const seen = new Set();
     const todo = [...[...this.membersOf(base)].filter((r) => !replaced.has(r)), ...added];
-    while (todo.length) {
-      const ref = todo.shift();
+    for (let i = 0; i < todo.length; i++) {
+      const ref = todo[i];
       if (!seen.has(ref) && !replaced.has(ref)) {
         seen.add(ref);
-        todo.push(...this.targets(ref));
+        for (const target of this.targets(ref)) todo.push(target);
       }
     }
     seen.add(base);
@@ -364,7 +364,7 @@ export class Store {
   openForm(request) {
     const fields = ['roots', 'heads', 'skew_policy', 'capabilities', 'life', ...(this.profiles.includes(LAYER_PROFILE) ? ['layer'] : [])];
     const unknown = Object.keys(request).filter((f) => !fields.includes(f));
-    if (unknown.length) throw fail(...unknown.map(() => 'unknown_field'));
+    if (unknown.length) throw failList(unknown.map(() => 'unknown_field'));
     const types = ['roots', 'heads', 'capabilities'].filter((f) => has(request, f) && !Array.isArray(request[f]));
     if (has(request, 'skew_policy') && !SKEW_POLICIES.includes(request.skew_policy)) types.push('skew_policy');
     if (has(request, 'life') && !isCount(request.life, 1)) types.push('life'); // CTX-LIF-1
@@ -374,7 +374,7 @@ export class Store {
     }
     const layer = request.layer;
     if (has(request, 'layer') && !(d.keysAre(layer, ['ref', 'scope']) && isDigest(layer.ref) && isText(layer.scope))) types.push('layer');
-    if (types.length) throw fail(...types.map(() => 'field_type'));
+    if (types.length) throw failList(types.map(() => 'field_type'));
     const roots = has(request, 'roots') ? request.roots : [];
     const heads = has(request, 'heads') ? request.heads : [];
     const counts = roots.length || heads.length ? [] : ['roots'];

@@ -76,6 +76,11 @@ export function reason(code, refs = [], capabilities = []) {
 }
 
 export function fail(...codes) {
+  return failList(codes);
+}
+
+// The same as `fail`, for a list that can be long. A spread of a long list exceeds the argument limit.
+export function failList(codes) {
   return new Failure(REASON_STATUS[codes[0]], codes.map((c) => reason(c)));
 }
 

@@ -8,7 +8,8 @@ import crypto from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { sha256 } from '../src/sha.mjs';
-import { canonical, parse } from '../src/jsontext.mjs';
+import { canonical, isIjson, parse } from '../src/jsontext.mjs';
+import { failList } from '../src/common.mjs';
 import { COMMON, KINDS } from '../src/kinds.mjs';
 import { cpCompare } from '../src/descriptors.mjs';
 
@@ -44,6 +45,10 @@ const codes = (text) => {
   }
 };
 check('a duplicate key', codes('{"a":1,"a":2}') === 'duplicate_key');
+// A long array is a valid value: no check spreads it into the arguments of a function.
+const long = parse(JSON.stringify({ ext: { values: Array(200000).fill(0) } }));
+check('a long array is I-JSON', isIjson(long));
+check('a long list of reasons', failList(Array(200000).fill('field_type')).reasons.length === 200000);
 check('a lone surrogate', codes('"\\ud800"') === 'non_ijson_value');
 check('a noncharacter', codes('"\\ufdd0"') === 'non_ijson_value');
 check('an integer outside I-JSON', codes('[9007199254740993]') === 'non_ijson_value');
