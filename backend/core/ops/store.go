@@ -171,6 +171,11 @@ type Store struct {
 	// IDX-PRF-1). The application sets it before the first call, and it does not change after that. A nil
 	// set is a store of the base profile only.
 	Profiles kinds.Profiles
+	// VectorsCacheBytes is the limit of the bytes of `vectors` payloads that the store loads, uses and keeps in
+	// memory for `semantic_search` (IDX-DEF-5). Zero is DefaultVectorsCacheBytes. A value less than
+	// MinVectorsCacheBytes is MinVectorsCacheBytes. The application sets it before the first call. The limit
+	// does not count the buffers of a storage driver during a read.
+	VectorsCacheBytes int64
 
 	registry *Registry
 	called   atomic.Bool // a gate or a section is declared before the first call (PUB-GAT-1, PUB-SEC-1)
@@ -180,12 +185,13 @@ type Store struct {
 	memo     map[memoKey]any           // the content of a context does not change (CTX-OPN-2)
 	memoCost int
 	epoch    int64 // the removal epoch of the storage at the last call, if the storage has one
+	vectors  *vectorsCache
 }
 
 // New returns a store. The registry does not change after this call.
 func New(role Role, storage Storage, registry *Registry) *Store {
 	return &Store{Role: role, Storage: storage, registry: registry, policies: map[string]Validator{},
-		cache: map[string]jsontext.Value{}, memo: map[memoKey]any{}}
+		cache: map[string]jsontext.Value{}, memo: map[memoKey]any{}, vectors: newVectorsCache()}
 }
 
 // ReadOnly reports whether the backing store opened in read-only mode (BUN-RO-1).
@@ -223,14 +229,16 @@ func (s *Store) Now() string { return s.Time().UTC().Format("2006-01-02T15:04:05
 // Millis returns the time of the store clock in milliseconds from 1970-01-01T00:00:00Z (CTX-LIF-2).
 func (s *Store) Millis() int64 { return s.Time().UnixMilli() }
 
-// Forget drops the parsed descriptor of each reference of the list. `remove` and `gc_collect` call it for
-// each object that they remove, so no later call reads a removed descriptor (REL-RMV-7).
+// Forget drops the parsed descriptor of each reference of the list, and the vectors cache. `remove` and
+// `gc_collect` call it for each object that they remove, so no later call reads a removed descriptor
+// (REL-RMV-7) or removed bytes (REL-RMV-4).
 func (s *Store) Forget(refs []string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, ref := range refs {
 		delete(s.cache, ref)
 	}
+	s.vectors.drop(s.epoch)
 }
 
 // flush drops each parsed descriptor and each value of ReadContext.Memo.
@@ -251,6 +259,7 @@ func (s *Store) sync(session Session) (epoch int64, has bool) {
 	if epoch != s.epoch {
 		s.flush()
 		s.epoch = epoch
+		s.vectors.drop(epoch)
 	}
 	return epoch, true
 }
@@ -540,7 +549,7 @@ func (s *Store) marked(c *Call, e envelope.Envelope) (out envelope.Envelope) {
 		return e
 	}
 	if id, ok := c.Request.Get("context"); ok && id.Kind == jsontext.String {
-		if record, kept := c.S.Context(id.Str); kept && len(record.Roots) == 2 && c.Kind(record.Roots[1]) == "layer" {
+		if record, kept := c.S.Context(id.Str); kept && c.layered(record) {
 			return e
 		}
 	}

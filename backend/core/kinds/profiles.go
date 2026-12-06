@@ -16,8 +16,11 @@ const (
 	FilterMetadataProfile = "aavanam/filter-metadata/v1"
 )
 
-// HashedTerms is the method that each store with the retrieval index profile supports (IDX-MTH-1).
-const HashedTerms = "aavanam/hashed-terms/v1"
+// The methods that each store with the retrieval index profile supports (IDX-MTH-6).
+const (
+	HashedTerms     = "aavanam/hashed-terms/v1"
+	SuppliedVectors = "aavanam/supplied-vectors/v1"
+)
 
 // Profiles is the set of the profiles that a store declares. The base profile is not in the set. A nil
 // set is a store of the base profile only.
@@ -96,6 +99,7 @@ var added = map[string]profileTable{
 				{Name: "snapshot", Type: "ref", Count: "1", Targets: []string{"snapshot"}},
 				{Name: "method", Type: "string", Count: "1"},
 				{Name: "parameters", Type: "json", Count: "1"},
+				{Name: "vectors", Type: "payload", Count: "0..1"}, // only with the method SuppliedVectors (IDX-VEC-2)
 			},
 		},
 		fields: map[string][]Field{

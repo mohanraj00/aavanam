@@ -1,8 +1,10 @@
 package read
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"encoding/binary"
+	"slices"
 	"sort"
 
 	"github.com/mohanraj00/aavanam/backend/core/check"
@@ -55,11 +57,11 @@ func Buckets(data []byte, dimensions uint32) []uint32 {
 
 // unitBuckets returns the bucket set of each item of an index: the buckets of each text of the item
 // (IDX-MTH-3, IDX-MTH-4). The texts are the payloads of each artifact with a text media type in the closure
-// of the item. If the bytes of a text are not available, the item has no bucket set, and its value is false
-// (IDX-SRC-4, BUN-IMP-12). The buckets of an object are its own and the buckets of its references. One walk
-// keeps them in a memo, so a part that many closures share gives its buckets one time. A reference is a
-// digest of its descriptor, so the references have no cycle.
-func unitBuckets(c *ops.Call, units []string, dimensions uint32) map[string]bucketSet {
+// of the item that are members of the read context (IDX-SRC-10). If the bytes of a text are not available, the item
+// has no bucket set, and its value is false (IDX-SRC-4, BUN-IMP-12). The buckets of an object are its own and the
+// buckets of its references. One walk keeps them in a memo, so a part that many closures share gives its buckets one
+// time. A reference is a digest of its descriptor, so the references have no cycle.
+func unitBuckets(c *ops.Call, units []string, dimensions uint32, isMember func(ref string) bool) map[string]bucketSet {
 	memo := map[string]bucketSet{}
 	edges := map[string][]string{}
 	for _, unit := range units {
@@ -88,7 +90,7 @@ func unitBuckets(c *ops.Call, units []string, dimensions uint32) map[string]buck
 				parts = append(parts, memo[target])
 			}
 			desc, _ := c.Descriptor(ref)
-			if payload, ok := check.PayloadOf(desc, "payload"); ok && check.Kind(desc) == "artifact" && text.IsTextMedia(payload.MediaType) {
+			if payload, ok := check.PayloadOf(desc, "payload"); ok && check.Kind(desc) == "artifact" && text.IsTextMedia(payload.MediaType) && isMember(ref) {
 				own := bucketSet{ok: true}
 				if data, ok := c.Blob(payload.Digest, ref); ok {
 					own.set = map[uint32]struct{}{}
@@ -144,24 +146,223 @@ func union(parts []bucketSet) bucketSet {
 
 // scored is one candidate of a search and its order key (IDX-SRC-6).
 type scored struct {
-	score int
+	score int64
 	noID  bool
 	id    string
 	ref   string
 }
 
-// SemanticSearch is the operation `semantic_search` of the retrieval index profile (IDX-SRC-1 to IDX-SRC-7).
-// The index is a projection of its snapshot. The store keeps no derived data for it, so each search makes
-// the bucket sets again from the snapshot (IDX-DEF-2). The store does not load or run a method: the method
-// `aavanam/hashed-terms/v1` is code of this module, and each other method gives `unsupported_profile`
-// (IDX-MTH-2).
+// order compares two candidates in the order of IDX-SRC-6.
+func order(a, b scored) int {
+	switch {
+	case a.score != b.score:
+		return cmp.Compare(b.score, a.score)
+	case a.noID != b.noID:
+		if a.noID {
+			return 1
+		}
+		return -1
+	case a.id != b.id:
+		return cmp.Compare(a.id, b.id)
+	}
+	return cmp.Compare(a.ref, b.ref)
+}
+
+// search is one call of `semantic_search` after the checks of IDX-SRC-9 steps 1 to 5.
+type search struct {
+	c               *ops.Call
+	rc              *ops.ReadContext
+	index, snapshot string
+	units           []jsontext.Value // the items of the index, in ascending order (IDX-MTH-3, KND-SCH-5)
+	dimensions      int
+}
+
+// candidates returns the candidates of a list of units in the order of IDX-SRC-6, with their logical IDs. A unit
+// that is not a member of the read context, for example a removed or a replaced unit, is not a candidate
+// (IDX-SRC-10).
+func (s *search) candidates(list []scored) []scored {
+	refs := make([]string, len(list))
+	for n, x := range list {
+		refs[n] = x.ref
+	}
+	members := s.rc.HasEach(refs)
+	s.c.Preload(slices.DeleteFunc(refs, func(ref string) bool { return !members[ref] }))
+	out := make([]scored, 0, len(list))
+	for _, x := range list {
+		if !members[x.ref] {
+			continue
+		}
+		desc, ok := s.c.Descriptor(x.ref)
+		if !ok {
+			continue // a removed unit (REL-RMV-8)
+		}
+		id, has := desc.Get("logical_id")
+		x.noID, x.id = !has, id.Str
+		out = append(out, x)
+	}
+	slices.SortFunc(out, order)
+	return out
+}
+
+// entries returns the items of the candidates, in their order (IDX-SRC-10, IDX-SRC-5).
+func (s *search) entries(found []scored) []envelope.Item {
+	item := func(x scored) envelope.Item {
+		return item(m("ref", jsontext.S(x.ref)), m("kind", jsontext.S("knowledge-unit")), m("logical_id", nullableID(x)),
+			m("snapshot", jsontext.S(s.snapshot)), m("index", jsontext.S(s.index)), m("score", num(x.score)))
+	}
+	out := make([]envelope.Item, 0, len(found))
+	flt, has := s.c.Request.Get("filter")
+	if !has {
+		for _, x := range found {
+			out = append(out, item(x))
+		}
+		return out
+	}
+	refs := make([]string, len(found))
+	for n, x := range found {
+		refs[n] = x.ref
+	}
+	for n, o := range filter.Applied(flt, refs, filter.OverlaysOf(s.c, s.rc, refs)) {
+		switch {
+		case o.Failed != nil:
+			out = append(out, *o.Failed)
+		case o.Match:
+			out = append(out, item(found[n]))
+		}
+	}
+	return out
+}
+
+// terms returns the items of a search with the method `aavanam/hashed-terms/v1`. The store keeps no derived data
+// for the method, so each search makes the bucket sets again from the snapshot (IDX-DEF-5).
+func (s *search) terms() []envelope.Item {
+	dimensions := uint32(s.dimensions)
+	wanted := Buckets([]byte(str(s.c.Request, "query")), dimensions)
+	s.c.Preload(ops.Sorted(s.c.Closure(s.snapshot)))
+	members := s.rc.Members()
+	isMember := func(ref string) bool {
+		_, found := slices.BinarySearch(members, ref)
+		return found
+	}
+	units := make([]string, 0, len(s.units))
+	for _, unit := range s.units {
+		if isMember(unit.Str) { // IDX-SRC-10
+			units = append(units, unit.Str)
+		}
+	}
+	var found []scored
+	var absent []string
+	sets := unitBuckets(s.c, units, dimensions, isMember)
+	for _, unit := range units {
+		if !sets[unit].ok {
+			absent = append(absent, unit) // IDX-SRC-4: no score from a part of the texts
+			continue
+		}
+		score := int64(0)
+		for _, bucket := range wanted {
+			if _, has := sets[unit].set[bucket]; has {
+				score++
+			}
+		}
+		if score > 0 { // IDX-MTH-5: an item with the score 0 does not match
+			found = append(found, scored{score: score, ref: unit})
+		}
+	}
+	out := s.entries(s.candidates(found))
+	sort.Strings(absent)
+	for _, unit := range absent {
+		out = append(out, envelope.Refused([]string{"payload_missing"}, unit))
+	}
+	return out
+}
+
+// dot returns the score of an item: the dot product of the query vector and the vector of the item (IDX-VEC-6).
+// The two have the same length. A score is in the range of an int32.
+func dot(query []int32, vector []byte) int32 {
+	sum := int32(0)
+	vector = vector[:len(query)]
+	for n, x := range query {
+		sum += x * int32(int8(vector[n]))
+	}
+	return sum
+}
+
+// firstBatch is the least number of items that the search reads from the storage in its first step.
+const firstBatch = 64
+
+// vectors returns the items of a search with the method `aavanam/supplied-vectors/v1`, after the checks of the
+// bytes (IDX-SRC-9 steps 6 and 7).
+//
+// The scores need only the bytes of `vectors`. The order in one score, the membership and the filter need the
+// storage. Thus the search reads the items with the highest scores first. It stops when it has one item more than
+// `offset` and `limit` need: that item shows that the bound stopped the operation (IDX-SRC-6). Each step reads each
+// item of its lowest score, so a later step has only lower scores. The result is the start of the list of a full
+// scan, with the same items in the window and the same envelope status.
+func (s *search) vectors(payload check.Payload) []envelope.Item {
+	query := make([]int32, s.dimensions)
+	for n, x := range field(s.c.Request, "vector").Arr {
+		query[n] = int32(x.Num)
+	}
+	type score struct{ value, position int32 }
+	scores := make([]score, 0, len(s.units))
+	form := false
+	if !s.c.Vectors(payload, func(data []byte) {
+		form = check.Vectors(data, s.units, s.dimensions, func(n int, vector []byte) {
+			scores = append(scores, score{dot(query, vector), int32(n)})
+		})
+	}) {
+		panic(envelope.FailRefs([]string{s.index}, "payload_missing"))
+	}
+	if !form {
+		panic(envelope.FailRefs([]string{s.index}, "payload_form"))
+	}
+	slices.SortFunc(scores, func(a, b score) int { return cmp.Compare(b.value, a.value) })
+	needed := int64(len(scores))
+	if offset, limit := window(s.c); offset >= needed {
+		needed = 0 // no item is in the window
+	} else if limit >= 0 && limit < needed-offset {
+		needed = offset + limit + 1
+	}
+	var out []envelope.Item
+	for size := max(int(needed), firstBatch); len(scores) > 0 && int64(len(out)) < needed; size *= 4 {
+		end := min(size, len(scores))
+		for end < len(scores) && scores[end].value == scores[end-1].value {
+			end++
+		}
+		list := make([]scored, end)
+		for n, x := range scores[:end] {
+			list[n] = scored{score: int64(x.value), ref: s.units[x.position].Str}
+		}
+		out = append(out, s.entries(s.candidates(list))...)
+		scores = scores[end:]
+	}
+	return out
+}
+
+// SemanticSearch is the operation `semantic_search` of the retrieval index profile (IDX-SRC-4 to IDX-SRC-6, IDX-SRC-8
+// to IDX-SRC-11). The index is a projection of its snapshot. The store does not load or run a method: the two methods
+// of IDX-MTH-6 are code of this module, and each other method gives `unsupported_profile` (IDX-MTH-2).
 func SemanticSearch(c *ops.Call) envelope.Envelope {
-	c.Strict([]ops.Field{ops.Req("context", ops.IsStr), ops.Req("index", ops.IsRef), ops.Req("query", text.IsQuery),
-		ops.Opt("offset", ops.IsCount(0)), ops.Opt("limit", ops.IsCount(1)), ops.Opt("filter", filter.IsFilter)}, nil, nil) // IDX-SRC-1 steps 1 to 3
+	// IDX-SRC-8 steps 1 to 3: the request has `query` alone, or `vector` and `model` together.
+	fields := []ops.Field{ops.Req("context", ops.IsStr), ops.Req("index", ops.IsRef), ops.Opt("offset", ops.IsCount(0)),
+		ops.Opt("limit", ops.IsCount(1)), ops.Opt("filter", filter.IsFilter)}
+	supplied := c.Request.Has("vector") || c.Request.Has("model")
+	if supplied {
+		fields = append(fields, ops.Req("vector", isVector), ops.Req("model", check.IsModelText))
+	}
+	if !supplied || c.Request.Has("query") {
+		fields = append(fields, ops.Req("query", text.IsQuery))
+	}
+	if supplied && c.Request.Has("query") && !slices.ContainsFunc(c.Request.Keys(), func(key string) bool { // step 1 comes first
+		return !slices.ContainsFunc(fields, func(f ops.Field) bool { return f.Name == key })
+	}) {
+		ops.Fail("field_count")
+	}
+	c.Strict(fields, nil, nil)
 	rc := c.Context() // steps 4 and 5
 	index := str(c.Request, "index")
 	stop := func(code string, refs ...string) { panic(envelope.FailRefs(refs, code)) }
-	if code := rc.Locate(index); code != "" { // IDX-SRC-2
+	if code := rc.Locate(index); code != "" { // IDX-SRC-9
 		stop(code, index)
 	}
 	desc, _ := c.Descriptor(index)
@@ -171,74 +372,33 @@ func SemanticSearch(c *ops.Call) envelope.Envelope {
 	if root := Stale(c, rc, index); root != "" {
 		stop("index_stale", index, root) // IDX-STL-1
 	}
-	if method := str(desc, "method"); method != kinds.HashedTerms {
+	method, parameters := str(desc, "method"), field(desc, "parameters")
+	if method != kinds.HashedTerms && method != kinds.SuppliedVectors {
 		ops.FailWith("unsupported", envelope.Reason{Code: "unsupported_profile", Refs: []string{index}, Capabilities: []string{method}})
 	}
-	dimensions := uint32(field(field(desc, "parameters"), "dimensions").Num)
-	snapshot := str(desc, "snapshot")
-	wanted := Buckets([]byte(str(c.Request, "query")), dimensions)
-	snapshotDesc, _ := c.Descriptor(snapshot)
-	units := ops.Strings(field(snapshotDesc, "units")) // IDX-MTH-3: the items of the index
-	c.Preload(ops.Sorted(c.Closure(snapshot)))
-	var found []scored
-	var absent []string
-	sets := unitBuckets(c, units, dimensions)
-	for _, unit := range units {
-		buckets := sets[unit].set
-		if !sets[unit].ok {
-			absent = append(absent, unit) // IDX-SRC-4: no score from a part of the texts
-			continue
-		}
-		score := 0
-		for _, bucket := range wanted {
-			if _, has := buckets[bucket]; has {
-				score++
-			}
-		}
-		if score == 0 {
-			continue // IDX-MTH-5: an item with the score 0 does not match
-		}
-		unitDesc, _ := c.Descriptor(unit)
-		id, hasID := unitDesc.Get("logical_id")
-		found = append(found, scored{score, !hasID, id.Str, unit})
+	s := &search{c: c, rc: rc, index: index, snapshot: str(desc, "snapshot")}
+	s.units, s.dimensions = c.Env().VectorItems(desc)
+	if supplied != (method == kinds.SuppliedVectors) || (supplied && (len(field(c.Request, "vector").Arr) != s.dimensions ||
+		str(c.Request, "model") != str(field(parameters, "model"), "digest"))) {
+		stop("index_query_mismatch", index)
 	}
-	sort.Slice(found, func(i, j int) bool { // IDX-SRC-6
-		a, b := found[i], found[j]
-		switch {
-		case a.score != b.score:
-			return a.score > b.score
-		case a.noID != b.noID:
-			return !a.noID
-		case a.id != b.id:
-			return a.id < b.id
-		}
-		return a.ref < b.ref
-	})
-	entries := make([]envelope.Item, len(found))
-	refs := make([]string, len(found))
-	for n, x := range found { // IDX-SRC-3
-		entries[n] = item(m("ref", jsontext.S(x.ref)), m("kind", jsontext.S("knowledge-unit")), m("logical_id", nullableID(x)),
-			m("snapshot", jsontext.S(snapshot)), m("index", jsontext.S(index)), m("score", num(int64(x.score))))
-		refs[n] = x.ref
-	}
-	if flt, ok := c.Request.Get("filter"); ok { // IDX-SRC-5
-		kept := entries[:0:0]
-		for n, o := range filter.Filtered(c, flt, refs, rc.Members()) {
-			switch {
-			case o.Failed != nil:
-				kept = append(kept, *o.Failed)
-			case o.Match:
-				kept = append(kept, entries[n])
-			}
-		}
-		entries = kept
-	}
-	sort.Strings(absent)
-	for _, unit := range absent {
-		entries = append(entries, envelope.Refused([]string{"payload_missing"}, unit))
+	var entries []envelope.Item
+	if supplied {
+		payload, _ := check.PayloadOf(desc, "vectors")
+		entries = s.vectors(payload)
+	} else {
+		entries = s.terms()
 	}
 	items, bounded := Page(c, entries)
 	return result(c, rc, items, bounded)
+}
+
+// isVector checks a query vector: a list of 1 to 4096 integers from -128 to 127 (IDX-SRC-8).
+func isVector(v jsontext.Value) bool {
+	return len(v.Arr) <= check.MaxDimensions && ops.ListOf(func(x jsontext.Value) bool {
+		n, ok := x.Int()
+		return ok && -128 <= n && n <= 127
+	}, false)(v)
 }
 
 // nullableID returns the logical ID of a candidate, or null.

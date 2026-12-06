@@ -256,7 +256,7 @@ func TestSocketPath(t *testing.T) {
 
 func TestConfigurationThatIsNotCorrect(t *testing.T) {
 	for _, args := range [][]string{{"--section", "c"}, {"--section", "=serving"}, {"--policy", "pol"}, {"--policy", "pol="},
-		{"--deadline", "0s"}, {"--max-body-bytes", "0"}, {"--context-life", "-1s"}, {"--unknown"}, {"extra"},
+		{"--deadline", "0s"}, {"--max-body-bytes", "0"}, {"--vectors-cache-bytes", "67108863"}, {"--context-life", "-1s"}, {"--unknown"}, {"extra"},
 		{"--read-socket", ""}, {"--read-socket-mode", "0660"}, {"--read-socket", "/read.sock", "--read-addr", "127.0.0.1:0"},
 		{"--read-socket", "/read.sock", "--read-socket-mode", "0880"}, {"--read-socket", "/read.sock", "--read-socket-mode", "1660"},
 		{"--read-socket", "/read.sock", "--read-socket-mode", "-660"}} {
@@ -283,8 +283,11 @@ func TestConfigurationThatIsNotCorrect(t *testing.T) {
 		}
 	}
 	if o, err := parse(nil, io.Discard); err != nil || o.readAddr != "127.0.0.1:8437" || o.readSocket != "" ||
-		o.readSocketMode != 0o600 || o.writeSocket != "" {
+		o.readSocketMode != 0o600 || o.writeSocket != "" || o.vectorsCache != 128<<20 {
 		t.Errorf("the default configuration: %+v %v", o, err)
+	}
+	if o, err := parse([]string{"--vectors-cache-bytes", "67108864"}, io.Discard); err != nil || o.vectorsCache != 64<<20 {
+		t.Errorf("the smallest limit of the vectors cache: %+v %v", o, err)
 	}
 }
 

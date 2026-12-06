@@ -111,7 +111,8 @@ func Export(c *ops.Call) envelope.Envelope {
 	stop := func(status string, reasons []envelope.Reason) envelope.Envelope {
 		return c.Envelope(status, reasons, nil).WithContext(rc.ID)
 	}
-	// BUN-DLT-1: the base roots are the roots of the base context and, for a layered context, its layer.
+	// BUN-DLT-1: the base roots are the roots of the base context and, for a layered context, its layer and
+	// its indexes (IDX-LAY-5). The record of the context has them all.
 	// The store checks the base context before the roots.
 	var base []string
 	baseContext, hasBase := c.Request.Get("base_context")

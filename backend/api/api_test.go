@@ -241,7 +241,7 @@ func TestDeadline(t *testing.T) {
 func TestAbout(t *testing.T) {
 	s := start(t, nil, api.Config{MaxBodyBytes: 1000, Deadline: 2 * time.Second})
 	status, kind, body := s.do("GET", "/v1/about", nil)
-	want := `{"api":"aavanam-read/v1","api_minor":2,"deadline_ms":2000,"max_body_bytes":1000,` +
+	want := `{"api":"aavanam-read/v1","api_minor":3,"deadline_ms":2000,"max_body_bytes":1000,` +
 		`"operations":["close_context","compare","context_bundle","coverage","evidence","export","get","impact","item_history","list_items",` +
 		`"observations","open_context","publications","query_data","read","render","search","search_text","snapshot_changes","stale_inputs"],` +
 		`"profile":"aavanam/base/v1","profile_minor":` + strconv.Itoa(kinds.ProfileMinor) + `}` // kinds_test checks the constant against SPEC.md
@@ -291,8 +291,8 @@ func TestWriteListener(t *testing.T) {
 
 // NET-SCP-2, NET-SCP-3, RSV-LST-4 and IDX-PRF-4: `semantic_search` has a row with only `unsupported` for a
 // store that does not declare the retrieval index profile. For a store that declares it, the row has more
-// statuses, and the operation is not an operation of NET-SCP-1. Thus the read listener gives HTTP 404 and
-// does not run it, and the listener for the writes runs it.
+// statuses, and the operation is an operation of NET-SCP-1. Thus the two listeners run it. The operations of the
+// signed bundle profile are not operations of NET-SCP-1. Thus the read listener gives HTTP 404 for them.
 func TestOperationOfADeclaredProfile(t *testing.T) {
 	s := start(t, nil, api.Config{MaxBodyBytes: 64})
 	large := strings.Repeat("this body is not JSON ", 8)
@@ -301,13 +301,22 @@ func TestOperationOfADeclaredProfile(t *testing.T) {
 		t.Errorf("a store with no profile: HTTP %d %s", status, body)
 	}
 	s.store = ops.New(ops.Writer, s.mem, registry())
-	s.store.Profiles = kinds.Profiles{kinds.IndexProfile: true}
-	if status, kind, body := s.do("POST", "/v1/op/semantic_search", strings.NewReader(`{}`)); status != 404 || kind == "application/json" {
+	_, _, about := s.do("GET", "/v1/about", nil)
+	if strings.Contains(about, "semantic_search") || !strings.Contains(about, `"api_minor":3`) {
+		t.Errorf("the description of a store with no profile: %s", about)
+	}
+	s.store = ops.New(ops.Writer, s.mem, registry())
+	s.store.Profiles = kinds.Profiles{kinds.IndexProfile: true, kinds.SignedProfile: true}
+	if status, kind, body := s.do("POST", "/v1/op/semantic_search", strings.NewReader(`{}`)); status != 200 ||
+		kind != "application/json" || !strings.Contains(body, `"field_count"`) {
 		t.Errorf("the read listener of a store with the profile: HTTP %d %s", status, body)
 	}
-	_, _, about := s.do("GET", "/v1/about", nil)
-	if strings.Contains(about, "semantic_search") {
-		t.Errorf("the description has an operation that is not in the binding: %s", about)
+	if status, kind, body := s.do("POST", "/v1/op/rotate_statement_keys", strings.NewReader(`{}`)); status != 404 || kind == "application/json" {
+		t.Errorf("an operation that is not in the binding: HTTP %d %s", status, body)
+	}
+	_, _, about = s.do("GET", "/v1/about", nil)
+	if !strings.Contains(about, `"semantic_search"`) || strings.Contains(about, "rotate_statement_keys") {
+		t.Errorf("the description of a store with the profiles: %s", about)
 	}
 	server := httptest.NewServer(api.Write(api.Config{Store: func() *ops.Store { return s.store }}))
 	defer server.Close()

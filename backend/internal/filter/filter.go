@@ -280,6 +280,19 @@ func Overlays(c *ops.Call, members []string) map[string][]jsontext.Value {
 	return about
 }
 
+// OverlaysOf returns the overlays of Overlays for the subjects of a list only. It reads only the overlays that
+// refer to one of these subjects, not each member of the read context.
+func OverlaysOf(c *ops.Call, rc *ops.ReadContext, subjects []string) map[string][]jsontext.Value {
+	var refs []string
+	for _, sources := range c.SourcesOf("overlay", subjects) { // the only reference of an overlay is its subject (BND-OVL-1)
+		refs = append(refs, sources...)
+	}
+	members := rc.HasEach(refs)
+	refs = slices.DeleteFunc(refs, func(ref string) bool { return !members[ref] })
+	c.Preload(refs)
+	return Overlays(c, refs)
+}
+
 // Metadata applies BND-OVL-3 to each key. It returns the values, or the item of a failed check:
 // `no_metadata`, then `overlay_conflict`, with one reason for each affected key.
 func Metadata(about []jsontext.Value, keys []string, precedence jsontext.Value, ref string) ([]jsontext.Member, *envelope.Item) {
@@ -358,12 +371,16 @@ func Keys(filter jsontext.Value) []string {
 // Filtered checks and matches each reference with the overlays of the read context
 // (DSC-FLT-2, DSC-FLT-9, DSC-FLT-10).
 func Filtered(c *ops.Call, filter jsontext.Value, refs, members []string) []Outcome {
+	return Applied(filter, refs, Overlays(c, members))
+}
+
+// Applied is Filtered with the overlays of each reference, for example from OverlaysOf.
+func Applied(filter jsontext.Value, refs []string, about map[string][]jsontext.Value) []Outcome {
 	equals := field(filter, "equals")
 	containsAny := field(filter, "contains_any")
 	ranges := field(filter, "ranges")
 	precedence := field(filter, "precedence")
 	keys := Keys(filter)
-	about := Overlays(c, members)
 	out := make([]Outcome, 0, len(refs))
 	for _, ref := range refs {
 		values, failed := Metadata(about[ref], keys, precedence, ref)

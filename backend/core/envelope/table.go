@@ -85,7 +85,8 @@ var profileReasons = map[string]map[string]string{
 		"layer_base_mismatch":  "incompatible",
 	},
 	kinds.IndexProfile: {
-		"index_stale": "incompatible",
+		"index_stale":          "incompatible",
+		"index_query_mismatch": "incompatible",
 	},
 	kinds.SignedProfile: {
 		"statement_required":  "failed",

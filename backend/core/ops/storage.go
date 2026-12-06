@@ -20,10 +20,10 @@ func (f *Fault) Unwrap() error { return f.Err }
 // `storage_error`. Thus a storage calls Raise, and only the dispatch of Store.Call recovers the panic.
 func Raise(err error) { panic(&Fault{Err: err}) }
 
-// ContextRecord is the record of one read context (CTX-OPN-2). The record of a layered context has two
-// roots: its base snapshot and then its layer (LYR-OPN-3). No other context has a root of kind `layer`.
-// Thus the storage keeps the closure of the base snapshot and the closure of the layer for it, and
-// ReadContext removes the objects that are not members (LYR-PRE-2).
+// ContextRecord is the record of one read context (CTX-OPN-2). The record of a layered context has two or
+// more roots: its base snapshot, its layer (LYR-OPN-3), and then each index of `indexes` (IDX-LAY-1). No
+// other context has a root of kind `layer`. Thus the storage keeps the closure of each of these roots for
+// it, and ReadContext removes the objects that are not members (LYR-PRE-2, IDX-LAY-3).
 type ContextRecord struct {
 	Roots        []string // the resolved roots, in the order of the request
 	Capabilities []string // in ascending order (CTX-PRJ-2)
@@ -309,6 +309,16 @@ type BatchReader interface {
 	Deferred(refs []string) map[string]bool
 	// Blobs returns the bytes of each digest of the list that the store has, with no deferred check.
 	Blobs(digests []string) map[string][]byte
+}
+
+// SelectiveReader is an optional part of a Reader: reads for a list of objects of a read context in one read.
+// Without it, an operation makes one read for each object.
+type SelectiveReader interface {
+	// MembersOf returns each reference of the list that is in the content of a read context, as IsMember does.
+	MembersOf(context string, refs []string) map[string]bool
+	// SourcesOf returns, for each reference of the list, the objects of one kind whose `refs` have the reference.
+	// A reference with no such object is not in the result.
+	SourcesOf(kind string, refs []string) map[string][]string
 }
 
 // TextIndex is an optional part of a Tx and of a Reader: an index of the words of text payloads

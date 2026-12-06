@@ -250,7 +250,7 @@ func TestSelectorForm(t *testing.T) {
 }
 
 // LYR-PRF-1 and IDX-PRF-1: a kind or a field of a profile is registered only for a store that declares the
-// profile. IDX-MTH-1: the parameters of the method `aavanam/hashed-terms/v1`.
+// profile. IDX-MTH-6: the parameters of the method `aavanam/hashed-terms/v1`.
 func TestNormalWithProfiles(t *testing.T) {
 	layers := kinds.Profiles{kinds.LayerProfile: true}
 	indexes := kinds.Profiles{kinds.IndexProfile: true}

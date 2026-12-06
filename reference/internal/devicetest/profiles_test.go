@@ -154,7 +154,7 @@ func TestLayeredContextOnTheDeviceStore(t *testing.T) {
 	}
 }
 
-// IDX-SRC-7: a read context on the device store with an index root gives the items of the writer store.
+// IDX-SRC-11: a read context on the device store with an index root gives the items of the writer store.
 // IDX-LCK-3: the device store writes the same lock.
 func TestIndexOnTheDeviceStore(t *testing.T) {
 	_, writer, reader := newStores(t)

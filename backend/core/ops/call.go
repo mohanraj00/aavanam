@@ -333,7 +333,9 @@ type ReadContext struct {
 	// (LYR-OPN-3).
 	Roots []string
 	// Layer is the layer of a layered context (LYR-PRE-2), or "" for a read context with no layer.
-	Layer        string
+	Layer string
+	// Indexes has the indexes of `indexes` of a layered context (IDX-LAY-3). They are members.
+	Indexes      []string
 	Capabilities []string
 	call         *Call
 	excluded     map[string]struct{} // the value of Excluded for this call
@@ -369,6 +371,45 @@ func (rc *ReadContext) Members() []string {
 	}).([]string)
 }
 
+// HasEach returns each reference of the list that names a member of the read context, as Has does. A storage
+// with SelectiveReader gives them in one read.
+func (rc *ReadContext) HasEach(refs []string) map[string]bool {
+	var out map[string]bool
+	if selective, ok := rc.call.S.(SelectiveReader); ok {
+		out = selective.MembersOf(rc.ID, refs)
+	} else {
+		out = make(map[string]bool, len(refs))
+		for _, ref := range refs {
+			if rc.call.S.IsMember(rc.ID, ref) {
+				out[ref] = true
+			}
+		}
+	}
+	if rc.Layer != "" {
+		for ref := range rc.Excluded() {
+			delete(out, ref)
+		}
+	}
+	return out
+}
+
+// SourcesOf returns, for each reference of the list, the objects of one kind whose `refs` have the reference.
+// A storage with SelectiveReader gives them in one read.
+func (c *Call) SourcesOf(kind string, refs []string) map[string][]string {
+	if selective, ok := c.S.(SelectiveReader); ok {
+		return selective.SourcesOf(kind, refs)
+	}
+	out := map[string][]string{}
+	for _, ref := range refs {
+		for _, source := range c.S.Sources(ref) {
+			if c.Kind(source) == kind {
+				out[ref] = append(out[ref], source)
+			}
+		}
+	}
+	return out
+}
+
 // View returns the base snapshot and the layer of a layered context (LYR-LCK-1), or nil.
 func (rc *ReadContext) View() []string {
 	if rc.Layer == "" {
@@ -378,9 +419,11 @@ func (rc *ReadContext) View() []string {
 }
 
 // Excluded returns the objects that the storage keeps for a layered context and that are not members of
-// it. The storage keeps the closure of the base snapshot and the closure of the layer. The members are
-// the objects of LYR-PRE-2. Thus the result has each replaced member (LYR-PRE-1) and each object that
-// only a replaced member reaches. A read context with no layer has no such object.
+// it. The storage keeps the closure of the base snapshot and the closure of the layer. It also keeps the
+// closure of each index of the context, which adds only the index: its snapshot is the base snapshot
+// (IDX-LAY-2). The members are the objects of LYR-PRE-2 and the indexes (IDX-LAY-3). Thus the result has
+// each replaced member (LYR-PRE-1) and each object that only a replaced member reaches. A read context
+// with no layer has no such object.
 func (rc *ReadContext) Excluded() map[string]struct{} {
 	if rc.Layer == "" {
 		return nil
@@ -564,12 +607,17 @@ func (c *Call) Context() *ReadContext {
 		FailWith("unsupported", envelope.Reason{Code: "capability_unavailable", Capabilities: []string{capability}})
 	}
 	rc := &ReadContext{ID: id.Str, Roots: record.Roots, Capabilities: record.Capabilities, call: c}
-	// The record of a layered context has the base snapshot and then the layer (LYR-OPN-3). Only a layered
-	// context has a root of kind `layer`: `open_context` refuses that kind as a root (CTX-OPN-1).
-	if n := len(record.Roots); n == 2 && c.Kind(record.Roots[1]) == "layer" {
-		rc.Roots, rc.Layer = record.Roots[:1], record.Roots[1]
+	if c.layered(record) {
+		rc.Roots, rc.Layer, rc.Indexes = record.Roots[:1:1], record.Roots[1], record.Roots[2:]
 	}
 	return rc
+}
+
+// layered tells if a record is the record of a layered context: the base snapshot, the layer (LYR-OPN-3),
+// and then each index of `indexes` (IDX-LAY-1). Only a layered context has a root of kind `layer`:
+// `open_context` refuses that kind as a root (CTX-OPN-1).
+func (c *Call) layered(record ContextRecord) bool {
+	return len(record.Roots) >= 2 && c.Kind(record.Roots[1]) == "layer"
 }
 
 func contains(list []string, s string) bool {

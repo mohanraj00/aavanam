@@ -42,8 +42,13 @@ func isLayer(v jsontext.Value) bool {
 
 // openForm checks the request form of `open_context`: the checks of CTX-OPN-5 in order, with one reason
 // for each affected value. Only a store that declares the layer profile has the field `layer` (LYR-PRF-1).
-func openForm(request jsontext.Value, layers bool) {
+// The field `indexes` also needs the retrieval index profile (IDX-LAY-1).
+func openForm(request jsontext.Value, declared kinds.Profiles) {
+	layers := declared[kinds.LayerProfile]
 	fields := map[string]ops.Test{"roots": ops.IsRef, "heads": ops.IsStr, "capabilities": ops.IsStr}
+	if layers && declared[kinds.IndexProfile] {
+		fields["indexes"] = ops.IsRef
+	}
 	unknown := 0
 	for _, m := range request.Obj {
 		if _, ok := fields[m.Key]; !ok && m.Key != "skew_policy" && m.Key != "life" && !(layers && m.Key == "layer") {
@@ -54,7 +59,7 @@ func openForm(request jsontext.Value, layers bool) {
 		ops.Fail(repeat("unknown_field", unknown)...)
 	}
 	types := 0
-	for _, name := range []string{"roots", "heads", "capabilities"} {
+	for _, name := range []string{"roots", "heads", "capabilities", "indexes"} {
 		value, has := request.Get(name)
 		if !has {
 			continue
@@ -85,13 +90,17 @@ func openForm(request jsontext.Value, layers bool) {
 	roots, _ := request.Get("roots")
 	heads, _ := request.Get("heads")
 	capabilities, _ := request.Get("capabilities")
+	indexes, hasIndexes := request.Get("indexes")
 	counts := 0
 	if len(roots.Arr) == 0 && len(heads.Arr) == 0 {
 		counts++
 	} else if hasLayer && len(roots.Arr)+len(heads.Arr) != 1 {
 		counts++ // LYR-OPN-1: a layered context has one root
 	}
-	for _, list := range [][]jsontext.Value{heads.Arr, capabilities.Arr} {
+	if hasIndexes && !hasLayer {
+		counts++ // IDX-LAY-1: an index is a root of a context with no layer
+	}
+	for _, list := range [][]jsontext.Value{heads.Arr, capabilities.Arr, indexes.Arr} {
 		seen := map[string]struct{}{}
 		for _, x := range list {
 			seen[x.Str] = struct{}{}
@@ -125,13 +134,32 @@ func layerItem(c *ops.Call, layer jsontext.Value, first envelope.Item) envelope.
 	return envelope.Ref(ref)
 }
 
+// indexItem returns the item of one index of `indexes`: the first check that fails, in the order of
+// IDX-LAY-2. `first` is the item of the root or of the head.
+func indexItem(c *ops.Call, ref string, first envelope.Item) envelope.Item {
+	desc, ok := c.Descriptor(ref)
+	switch {
+	case !ok:
+		return envelope.Refused([]string{"unknown_ref"}, ref)
+	case check.Kind(desc) != "retrieval-index":
+		return envelope.Refused([]string{"unsupported_target_kind"}, ref)
+	}
+	if first.Status == "ok" {
+		if base := first.Fields[0].Val.Str; str(desc, "snapshot") != base {
+			return envelope.Refused([]string{"index_stale"}, ref, base)
+		}
+	}
+	return envelope.Ref(ref)
+}
+
 // OpenContext is the operation `open_context` (document 08). It resolves each head in one read, checks
 // each root, and records the context with the closure of its roots as its content (CTX-OPN-1 to CTX-OPN-3).
-// With the field `layer`, it opens a layered context (LYR-OPN-1 to LYR-OPN-3). With the field `life`, the
+// With the field `layer`, it opens a layered context (LYR-OPN-1 to LYR-OPN-3), also with the indexes of the
+// field `indexes` (IDX-LAY-1 to IDX-LAY-3). With the field `life`, the
 // context has a declared life (CTX-LIF-1). Each `ok` item names the removed objects in the closure of its
 // root (REL-RMV-9).
 func OpenContext(c *ops.Call) envelope.Envelope {
-	openForm(c.Request, c.Store.Profiles[kinds.LayerProfile])
+	openForm(c.Request, c.Store.Profiles)
 	table := c.Store.Capabilities()
 	var capabilities []string
 	if value, has := c.Request.Get("capabilities"); has {
@@ -187,6 +215,14 @@ func OpenContext(c *ops.Call) envelope.Envelope {
 		if item.Status == "ok" {
 			// The record of a layered context has the base snapshot and then the layer (LYR-OPN-3).
 			resolved = append(resolved, str(layer, "ref"))
+		}
+		first := items[0]
+		for _, index := range ops.Strings(field(c.Request, "indexes")) { // IDX-LAY-2
+			item := indexItem(c, index, first)
+			items = append(items, item)
+			if item.Status == "ok" {
+				resolved = append(resolved, index) // after the layer (IDX-LAY-5)
+			}
 		}
 	}
 	composed(c, items)

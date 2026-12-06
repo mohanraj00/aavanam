@@ -108,7 +108,13 @@ By default, the store of the service declares only the base profile. Use `--prof
 aavanam-server --profile aavanam/layer/v1 --profile aavanam/semantic-index/v1
 ```
 
-`aavanam/layer/v1` is the layer profile of document 23. `aavanam/semantic-index/v1` is the retrieval index profile of document 24. A store that does not declare a profile refuses its kinds, its fields and its operation (LYR-PRF-1, IDX-PRF-1). The read listener does not have `semantic_search`, because NET-SCP-1 does not list it. The listener for the writes has it.
+`aavanam/layer/v1` is the layer profile of document 23. `aavanam/semantic-index/v1` is the retrieval index profile of document 24. A store that does not declare a profile refuses its kinds, its fields and its operation (LYR-PRF-1, IDX-PRF-1). From `api_minor` 3, the read listener has `semantic_search` if the store declares this profile (NET-SCP-1). If the store does not declare it, the read listener gives HTTP 404.
+
+A search with the method `aavanam/supplied-vectors/v1` reads the `vectors` payload of its index. The service keeps these payloads in memory, so a later search does not read them from PostgreSQL again. A result does not depend on this memory: each search first examines the membership of the index in its context. Use `--vectors-cache-bytes` to set the limit of this memory. The default is 134217728 (128 MiB). The smallest value is 67108864 (64 MiB), which is the largest size of one payload (IDX-VEC-2). These rules apply:
+
+- The limit includes the payloads that a search loads or uses at that time. If there is no space, a search waits for a different search to end. The wait counts in the time of `--deadline`.
+- The limit does not include the buffers of the database driver. During a load, the driver can hold one more copy of the payload.
+- The searches of one payload at the same time use one load.
 
 `aavanam/signed-bundle/v1` is the signed bundle profile of document 26. The store of the service is a writer store, so it has no root key (SGN-PRF-4). With this profile, it gives `unsupported_role` for `declare_statement_root` and `rotate_statement_keys`, and it gives `trust_root_absent` for an import of a bundle with a statement. The checks of a signed bundle are for a device store.
 

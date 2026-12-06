@@ -125,7 +125,7 @@ func agrees(f kinds.Field, v jsontext.Value) bool {
 }
 
 // IsDimensions checks the parameters of the method `aavanam/hashed-terms/v1`: an object with only the field
-// `dimensions`, an integer from 1 to 65536 (IDX-MTH-1).
+// `dimensions`, an integer from 1 to 65536 (IDX-MTH-6).
 func IsDimensions(v jsontext.Value) bool {
 	n, _ := v.Get("dimensions")
 	return only(v, "dimensions") && isInt(n) && 1 <= n.Num && n.Num <= 65536
@@ -222,10 +222,19 @@ func NormalIn(v jsontext.Value, declared kinds.Profiles) (jsontext.Value, *Refus
 	}
 	if kind.Str == "retrieval-index" {
 		method, _ := out.Get("method")
+		terms := method.Kind == jsontext.String && method.Str == kinds.HashedTerms
+		supplied := method.Kind == jsontext.String && method.Str == kinds.SuppliedVectors
+		// A value of `parameters` or of `vectors` that does not agree with its type has its reason from the loop.
 		parameters, has := out.Get("parameters")
-		// A value of `parameters` that is not I-JSON has its reason from the loop.
-		if method.Kind == jsontext.String && method.Str == kinds.HashedTerms && has && jsontext.IsIJSON(parameters) && !IsDimensions(parameters) {
-			types++ // IDX-MTH-1
+		if has && jsontext.IsIJSON(parameters) && ((terms && !IsDimensions(parameters)) || (supplied && !IsVectorParameters(parameters))) {
+			types++ // IDX-MTH-6, IDX-VEC-1
+		}
+		vectors, has := out.Get("vectors")
+		if has != supplied {
+			counts++ // IDX-VEC-2
+		}
+		if has && supplied && IsPayload(vectors) && !isVectorsPayload(out) {
+			types++ // IDX-VEC-2
 		}
 	}
 	switch {

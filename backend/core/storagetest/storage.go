@@ -250,6 +250,16 @@ func contentAndCatalog(t *testing.T, s Backing) {
 			t.Errorf("the closure of a root with no object: %v", got)
 		}
 	}
+	if selective, ok := r.(ops.SelectiveReader); ok {
+		if got := selective.MembersOf(odd, []string{refD, refC, refB, "not a reference"}); !reflect.DeepEqual(got, map[string]bool{refB: true, refC: true}) ||
+			len(selective.MembersOf("empty", []string{refA})) != 0 || len(selective.MembersOf(odd, nil)) != 0 {
+			t.Errorf("the members of a list: %v", got)
+		}
+		if got := selective.SourcesOf("snapshot", []string{refB, refA, refC, "not a reference"}); !reflect.DeepEqual(got, map[string][]string{refA: {refC}, refB: {refC}}) ||
+			len(selective.SourcesOf("source", []string{refA})) != 0 || len(selective.SourcesOf("snapshot", nil)) != 0 {
+			t.Errorf("the sources of a list: %v", got)
+		}
+	}
 	if batch, ok := r.(ops.BatchReader); ok {
 		texts := batch.Objects([]string{refA, refB, refC, "not a reference"})
 		if len(texts) != 2 || string(texts[refA]) != "A" || string(texts[refC]) != "S" {

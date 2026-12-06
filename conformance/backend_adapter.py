@@ -12,7 +12,8 @@ The environment selects the stores:
   not write content goes to the network read binding of the driver (NET-TRN-1), if the driver has one.
 - AAVANAM_CONFORM_BIN and AAVANAM_DEVICE_BIN: the command of each driver. If one is not set, the adapter
   builds the driver with `go build` into a temporary directory.
-- AAVANAM_IMAGE_READ_URLS: the read URLs of the packaged servers, by profile. The empty key is the base profile.
+- AAVANAM_IMAGE_READ_URLS: the read URLs of the packaged servers, by the declared profiles. A key has the profile
+  names in ascending order, with one space between two names. The empty key is the base profile only.
   The servers and the writer driver use the same PostgreSQL test database.
 
 The driver `aavanam-conform` reads AAVANAM_STORAGE and AAVANAM_PG_DSN.
@@ -44,9 +45,9 @@ WRITES = frozenset({'put', 'create_snapshot', 'create_candidate', 'publish', 'im
                     'producer_keys', 'producer_logs',
                     'remove', 'removals', 'gc_collect', 'activate_set', 'active_set'})
 # The operations that a declared profile adds and that the read binding does not have (NET-SCP-1). The read
-# listener gives HTTP 404 for such an operation (NET-SCP-3), so the call goes over the line protocol.
-PROFILE_OPERATIONS = {'aavanam/semantic-index/v1': frozenset({'semantic_search'}),
-                      'aavanam/signed-bundle/v1': frozenset({'declare_statement_root', 'rotate_statement_keys'})}
+# listener gives HTTP 404 for such an operation (NET-SCP-3), so the call goes over the line protocol. The read
+# binding has `semantic_search` for a store that declares its profile.
+PROFILE_OPERATIONS = {'aavanam/signed-bundle/v1': frozenset({'declare_statement_root', 'rotate_statement_keys'})}
 DRIVERS = {'conform': ('backend', './cmd/aavanam-conform', 'AAVANAM_CONFORM_BIN'),
            'device': ('reference', './cmd/aavanam-device', 'AAVANAM_DEVICE_BIN')}
 HTTP_TIMEOUT = 120  # seconds, for one call of the read binding
@@ -290,10 +291,10 @@ class BackendAdapter:
             read_url = driver.read_url
             # The packaged server uses the system clock. The driver keeps the injected clock of the vector.
             if self.image_reads and not self.clock_advanced:
-                profile = self.profiles[0] if len(self.profiles) == 1 else '' if not self.profiles else None
-                if profile not in self.image_reads:
+                declared = ' '.join(sorted(self.profiles))
+                if declared not in self.image_reads:
                     raise DriverError(f'AAVANAM_IMAGE_READ_URLS has no read URL for the profiles {list(self.profiles)}')
-                read_url = self.image_reads[profile]
+                read_url = self.image_reads[declared]
             if read_url:
                 return driver.post(operation, request, read_url)
         reply = driver.request({'cmd': 'call', 'store': store, 'op': operation, 'request': request}, self.validators)
