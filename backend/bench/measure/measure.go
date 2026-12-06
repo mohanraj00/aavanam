@@ -41,6 +41,20 @@ type Result struct {
 	Failed int `json:"failed,omitempty"`
 	// Failure is the status and the first reason code of the first failed call.
 	Failure string `json:"failure,omitempty"`
+	// FailureCounts records the failures by status and reason, or by transport fault.
+	FailureCounts map[string]int `json:"failure_counts,omitempty"`
+}
+
+// MarshalJSON includes the zero failed count in S2 results.
+func (r Result) MarshalJSON() ([]byte, error) {
+	type result Result
+	if r.FailureCounts == nil {
+		return json.Marshal(result(r))
+	}
+	return json.Marshal(struct {
+		result
+		Failed int `json:"failed"`
+	}{result(r), r.Failed})
 }
 
 // StatusError is the error of a check for a call that gave a status other than `ok`, for example
@@ -52,6 +66,15 @@ type StatusError struct {
 }
 
 func (e *StatusError) Error() string { return e.Status + " " + e.Code }
+
+// TransportError is a fault before the caller receives a complete HTTP result.
+type TransportError struct {
+	Kind string
+	Err  error
+}
+
+func (e *TransportError) Error() string { return e.Err.Error() }
+func (e *TransportError) Unwrap() error { return e.Err }
 
 // Call is one timed call. It returns the result body. The check of the body is not in the time.
 type Call func(i int) ([]byte, error)
@@ -72,46 +95,85 @@ func Run(name string, n int, limit time.Duration, call Call, check Check) (Resul
 // unless the measure has fewer than MinCalls calls. The count of the result is the count of the calls.
 // A call whose check gives a StatusError is a failed call. Its time stays in the percentiles.
 func Concurrent(name string, clients, n int, limit time.Duration, call Call, check Check) (Result, error) {
+	var indexed func(int, []byte) error
+	if check != nil {
+		indexed = func(_ int, body []byte) error { return check(body) }
+	}
+	return concurrent(name, clients, n, limit, call, indexed, false)
+}
+
+// ConcurrentS2 gives every client a first call. The check uses the expected result of that call's scope.
+func ConcurrentS2(name string, clients, n int, limit time.Duration, call Call, check func(int, []byte) error) (Result, error) {
+	return concurrent(name, clients, max(n, clients), limit, call, check, true)
+}
+
+func concurrent(name string, clients, n int, limit time.Duration, call Call, check func(int, []byte) error, s2 bool) (Result, error) {
 	times := make([]time.Duration, n)
 	done := make([]bool, n)
-	began := time.Now()
 	var next atomic.Int64
 	var failure error
 	var once sync.Once
 	var lock sync.Mutex
 	failed, first := 0, ""
+	var counts map[string]int
+	var startClients chan struct{}
+	minimum := MinCalls
+	if s2 {
+		counts = make(map[string]int)
+		startClients = make(chan struct{})
+		next.Store(int64(clients))
+		minimum = max(minimum, clients)
+	}
 	var group sync.WaitGroup
-	for range clients {
+	began := time.Now()
+	for id := range clients {
 		group.Add(1)
 		go func() {
 			defer group.Done()
+			i := id
+			if s2 {
+				<-startClients
+			} else {
+				i = int(next.Add(1) - 1)
+			}
 			for {
-				i := int(next.Add(1) - 1)
-				if i >= n || (limit > 0 && i >= MinCalls && time.Since(began) > limit) {
+				if i >= n || (limit > 0 && i >= minimum && time.Since(began) > limit) {
 					return
 				}
 				start := time.Now()
 				body, err := call(i)
 				times[i], done[i] = time.Since(start), true
 				if err == nil && check != nil {
-					err = check(body)
+					err = check(i, body)
 				}
 				var status *StatusError
+				var transport *TransportError
+				key := ""
 				if errors.As(err, &status) {
+					key = status.Error()
+				} else if s2 && errors.As(err, &transport) {
+					key = "transport " + transport.Kind
+				}
+				if key != "" {
 					lock.Lock()
 					if failed++; first == "" {
-						first = status.Error()
+						first = key
+					}
+					if s2 {
+						counts[key]++
 					}
 					lock.Unlock()
-					continue
-				}
-				if err != nil {
+				} else if err != nil {
 					once.Do(func() { failure = fmt.Errorf("%s, call %d: %w", name, i, err) })
 					next.Store(int64(n))
 					return
 				}
+				i = int(next.Add(1) - 1)
 			}
 		}()
+	}
+	if s2 {
+		close(startClients)
 	}
 	group.Wait()
 	if failure != nil {
@@ -125,6 +187,7 @@ func Concurrent(name string, clients, n int, limit time.Duration, call Call, che
 	}
 	result := Of(name, clients, made)
 	result.Failed, result.Failure = failed, first
+	result.FailureCounts = counts
 	return result, nil
 }
 
