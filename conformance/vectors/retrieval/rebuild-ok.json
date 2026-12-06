@@ -2,8 +2,8 @@
   "format": "aavanam-vector/v1",
   "title": "A new store with the same snapshot and the same index descriptor gives the same items",
   "clauses": [
-    "IDX-SRC-7",
-    "IDX-DEF-2",
+    "IDX-SRC-11",
+    "IDX-DEF-5",
     "IDN-CAN-3"
   ],
   "provenance": {

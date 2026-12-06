@@ -2,7 +2,7 @@
   "format": "aavanam-vector/v1",
   "title": "An index of the later snapshot gives the items of that snapshot",
   "clauses": [
-    "IDX-SRC-3",
+    "IDX-SRC-10",
     "IDX-STL-1",
     "IDX-STL-2",
     "IDX-MTH-3"

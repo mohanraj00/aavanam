@@ -15,6 +15,7 @@ An index is not in the closure of its snapshot. To use an index with [`semantic_
 | `life` | Optional. The life of the context in seconds. |
 | `capabilities` | Optional. The capabilities that the context permits. |
 | `skew_policy`, `layer` | Optional. See document 08 and document 23. |
+| `indexes` | Optional, only with `layer`. The retrieval indexes of the base snapshot that the context also has. See document 24. |
 
 ## Example
 

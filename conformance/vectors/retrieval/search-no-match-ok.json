@@ -2,7 +2,7 @@
   "format": "aavanam-vector/v1",
   "title": "A search with no matching item is ok with no items",
   "clauses": [
-    "IDX-SRC-3",
+    "IDX-SRC-10",
     "IDX-MTH-3",
     "IDX-MTH-5",
     "STS-ENV-2"

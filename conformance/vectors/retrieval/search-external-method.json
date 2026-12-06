@@ -3,7 +3,7 @@
   "title": "A search through an index of an external method gives unsupported_profile",
   "clauses": [
     "IDX-MTH-2",
-    "IDX-SRC-2"
+    "IDX-SRC-9"
   ],
   "provenance": {
     "type": "spec",

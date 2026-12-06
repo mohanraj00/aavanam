@@ -2,7 +2,7 @@
   "format": "aavanam-vector/v1",
   "title": "An index of the method hashed-terms with 65537 dimensions gives field_type",
   "clauses": [
-    "IDX-MTH-1",
+    "IDX-MTH-6",
     "STS-MAL-3"
   ],
   "provenance": {

@@ -3,7 +3,7 @@
   "title": "A search through the index of an earlier snapshot in a context of the later snapshot gives index_stale",
   "clauses": [
     "IDX-STL-1",
-    "IDX-SRC-2",
+    "IDX-SRC-9",
     "IDX-PRF-3"
   ],
   "provenance": {

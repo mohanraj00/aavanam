@@ -3,7 +3,7 @@
   "title": "A search folds A to Z in the query and in the texts",
   "clauses": [
     "IDX-MTH-4",
-    "IDX-SRC-3",
+    "IDX-SRC-10",
     "CRD-TXT-3"
   ],
   "provenance": {

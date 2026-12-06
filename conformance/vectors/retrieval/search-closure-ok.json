@@ -3,7 +3,7 @@
   "title": "The texts of an item are each text artifact in its closure, also a text that its BindingSet binds",
   "clauses": [
     "IDX-MTH-3",
-    "IDX-SRC-3",
+    "IDX-SRC-10",
     "KND-DEP-3"
   ],
   "provenance": {

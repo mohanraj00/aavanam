@@ -2,7 +2,7 @@
   "format": "aavanam-vector/v1",
   "title": "A search with an index that is not a member of the context gives not_in_context",
   "clauses": [
-    "IDX-SRC-2",
+    "IDX-SRC-9",
     "IDX-DEF-3",
     "QRY-GET-2",
     "CTX-OPN-4"

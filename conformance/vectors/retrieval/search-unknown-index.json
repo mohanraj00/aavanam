@@ -2,7 +2,7 @@
   "format": "aavanam-vector/v1",
   "title": "A search with an index that is not in the store gives unknown_ref",
   "clauses": [
-    "IDX-SRC-2",
+    "IDX-SRC-9",
     "QRY-GET-2"
   ],
   "provenance": {

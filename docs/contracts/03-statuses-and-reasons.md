@@ -112,7 +112,7 @@ The reason table:
 | `field_type` | `failed` | A value does not agree with its value type (KND-SCH-4) |
 | `selector_range` | `failed` | A selector selects outside its target (REL-SEL-4, ADP-SEL-4) |
 | `excerpt_mismatch` | `failed` | The bytes of an excerpt do not agree with its ranges in the parent payload (BUN-EXC-3) |
-| `payload_form` | `failed` | A payload does not agree with the form that its data or selector profile gives (DAT-TBL-3, ADP-SEL-4) |
+| `payload_form` | `failed` | A payload does not agree with the form that its data or selector profile, or its index method, gives (DAT-TBL-3, ADP-SEL-4, IDX-VEC-4) |
 | `values_form` | `failed` | The values of an observation do not agree with the form that its observation type gives (OBS-COV-3) |
 | `bundle_incomplete` | `failed` | A bundle does not have a reference target or payload bytes that the store does not have (BUN-IMP-2), or the store does not have a base root or a root of a delta bundle (BUN-DLT-4) |
 | `native_id_conflict` | `failed` | One native identity has more than one subject in a snapshot (IDN-NAT-3) |
@@ -220,7 +220,7 @@ Conflicting evidence is not `ambiguous`. `evidence` returns each conflict as an 
 3. Schema: `unknown_field`, `field_count`, `field_type`.
 4. References: `missing_target`, `unsupported_target_kind`, `replacement_kind`.
 5. Payload bytes: `payload_missing`, `digest_mismatch`, `size_mismatch`.
-6. Content: `excerpt_mismatch` (BUN-EXC-3), `native_id_conflict` (IDN-NAT-3, LYR-DEF-4), `section_violation` (PUB-SEC-3, LYR-DEF-5).
+6. Content: `excerpt_mismatch` (BUN-EXC-3), `native_id_conflict` (IDN-NAT-3, LYR-DEF-4), `section_violation` (PUB-SEC-3, LYR-DEF-5). A store that declares the profile of document 24 also checks the form of the `vectors` of a `retrieval-index`: `payload_form` (IDX-VEC-4).
 
 In step 1, a number is outside I-JSON if it is not finite as an IEEE 754 double, or if its canonical form (IDN-CAN-1) has a different value (RFC 7493 section 2.2). The notation has no effect. Thus `9007199254740993` and `9007199254740993e0` give `non_ijson_value`, but `100000000000000000000` and `1e20` do not. Each number that the store keeps has a canonical form that the store accepts again, so an exported bundle imports again (BUN-IMP-3).
 
