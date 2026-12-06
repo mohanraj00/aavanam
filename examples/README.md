@@ -14,7 +14,7 @@ The folder [bundle_server](bundle_server/README.md) has a bundle server and its 
 
 ## Run an example from a clean checkout
 
-You need Python 3.14 or later. The [README](../README.md#try-it) gives the reason. This page describes release 1.1.0.
+You need Python 3.14 or later. The [README](../README.md#try-it) gives the reason. This page describes release 1.2.0.
 
 1. Clone the repository and go to its folder:
 
@@ -39,7 +39,7 @@ You need Python 3.14 or later. The [README](../README.md#try-it) gives the reaso
 
    ```bash
    python3 -m venv ../aavanam-user
-   ../aavanam-user/bin/python -m pip install --no-index --no-deps ../aavanam-dist/aavanam-1.1.0-py3-none-any.whl
+   ../aavanam-user/bin/python -m pip install --no-index --no-deps ../aavanam-dist/aavanam-1.2.0-py3-none-any.whl
    ```
 
 5. Run the example:
