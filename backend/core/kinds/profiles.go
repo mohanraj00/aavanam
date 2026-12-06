@@ -96,6 +96,7 @@ var added = map[string]profileTable{
 				{Name: "snapshot", Type: "ref", Count: "1", Targets: []string{"snapshot"}},
 				{Name: "method", Type: "string", Count: "1"},
 				{Name: "parameters", Type: "json", Count: "1"},
+				{Name: "vectors", Type: "payload", Count: "0..1"}, // only with the method SuppliedVectors (IDX-VEC-2)
 			},
 		},
 		fields: map[string][]Field{

@@ -71,6 +71,7 @@ retrieval/search-vectors-mismatch-model-case
 retrieval/search-vectors-mismatch-query
 retrieval/search-vectors-mismatch-short
 retrieval/search-vectors-model-empty
+retrieval/search-vectors-model-noncharacter
 retrieval/search-vectors-model-version-mismatch
 retrieval/search-vectors-model-version-ok
 retrieval/search-vectors-no-logical-id-ok
