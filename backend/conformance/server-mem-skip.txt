@@ -1,0 +1,10 @@
+# The conformance vectors of backend/conformance/passing.txt that `make check-server-mem` does not require, one ID
+# for each line. That run sends each call to aavanam-server with --storage mem. Each group has its reason.
+# The run fails if an ID here is not in passing.txt, or if a vector here passes: then remove its line.
+#
+# No vector needs durable storage. A vector of a release (MIG-VER-1) runs its steps on the empty store, because
+# the storage in memory has no stored form. `make check-backend-mem` runs these vectors in the same way.
+
+# The writer store imports a raw bundle (BUN-RAW-4). The server has no listener for the raw form of a bundle:
+# the write socket takes a JSON request body.
+devices/raw-store-form-ok

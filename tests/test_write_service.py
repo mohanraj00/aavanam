@@ -330,6 +330,177 @@ class WriteServiceTest(unittest.TestCase):
         self.assertEqual(len(jobs), len(self.records()))
 
 
+IMPORT_WRITERS = {'importer': {'collections': ['notes'], 'operations': ['import', 'create_candidate', 'publish']},
+                  'reader-only': {'collections': ['notes'], 'operations': []},
+                  'builder': {'collections': ['notes'], 'operations': ['build_inputs']}}
+
+
+def base(kind: str, **fields) -> dict:
+    return {'descriptor_profile': 'aavanam/base/v1', 'kind': kind, **fields}
+
+
+def ref_of(descriptor: dict) -> str:
+    """The reference of a descriptor (IDN-CAN-2), from the reference implementation of the checkout."""
+    from aavanam.descriptors import check
+    from aavanam.jsontext import revision
+    return revision(check(descriptor))
+
+
+def note_bundle(collection: str, text: str) -> tuple[dict, str, str]:
+    """A bundle with one snapshot of the collection and its closure (an artifact, its binding set and its unit),
+    and a receipt of the text for a `publish`. Return the request of `import`, the reference of the snapshot and the
+    reference of the receipt."""
+    raw = text.encode()
+    digest = 'sha256:' + hashlib.sha256(raw).hexdigest()
+    payload = {'digest': digest, 'media_type': 'text/plain', 'size': len(raw)}
+    artifact = base('artifact', artifact_type='sample/note/v1', payload=payload)
+    binding = base('binding-set', bindings={'note': ref_of(artifact)})
+    knowledge = base('knowledge-unit', binding_set=ref_of(binding))
+    snapshot = base('snapshot', collection=collection, units=[ref_of(knowledge)])
+    receipt = base('receipt', producer='sample-reviewer', payload=payload)
+    bundle = {'format': 'aavanam-bundle/v1', 'roots': [ref_of(snapshot)],
+              'descriptors': [json.dumps(d) for d in (artifact, binding, knowledge, snapshot, receipt)],
+              'payloads': {digest: base64.b64encode(raw).decode()}}
+    return {'bundle': bundle}, ref_of(snapshot), ref_of(receipt)
+
+
+@unittest.skipUnless(CAN_RUN, 'set AAVANAM_CONFORM_BIN or AAVANAM_WRITE_EXAMPLE=1 to run the write service example')
+class ImportTest(unittest.TestCase):
+    """The service forwards `import` and `build_inputs` (issue #275)."""
+
+    def setUp(self):
+        self.folder = tempfile.TemporaryDirectory(prefix='aavanam-import-')
+        config = pathlib.Path(self.folder.name) / 'writers.json'
+        config.write_text(json.dumps({'writers': IMPORT_WRITERS}), encoding='utf-8')
+        self.stack = Stack(self.folder.name, DRIVER, config=config)
+        self.sockets = self.stack.sockets
+
+    def tearDown(self):
+        self.stack.close()
+        self.folder.cleanup()
+
+    def fingerprint(self) -> str:
+        return self.stack.driver.request({'cmd': 'fingerprint', 'store': 'writer'})['fingerprint']
+
+    def refused(self, writer: str, operation: str, request: dict, reason: str, http_status: int = 403) -> dict:
+        """Call and check a refusal: the store does not change, and the call has one record. Return the record."""
+        before, count = self.fingerprint(), len(self.stack.records())
+        body = json.dumps(request).encode()
+        status, out = call(self.sockets[writer], operation, {}, body)
+        self.assertEqual((status, out.get('refused'), out.get('writer')), (http_status, reason, writer), request)
+        self.assertEqual(self.fingerprint(), before)  # the service did not call the store
+        records = self.stack.records()
+        self.assertEqual(len(records), count + 1)
+        record = records[-1]
+        self.assertEqual((record['writer'], record['operation'], record['refused']), (writer, operation, reason))
+        self.assertEqual(record['request_sha256'], hashlib.sha256(body).hexdigest())
+        self.assertNotIn('status', record)
+        return record
+
+    def test_an_imported_snapshot_is_a_target_of_a_candidate_and_a_publish(self):
+        self.stack.driver.request({'cmd': 'accept', 'policy': 'sample/policy/v1'})
+        request, snapshot, receipt = note_bundle('notes', 'The river atlas is on shelf 4.\n')
+        body = json.dumps(request).encode()
+        before = self.fingerprint()
+        status, out = call(self.sockets['importer'], 'import', {}, body)
+        self.assertEqual((status, out['status']), (200, 'ok'), out)
+        self.assertEqual(len(out['items']), 5)  # the response of the store, with no change (BUN-IMP-3)
+        self.assertNotEqual(self.fingerprint(), before)
+        record = self.stack.records()[-1]
+        self.assertEqual((record['writer'], record['operation'], record['collection'], record['status'],
+                          record['refs']), ('importer', 'import', 'notes', 'ok', [snapshot]))
+        self.assertEqual(record['request_sha256'], hashlib.sha256(body).hexdigest())
+
+        status, out = call(self.sockets['importer'], 'create_candidate',
+                           {'snapshot': snapshot, 'policy': 'sample/policy/v1', 'expected_head': None})
+        self.assertEqual((status, out['status']), (200, 'ok'), out)
+        candidate = out['items'][0]['candidate']
+        # The service permits the publish and sends it to the store. The write socket of the test driver has no
+        # connection to a validator, so the store gives its own `failed` result, and the service gives it with no
+        # change. The service makes no acceptance decision.
+        status, out = call(self.sockets['importer'], 'publish', {'candidate': candidate, 'receipt': receipt})
+        self.assertNotIn('refused', out)
+        self.assertEqual((status, out['operation']), (200, 'publish'), out)
+        records = [r for r in self.stack.records() if r['writer'] == 'importer']
+        self.assertEqual([(r['operation'], r['collection'], r['status']) for r in records],
+                         [('import', 'notes', 'ok'), ('create_candidate', 'notes', 'ok'),
+                          ('publish', 'notes', out['status'])])
+
+        self.refused('reader-only', 'import', note_bundle('notes', 'The reading room opens at 9.\n')[0],
+                     'operation_not_permitted')
+
+        self.stack.restart_service()  # the job file gives the collection of the imported snapshot after a restart
+        self.sockets = self.stack.sockets
+        status, out = call(self.sockets['importer'], 'create_candidate',
+                           {'snapshot': snapshot, 'policy': 'sample/policy/v1', 'expected_head': candidate})
+        self.assertNotIn('refused', out)
+        self.assertEqual(self.stack.records()[-1]['collection'], 'notes')
+
+    def test_an_import_outside_the_collections_of_its_writer_is_refused(self):
+        request = note_bundle('catalog', 'The river atlas is lost.\n')[0]
+        record = self.refused('importer', 'import', request, 'collection_not_permitted')
+        self.assertEqual(record['collection'], 'catalog')
+        layer = {'descriptor_profile': 'aavanam/layer/v1', 'kind': 'layer', 'base': 'catalog', 'scope': 'north',
+                 'units': []}
+        request['bundle']['descriptors'] = request['bundle']['descriptors'][:3] + [json.dumps(layer)]
+        self.assertEqual(self.refused('importer', 'import', request, 'collection_not_permitted')['collection'],
+                         'catalog')
+
+    def test_an_import_of_two_collections_is_refused(self):
+        first = note_bundle('notes', 'The river atlas is on shelf 4.\n')[0]
+        second = note_bundle('catalog', 'The river atlas is lost.\n')[0]
+        bundle = first['bundle']
+        bundle['descriptors'] += second['bundle']['descriptors']
+        bundle['roots'] += second['bundle']['roots']
+        bundle['payloads'].update(second['bundle']['payloads'])
+        self.assertIsNone(self.refused('importer', 'import', first, 'mixed_collections')['collection'])
+
+    def test_a_malformed_import_is_refused(self):
+        snapshot = lambda collection: json.dumps(base('snapshot', collection=collection, units=[]))
+        for request in ({}, {'bundle': 'x'}, {'bundle': {}}, {'bundle': {'descriptors': 'x'}},
+                        {'bundle': {'descriptors': [{}]}}, {'bundle': {'descriptors': ['not json']}},
+                        {'bundle': {'descriptors': ['[]']}}, {'bundle': {'descriptors': ['{"kind": null}']}},
+                        {'bundle': {'descriptors': [snapshot([])]}}, {'bundle': {'descriptors': [snapshot('')]}},
+                        {'bundle': {'descriptors': ['{"kind": "snapshot", "kind": "artifact"}']}}):
+            self.refused('importer', 'import', request, 'malformed_request', 400)
+
+    def test_an_import_of_a_removed_object_is_refused(self):
+        raw = b'The river atlas was on shelf 4.\n'
+        digest = 'sha256:' + hashlib.sha256(raw).hexdigest()
+        source = base('source', payload={'digest': digest, 'media_type': 'text/plain', 'size': len(raw)})
+        payloads = {digest: base64.b64encode(raw).decode()}
+        store = self.stack.store_socket  # an operator writes and removes on the write socket directly
+        status, out = call(store, 'put', {'descriptors': [json.dumps(source)], 'payloads': payloads})
+        self.assertEqual((status, out['status']), (200, 'ok'), out)
+        status, out = call(store, 'remove', {'ref': out['items'][0]['ref'], 'reason': 'The operator removed it.'})
+        self.assertEqual((status, out['status']), (200, 'ok'), out)
+        request = note_bundle('notes', 'The reading room opens at 9.\n')[0]
+        request['bundle']['descriptors'].append(json.dumps(source))
+        request['bundle']['payloads'].update(payloads)
+        self.refused('importer', 'import', request, 'removed_object')
+
+    def test_build_inputs_is_forwarded_for_a_writer_that_has_it(self):
+        request, snapshot, _ = note_bundle('notes', 'The river atlas is on shelf 4.\n')
+        status, out = call(self.sockets['importer'], 'import', request)
+        self.assertEqual((status, out['status']), (200, 'ok'), out)
+        status, out = call(self.stack.store_socket, 'open_context', {'roots': [snapshot]})
+        self.assertEqual((status, out['status']), (200, 'ok'), out)
+        lock = {'context': out['context'], 'inputs': [snapshot], 'consumer': 'sample-builder',
+                'completeness': 'sample/complete/v1'}
+        body = json.dumps(lock).encode()
+        before = self.fingerprint()
+        status, out = call(self.sockets['builder'], 'build_inputs', {}, body)
+        self.assertEqual((status, out['status']), (200, 'ok'), out)
+        self.assertTrue(out['lock'])
+        self.assertNotEqual(self.fingerprint(), before)  # the store wrote the build lock
+        record = self.stack.records()[-1]
+        self.assertEqual((record['writer'], record['operation'], record['collection'], record['status'],
+                          record['refs']), ('builder', 'build_inputs', None, 'ok', []))
+        self.assertEqual(record['request_sha256'], hashlib.sha256(body).hexdigest())
+        self.refused('importer', 'build_inputs', lock, 'operation_not_permitted')
+        self.refused('builder', 'import', request, 'operation_not_permitted')
+
+
 class SlowStore(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
     """A write socket that answers each call with `ok` after a delay.
 
@@ -446,6 +617,24 @@ class PeerTest(unittest.TestCase):
                     load_config(path)
             path.write_text(json.dumps({'writers': {'catalog-loader': {'collections': ['a'], 'gid': 0}}}))
             self.assertEqual(load_config(path)['catalog-loader'].gid, 0)
+
+    def test_the_operations_of_a_writer(self):
+        service = load_service()
+        ConfigError, load_config = service.ConfigError, service.load_config
+        default = {'put', 'create_snapshot', 'create_candidate', 'publish'}
+        with tempfile.TemporaryDirectory(prefix='aavanam-config-') as folder:
+            path = pathlib.Path(folder) / 'writers.json'
+            for operations in ('import', ['gc_collect'], ['remove'], ['import', 'import'], [None], {'import': 1}):
+                path.write_text(json.dumps({'writers': {'w': {'collections': ['a'], 'operations': operations}}}))
+                with self.assertRaises(ConfigError, msg=operations):
+                    load_config(path)
+            path.write_text(json.dumps({'writers': {'a': ['a'], 'b': {'collections': ['b']},
+                                                    'c': {'collections': ['c'], 'operations': []},
+                                                    'd': {'collections': ['d'], 'operations': [
+                                                        'import', 'build_inputs', 'put']}}}))
+            writers = load_config(path)
+            self.assertEqual([set(writers[w].operations) for w in 'abcd'],
+                             [default, default, set(), {'import', 'build_inputs', 'put'}])
 
 
 class LimitTest(unittest.TestCase):

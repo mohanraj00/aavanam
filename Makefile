@@ -31,6 +31,25 @@ check-backend-mem:
 	AAVANAM_BROWSE_EXAMPLE=1 $(PYTHON) -B -m unittest discover -s tests -p test_browse_page.py
 	AAVANAM_WRITE_EXAMPLE=1 $(PYTHON) -B -m unittest discover -s tests -p test_write_service.py
 
+# The vectors of backend/conformance/passing.txt on aavanam-server with --storage mem, less the vectors of
+# backend/conformance/server-mem-skip.txt. The driver is the server with the build tag aavanam_conform: each write
+# goes to the write socket and each read to the read listener of the server. It needs no database. A vector of
+# the skip list that is not in passing.txt, or that passes, fails the run.
+SERVER_SKIP = backend/conformance/server-mem-skip.txt
+.PHONY: check-server-mem
+check-server-mem:
+	@work=$$(mktemp -d) && trap 'rm -f "$$work/driver" "$$work/skip" "$$work/expect" "$$work/out"; rmdir "$$work"' EXIT && \
+	(cd backend && go vet -tags aavanam_conform ./cmd/aavanam-server && \
+		go build -tags aavanam_conform -o "$$work/driver" ./cmd/aavanam-server) || exit 1; \
+	grep -v '^#' $(SERVER_SKIP) | grep . > "$$work/skip"; \
+	for id in $$(cat "$$work/skip"); do if ! grep -qxF "$$id" backend/conformance/passing.txt; then \
+		echo "$(SERVER_SKIP): $$id is not in backend/conformance/passing.txt."; exit 1; fi; done; \
+	grep -vxFf "$$work/skip" backend/conformance/passing.txt > "$$work/expect"; \
+	$(BACKEND) AAVANAM_CONFORM_BIN="$$work/driver" $(RUNNER) --expect "$$work/expect" > "$$work/out"; status=$$?; \
+	cat "$$work/out"; if [ "$$status" -ne 0 ]; then exit "$$status"; fi; \
+	for id in $$(cat "$$work/skip"); do if grep -qxF "UNLISTED $$id" "$$work/out"; then \
+		echo "$(SERVER_SKIP): $$id passes. Remove it from the list."; exit 1; fi; done
+
 # The listed vectors on PostgreSQL. Set AAVANAM_PG_DSN to a PostgreSQL 17 database, for example a local container.
 .PHONY: check-backend-pg
 check-backend-pg:
