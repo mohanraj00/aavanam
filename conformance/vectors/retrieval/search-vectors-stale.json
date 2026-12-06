@@ -1,0 +1,185 @@
+{
+  "format": "aavanam-vector/v1",
+  "title": "A stale index gives index_stale before the check of the query",
+  "clauses": [
+    "IDX-SRC-9",
+    "IDX-STL-1"
+  ],
+  "provenance": {
+    "type": "spec",
+    "note": "The read context has the snapshot s2 of the same collection as its root. The model of the request is also wrong, and IDX-SRC-9 checks it after the stale index."
+  },
+  "profile": "aavanam/semantic-index/v1",
+  "fixture": "part-notes",
+  "pair": "retrieval/search-vectors-ok",
+  "payloads": {
+    "v": {
+      "media_type": "application/octet-stream",
+      "records": [
+        {
+          "key": {
+            "$ref": "u-pump"
+          },
+          "vector": [
+            1,
+            2,
+            0,
+            -1
+          ]
+        },
+        {
+          "key": {
+            "$ref": "u-valve"
+          },
+          "vector": [
+            3,
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "key": {
+            "$ref": "u-seal"
+          },
+          "vector": [
+            0,
+            -2,
+            0,
+            1
+          ]
+        },
+        {
+          "key": {
+            "$ref": "u-motor"
+          },
+          "vector": [
+            2,
+            1,
+            -1,
+            3
+          ]
+        }
+      ]
+    }
+  },
+  "steps": [
+    {
+      "operation": "put",
+      "request": {
+        "descriptors": [
+          {
+            "as": "i",
+            "value": {
+              "descriptor_profile": "aavanam/base/v1",
+              "kind": "retrieval-index",
+              "snapshot": {
+                "$ref": "s1"
+              },
+              "method": "aavanam/supplied-vectors/v1",
+              "parameters": {
+                "model": {
+                  "name": "sample-model",
+                  "digest": "sample-digest-1"
+                },
+                "dimensions": 4,
+                "element": "int8",
+                "similarity": "dot"
+              },
+              "vectors": {
+                "$payload": "v"
+              }
+            }
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      }
+    },
+    {
+      "operation": "open_context",
+      "request": {
+        "roots": [
+          {
+            "$ref": "s2"
+          },
+          {
+            "$ref": "i"
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "s2"
+              }
+            }
+          },
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "i"
+              }
+            }
+          }
+        ]
+      },
+      "as_context": "c"
+    },
+    {
+      "operation": "semantic_search",
+      "request": {
+        "context": {
+          "$context": "c"
+        },
+        "index": {
+          "$ref": "i"
+        },
+        "vector": [
+          1,
+          2,
+          1,
+          0
+        ],
+        "model": "sample-digest-2"
+      },
+      "expect": {
+        "status": "incompatible",
+        "reasons": [
+          "index_stale"
+        ],
+        "items": [],
+        "store_unchanged": true,
+        "reason_details": [
+          {
+            "code": "index_stale",
+            "refs": [
+              {
+                "$ref": "i"
+              },
+              {
+                "$ref": "s2"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

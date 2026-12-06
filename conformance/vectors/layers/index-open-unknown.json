@@ -1,0 +1,74 @@
+{
+  "format": "aavanam-vector/v1",
+  "title": "An index that is not in the store gives unknown_ref",
+  "clauses": [
+    "IDX-LAY-2",
+    "LYR-OPN-2"
+  ],
+  "provenance": {
+    "type": "spec",
+    "note": "Derived from the cited clauses and the definition of the fixture site-handbook."
+  },
+  "profile": "aavanam/layer/v1",
+  "other_profiles": [
+    "aavanam/semantic-index/v1"
+  ],
+  "fixture": "site-handbook",
+  "pair": "layers/index-search-ok",
+  "steps": [
+    {
+      "operation": "open_context",
+      "request": {
+        "roots": [
+          {
+            "$ref": "base"
+          }
+        ],
+        "layer": {
+          "ref": {
+            "$ref": "layer-north"
+          },
+          "scope": "site-north"
+        },
+        "indexes": [
+          {
+            "$absent": "index"
+          }
+        ]
+      },
+      "expect": {
+        "status": "not_found",
+        "reasons": [
+          "unknown_ref"
+        ],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "base"
+              }
+            }
+          },
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "layer-north"
+              }
+            }
+          },
+          {
+            "status": "not_found",
+            "reasons": [
+              "unknown_ref"
+            ]
+          }
+        ],
+        "store_unchanged": true
+      }
+    }
+  ]
+}

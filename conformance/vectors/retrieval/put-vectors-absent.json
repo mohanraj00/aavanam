@@ -1,0 +1,58 @@
+{
+  "format": "aavanam-vector/v1",
+  "title": "An index of supplied vectors with no vectors gives field_count",
+  "clauses": [
+    "IDX-VEC-2",
+    "STS-MAL-3"
+  ],
+  "provenance": {
+    "type": "spec",
+    "note": "Derived from the cited clauses."
+  },
+  "profile": "aavanam/semantic-index/v1",
+  "fixture": "part-notes",
+  "pair": "retrieval/put-vectors-ok",
+  "steps": [
+    {
+      "operation": "put",
+      "request": {
+        "descriptors": [
+          {
+            "value": {
+              "descriptor_profile": "aavanam/base/v1",
+              "kind": "retrieval-index",
+              "snapshot": {
+                "$ref": "s1"
+              },
+              "method": "aavanam/supplied-vectors/v1",
+              "parameters": {
+                "model": {
+                  "name": "sample-model",
+                  "digest": "sample-digest-1"
+                },
+                "dimensions": 4,
+                "element": "int8",
+                "similarity": "dot"
+              }
+            }
+          }
+        ]
+      },
+      "expect": {
+        "status": "failed",
+        "reasons": [
+          "field_count"
+        ],
+        "items": [
+          {
+            "status": "failed",
+            "reasons": [
+              "field_count"
+            ]
+          }
+        ],
+        "store_unchanged": true
+      }
+    }
+  ]
+}

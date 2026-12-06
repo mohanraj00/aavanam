@@ -42,7 +42,7 @@ REQUIRED_COUNTS = {'1', '1..n', '1..n list'}
 FIXTURE_EXCLUDED_KINDS = {'supersession'}
 DEVICE_LAYOUT = 'aavanam/device-sqlite/v1'
 SIGNED_PROFILE = 'aavanam/signed-bundle/v1'
-VECTOR_FIELDS = {'format', 'title', 'clauses', 'provenance', 'profile', 'fixture', 'release', 'device_read_only', 'payloads', 'steps', 'pair', 'acceptance', 'gates', 'sections'}
+VECTOR_FIELDS = {'format', 'title', 'clauses', 'provenance', 'profile', 'other_profiles', 'fixture', 'release', 'device_read_only', 'payloads', 'steps', 'pair', 'acceptance', 'gates', 'sections'}
 RELEASES = FIXTURES / 'releases'  # the release stores (fixtures/README.md)
 RELEASE_FIELDS = {'format', 'release', 'commit', 'title', 'payloads', 'steps', 'acceptance', 'gates', 'sections'}
 RELEASE_OPERATIONS = {'put', 'create_snapshot', 'create_candidate', 'publish', 'remove', 'open_context', 'export', 'import'}
@@ -142,11 +142,11 @@ def profile_of(path: Path) -> str:
     return found.group(2) if found else BASE_PROFILE
 
 
-def operations(profile: str = BASE_PROFILE) -> dict[str, set[str]]:
-    """Return the statuses of each operation for a store that declares `profile`: the operation table of document 03,
-    with each row of the operation table of the profile document in place of its row (IDX-PRF-4)."""
+def operations(*profiles: str) -> dict[str, set[str]]:
+    """Return the statuses of each operation for a store that declares `profiles`: the operation table of document 03,
+    with each row of the operation table of a profile document in place of its row (IDX-PRF-4)."""
     rows = table(STATUSES.read_text(), 'The operation table:', 3, STATUSES.name, [])
-    rows += [row for path, row in profile_rows(PROFILE_OPERATIONS, 3) if profile != BASE_PROFILE and profile_of(path) == profile]
+    rows += [row for path, row in profile_rows(PROFILE_OPERATIONS, 3) if profile_of(path) in set(profiles) - {BASE_PROFILE}]
     return {row[0]: {s.strip() for s in row[2].split(',')} for row in rows}
 
 
@@ -388,6 +388,16 @@ def is_codes(value) -> bool:
     return isinstance(value, list) and all(isinstance(c, str) for c in value)
 
 
+def is_records(payload: dict) -> bool:
+    """Tell if a payload declaration has vector records: each has a `$ref` key and a vector of signed bytes (IDX-VEC-3)."""
+    def is_vector(value) -> bool:
+        values = [value['$repeat']] if isinstance(value, dict) and set(value) == {'$repeat', 'count'} and type(value['count']) is int else value
+        return isinstance(values, list) and all(type(x) is int and -128 <= x <= 127 for x in values)
+    return payload.get('order', 'ascending') in ('ascending', 'descending') and isinstance(payload['records'], list) and all(
+        isinstance(r, dict) and set(r) == {'key', 'vector'} and isinstance(r['key'], dict) and set(r['key']) == {'$ref'} and is_vector(r['vector'])
+        for r in payload['records'])
+
+
 def is_entry(value) -> bool:
     return isinstance(value, dict) and isinstance(value.get('status'), str) and is_codes(value.get('reasons'))
 
@@ -544,7 +554,7 @@ def check_vectors(clauses: set[str], withdrawn: set[str], root: Path = VECTORS) 
     errors: list[str] = []
     reasons = reason_statuses()
     document_profiles = profiles()
-    profile_ops = {profile: operations(profile) for profile in {BASE_PROFILE, *document_profiles.values()}}
+    profile_ops: dict[tuple, dict] = {}
     vectors, final = {}, {}
     for path in sorted(root.rglob('*.json')):
         vid = path.relative_to(root).with_suffix('').as_posix()
@@ -569,12 +579,18 @@ def check_vectors(clauses: set[str], withdrawn: set[str], root: Path = VECTORS) 
         if v.get('format') != 'aavanam-vector/v1':
             errors.append(f'{where}: format is not aavanam-vector/v1')
         cited = {document_profiles.get(c[:3], BASE_PROFILE) for c in v.get('clauses', []) if isinstance(c, str)} - {BASE_PROFILE}
-        wanted = cited.pop() if len(cited) == 1 else BASE_PROFILE
-        ops = profile_ops[wanted]  # a store that declares the profile of the vector (IDX-PRF-4)
-        if cited:
-            errors.append(f'{where}: the clauses are of more than one profile document')
-        elif v.get('profile') != wanted:
+        wanted, others = v.get('profile'), v.get('other_profiles', [])
+        if len(cited) < 2 and wanted != (wanted := min(cited, default=BASE_PROFILE)):
             errors.append(f'{where}: profile is not {wanted}, the profile of the documents of its clauses')
+        if 'other_profiles' in v and (not is_codes(others) or not others):
+            errors.append(f'{where}: other_profiles is not a list of profiles')
+            others = []
+        if len(cited) > 1 and sorted([str(wanted), *others]) != sorted(cited):
+            errors.append(f'{where}: the clauses are of more than one profile document, and profile and other_profiles do not name these profiles')
+        elif len(cited) < 2 and others:
+            errors.append(f'{where}: other_profiles needs a clause of each profile document')
+        declared = tuple(sorted({str(wanted), *others}))
+        ops = profile_ops.setdefault(declared, operations(*declared))  # a store that declares the profiles of the vector (IDX-PRF-4)
         if 'device_read_only' in v and (
                 v['device_read_only'] is not True or 'release' not in v or wanted not in (DEVICE_LAYOUT, SIGNED_PROFILE)):
             errors.append(f'{where}: device_read_only must be true and needs a release store and the device layout or signed bundle profile')
@@ -598,9 +614,10 @@ def check_vectors(clauses: set[str], withdrawn: set[str], root: Path = VECTORS) 
         payloads = v.get('payloads', {})
         if not isinstance(payloads, dict) or not all(
                 isinstance(p, dict) and isinstance(p.get('media_type'), str) and isinstance(p.get('stored', True), bool)
-                and (isinstance(p.get('text'), str)) != ('base64' in p) and ('base64' not in p or is_base64(p['base64']))
+                and (isinstance(p.get('text'), str)) + ('base64' in p) + ('records' in p) == 1
+                and ('base64' not in p or is_base64(p['base64'])) and ('records' not in p or is_records(p))
                 for p in payloads.values()):
-            errors.append(f'{where}: each payload needs media_type and one of text or base64')
+            errors.append(f'{where}: each payload needs media_type and one of text, base64 or records')
             payloads = {}
         steps = v.get('steps')
         if not isinstance(steps, list) or not steps:
@@ -652,6 +669,7 @@ def check_vectors(clauses: set[str], withdrawn: set[str], root: Path = VECTORS) 
                 request = {}
             found: dict[str, set] = {'$ref': set(), '$context': set(), '$bundle': set(), '$payload': set(), 'bad': set()}
             handles([request, step.get('expect')], found)
+            handles([payloads[p].get('records') for p in found['$payload'] if p in payloads], found)  # the keys of vector records
             for h in sorted(found['bad']):
                 errors.append(f'{at}: handle or payload name {h} is not a string')
             for h in sorted(found['$ref'] - bound):

@@ -25,7 +25,7 @@ from decimal import Decimal
 from . import descriptors as d
 from . import ed25519
 from .jsontext import FormError, canonical, detached, digest, is_digest, is_ijson, loads, number_value, parse, revision, valid_string
-from .kinds import BASE_PROFILE, FILTER_METADATA_PROFILE, HASHED_TERMS, INDEX_PROFILE, LAYER_PROFILE, PROFILES, SIGNED_PROFILE, registered
+from .kinds import BASE_PROFILE, FILTER_METADATA_PROFILE, HASHED_TERMS, INDEX_PROFILE, LAYER_PROFILE, PROFILES, SIGNED_PROFILE, SUPPLIED_VECTORS, registered
 from .statuses import ORDER, REASON_STATUS, RESERVED
 
 BUNDLE_FORMAT = 'aavanam-bundle/v1'
@@ -370,6 +370,14 @@ def is_query(value) -> bool:
     if not (isinstance(value, str) and 1 <= len(value) <= 1024) or any(0xD800 <= ord(c) <= 0xDFFF for c in value):
         return False
     return 1 <= len(WORD.findall(value.encode('utf-8'))) <= 32
+
+
+SEARCH_FIELDS = {'context', 'index', 'query', 'vector', 'model', 'offset', 'limit', 'filter'}  # IDX-SRC-8
+
+
+def is_vector(value) -> bool:
+    """A query vector of IDX-SRC-8: 1 to 4096 integers from -128 to 127."""
+    return isinstance(value, list) and 1 <= len(value) <= d.MAX_DIMENSIONS and all(d.is_int(x) and -128 <= x <= 127 for x in value)
 
 
 def buckets(data: bytes, dimensions: int) -> set[int]:
@@ -963,6 +971,7 @@ class Store:
                     try:
                         self.step_payloads(desc, lookup, data_of, True, withheld)
                         self.step_content(desc, lookup, data_of, True, withheld)
+                        self.step_vectors(desc, lookup, data_of, True, withheld)
                     except d.Refusal as e:
                         found[ref] = e.codes
                     own = {p['digest'] for p in d.payloads(desc)}
@@ -1221,6 +1230,16 @@ class Store:
             return refused(['layer_base_mismatch'], [ref])
         return item(ref=ref)
 
+    def index_item(self, ref: str, root: dict) -> dict:
+        """The item of an index of a layered context: the first check that fails, in order (IDX-LAY-2)."""
+        if self.kind(ref) is None:
+            return refused(['unknown_ref'], [ref])
+        if self.kind(ref) != 'retrieval-index':
+            return refused(['unsupported_target_kind'], [ref])
+        if root['status'] == 'ok' and self.descriptor(ref)['snapshot'] != root['ref']:
+            return refused(['index_stale'], [ref, root['ref']])
+        return item(ref=ref)
+
     def layered(self, base: str, layer: str) -> set[str]:
         """The members of a layered context (LYR-PRE-2): the base snapshot, the layer, and each object that a kept
         member or a layer member reaches on a path with no replaced member (LYR-PRE-1)."""
@@ -1238,17 +1257,19 @@ class Store:
 
     def open_form(self, request: dict) -> None:
         """The request form of open_context: CTX-OPN-5, in order, with one reason for each affected value.
-        Only a store that declares the layer profile has the field `layer` (LYR-PRF-1, LYR-OPN-1)."""
+        Only a store that declares the layer profile has the field `layer` (LYR-PRF-1, LYR-OPN-1). The field
+        `indexes` also needs the retrieval index profile (IDX-LAY-1)."""
         fields = ('roots', 'heads', 'skew_policy', 'capabilities', 'life') + (('layer',) if LAYER_PROFILE in self.profiles else ())
+        fields += ('indexes',) if {LAYER_PROFILE, INDEX_PROFILE} <= set(self.profiles) else ()
         unknown = [f for f in request if f not in fields]
         if unknown:
             raise fail(*['unknown_field'] * len(unknown))
-        types = [f for f in ('roots', 'heads', 'capabilities') if f in request and not isinstance(request[f], list)]
+        types = [f for f in ('roots', 'heads', 'capabilities', 'indexes') if f in request and not isinstance(request[f], list)]
         if 'skew_policy' in request and request['skew_policy'] not in SKEW_POLICIES:
             types.append('skew_policy')
         if 'life' in request and not is_count(request['life'], 1):
             types.append('life')  # CTX-LIF-1
-        tests = {'roots': is_digest, 'heads': is_str, 'capabilities': is_str}
+        tests = {'roots': is_digest, 'heads': is_str, 'capabilities': is_str, 'indexes': is_digest}
         types += [v for f, test in tests.items() if isinstance(request.get(f), list) for v in request[f] if not test(v)]
         layer = request.get('layer')
         if 'layer' in request and not (isinstance(layer, dict) and set(layer) == {'ref', 'scope'} and is_digest(layer['ref'])
@@ -1257,9 +1278,11 @@ class Store:
         if types:
             raise fail(*['field_type'] * len(types))
         counts = [] if request.get('roots') or request.get('heads') else ['roots']
-        repeats = sum(len(v) - len(set(v)) for v in (request.get('heads', []), request.get('capabilities', [])))
+        repeats = sum(len(v) - len(set(v)) for v in (request.get('heads', []), request.get('capabilities', []), request.get('indexes', [])))
         if 'layer' in request and not counts and len(request.get('roots', [])) + len(request.get('heads', [])) != 1:
             counts.append('layer')  # LYR-OPN-1: a layered context has one root
+        if 'indexes' in request and 'layer' not in request:
+            counts.append('indexes')  # IDX-LAY-1: an index is a root of a context with no layer
         if counts or repeats:
             raise fail(*['field_count'] * (len(counts) + repeats))
 
@@ -1290,6 +1313,9 @@ class Store:
         layer = request.get('layer')
         if layer:
             items.append(self.layer_item(layer, items[0]))  # LYR-OPN-2
+            indexes = request.get('indexes', [])
+            items += [self.index_item(r, items[0]) for r in indexes]  # IDX-LAY-2
+            resolved += indexes  # they are base roots of a delta export (IDX-LAY-5)
         self.composed(items)
         if all(i['status'] == 'ok' for i in items) and request.get('skew_policy', 'reject') == 'reject':
             self.skewed(items)
@@ -1300,7 +1326,8 @@ class Store:
             i['removed'] = self.gone_in([i['ref']])  # REL-RMV-9
         context = 'ctx:' + uuid.uuid4().hex
         view = [resolved[0], layer['ref']] if layer else None
-        closure = self.layered(*view) - self.removed() if layer else self.closure(resolved)  # LYR-OPN-3, CTX-OPN-2, REL-RMV-8
+        # LYR-OPN-3, IDX-LAY-3, CTX-OPN-2, REL-RMV-8
+        closure = (self.layered(*view) | set(indexes)) - self.removed() if layer else self.closure(resolved)
         expires = self.now(request['life']) if 'life' in request else None  # CTX-LIF-1
         self.begin()
         try:
@@ -1417,7 +1444,7 @@ class Store:
         for n, desc in enumerate(out):
             if 'status' in desc:
                 continue
-            for step in (self.step_references, self.step_payloads, self.step_content, self.step_section):
+            for step in (self.step_references, self.step_payloads, self.step_content, self.step_vectors, self.step_section):
                 try:
                     step(desc, lookup, data_of, incomplete, withheld)
                 except d.Refusal as e:
@@ -1473,6 +1500,16 @@ class Store:
             conflicts = [k for k, v in subjects.items() if len(v) > 1]
             if conflicts:
                 raise d.Refusal(['native_id_conflict'] * len(conflicts))
+
+    @staticmethod
+    def step_vectors(desc, lookup, data_of, incomplete, withheld=frozenset()):
+        """STS-MAL-3 step 6: the form of the vectors of an index (IDX-VEC-4). For absent withheld bytes, the search
+        makes this check (IDX-VEC-5). Thus it is not in step_content, which the deferred checks of BUN-IMP-10 use."""
+        if desc['kind'] == 'retrieval-index' and 'vectors' in desc:
+            data = data_of(desc['vectors']['digest'])
+            units = lookup(desc['snapshot']).get('units', [])
+            if data is not None and d.vector_records(data, units, desc['parameters']['dimensions']) is None:
+                raise d.Refusal(['payload_form'])
 
     def step_section(self, desc, lookup, data_of, incomplete, withheld=frozenset()):
         """STS-MAL-3 step 6: the closure of a snapshot in a `serving` collection (PUB-SEC-3)."""
@@ -2241,14 +2278,18 @@ class Store:
         return kept
 
     # The retrieval index profile (document 24). The index is a projection of its snapshot: the store keeps no
-    # derived data, so a search makes the bucket sets again from the snapshot (IDX-DEF-2, IDX-SRC-7).
+    # derived data, so a search makes the bucket sets again from the snapshot (IDX-DEF-5, IDX-SRC-11).
 
     def op_semantic_search(self, request: dict) -> dict:
-        strict(request, {'context': (True, is_str), 'index': (True, is_digest), 'query': (True, is_query), 'offset': (False, is_count),
-                         'limit': (False, lambda v: is_count(v, 1)), 'filter': (False, is_filter)})  # IDX-SRC-1 steps 1 to 3
+        supplied = 'vector' in request or 'model' in request  # IDX-SRC-8: `query` alone, or `vector` and `model` together
+        form = {'vector': (True, is_vector), 'model': (True, d.is_model_text)} if supplied else {'query': (True, is_query)}
+        if supplied and 'query' in request and not set(request) - SEARCH_FIELDS:
+            raise fail('field_count')
+        strict(request, {'context': (True, is_str), 'index': (True, is_digest), **form, 'offset': (False, is_count),
+                         'limit': (False, lambda v: is_count(v, 1)), 'filter': (False, is_filter)})  # IDX-SRC-8 steps 1 to 3
         context, members = self.members(request, 'semantic_search')  # steps 4 and 5
         index = request['index']
-        code = self.locate(index, members)  # IDX-SRC-2
+        code = self.locate(index, members)  # IDX-SRC-9
         if code:
             raise fail(code, refs=[index])
         if self.kind(index) != 'retrieval-index':
@@ -2257,36 +2298,52 @@ class Store:
         if root:
             raise fail('index_stale', refs=[index, root])  # IDX-STL-1
         desc = self.descriptor(index)
-        if desc['method'] != HASHED_TERMS:  # IDX-MTH-2: the store does not run an external method
-            raise Failure('unsupported', [reason('unsupported_profile', [index], [desc['method']])])
-        dimensions, snapshot = desc['parameters']['dimensions'], desc['snapshot']
-        wanted = buckets(request['query'].encode('utf-8'), dimensions)
-        scored, absent = [], []
+        method, parameters, snapshot = desc['method'], desc['parameters'], desc['snapshot']
+        if method not in (HASHED_TERMS, SUPPLIED_VECTORS):  # IDX-MTH-2: the store does not run an external method
+            raise Failure('unsupported', [reason('unsupported_profile', [index], [method])])
+        if supplied != (method == SUPPLIED_VECTORS) or (supplied and (
+                len(request['vector']) != parameters['dimensions'] or request['model'] != parameters['model']['digest'])):
+            raise fail('index_query_mismatch', refs=[index])
         units = self.descriptor(snapshot).get('units', [])  # IDX-MTH-3: the items are the units of the snapshot
-        found_of = self.unit_buckets(units, dimensions)
-        for unit in units:
-            found = found_of[unit]
-            if found is None:
-                absent.append(unit)
-            elif found & wanted:
-                scored.append((-len(found & wanted), 'logical_id' not in self.descriptor(unit), self.descriptor(unit).get('logical_id', ''), unit))
+        scores = self.vector_scores(index, units, request['vector']) if supplied else self.term_scores(units, request['query'], parameters, members)
+        # IDX-SRC-10: a candidate is a member of the read context
+        absent = sorted(u for u, score in scores.items() if score is None and u in members)
+        scored = [(-score, 'logical_id' not in self.descriptor(u), self.descriptor(u).get('logical_id', ''), u)
+                  for u, score in scores.items() if score is not None and u in members]
         entries = [item(ref=unit, kind='knowledge-unit', logical_id=None if none else lid, snapshot=snapshot, index=index, score=-score)
-                   for score, none, lid, unit in sorted(scored)]  # IDX-SRC-3, IDX-SRC-6
+                   for score, none, lid, unit in sorted(scored)]  # IDX-SRC-6
         if 'filter' in request:  # IDX-SRC-5: a match keeps its item, a failed check gives its outcome, and no match gives no item
             checked = self.filtered(request['filter'], [e['ref'] for e in entries], members)
             entries = [e if o is True else o for e, (_, o) in zip(entries, checked) if o is not False]
-        entries += [refused(['payload_missing'], [unit]) for unit in sorted(absent)]
+        entries += [refused(['payload_missing'], [unit]) for unit in absent]  # IDX-SRC-4
         items, bounded = self.page(request, entries)
         return self.result('semantic_search', items, context, bounded)
 
-    def unit_buckets(self, units: list[str], dimensions: int) -> dict[str, set[int] | None]:
+    def vector_scores(self, index: str, units: list[str], vector: list[int]) -> dict[str, int]:
+        """The dot product of the query vector and the vector of each unit (IDX-VEC-6), after the checks of the bytes
+        (IDX-SRC-9 steps 6 and 7)."""
+        data = self.blob(self.descriptor(index)['vectors']['digest'], ref=index)
+        if data is None:
+            raise fail('payload_missing', refs=[index])
+        records = d.vector_records(data, units, len(vector))
+        if records is None:
+            raise fail('payload_form', refs=[index])
+        return {unit: sum(a * b for a, b in zip(vector, record)) for unit, record in zip(units, records)}
+
+    def term_scores(self, units: list[str], query: str, parameters: dict, members: set[str]) -> dict[str, int | None]:
+        """The number of buckets that each unit shares with the query (IDX-MTH-5). The result has no unit with the
+        score 0, and None for a unit with absent text bytes (IDX-SRC-4)."""
+        wanted = buckets(query.encode('utf-8'), parameters['dimensions'])
+        found = self.unit_buckets(units, parameters['dimensions'], members)
+        return {u: None if b is None else len(b & wanted) for u, b in found.items() if b is None or b & wanted}
+
+    def unit_buckets(self, units: list[str], dimensions: int, members: set[str]) -> dict[str, set[int] | None]:
         """IDX-MTH-3: the buckets of the texts in the closure of each unit, or None if a text of the closure has no
         bytes (IDX-SRC-4). The buckets of an object are its own and the buckets of its references. One walk keeps them
         in a memo, so a part that many closures share gives its buckets one time. A reference is a digest of its
         descriptor, so the references have no cycle."""
         memo: dict[str, set[int] | None] = {}
         edges: dict[str, list[str]] = {}
-        removed = self.removed()  # the closure has no removed object, but the walk follows its kept refs (REL-RMV-8)
         for unit in units:
             stack = [unit]
             while stack:
@@ -2300,7 +2357,8 @@ class Store:
                     continue
                 stack.pop()
                 parts = [memo[t] for t in edges[ref]]
-                part = None if ref in removed else self.descriptor(ref)
+                # Only a member gives a text (IDX-SRC-10). The walk follows the refs of each object (REL-RMV-8).
+                part = self.descriptor(ref) if ref in members else None
                 if part and part['kind'] == 'artifact' and is_text_media(part['payload']['media_type']):
                     data = self.blob(part['payload']['digest'], ref=ref)
                     parts.append(None if data is None else buckets(data, dimensions))

@@ -1,0 +1,114 @@
+{
+  "format": "aavanam-vector/v1",
+  "title": "Vectors with two records for one unit give payload_form",
+  "clauses": [
+    "IDX-VEC-3",
+    "IDX-VEC-4",
+    "KND-OPQ-1",
+    "STS-MAL-3"
+  ],
+  "provenance": {
+    "type": "spec",
+    "note": "The number of bytes is correct. The unit pump has two records and the unit motor has none, so only the key check finds the fault."
+  },
+  "profile": "aavanam/semantic-index/v1",
+  "fixture": "part-notes",
+  "pair": "retrieval/put-vectors-ok",
+  "payloads": {
+    "v": {
+      "media_type": "application/octet-stream",
+      "records": [
+        {
+          "key": {
+            "$ref": "u-pump"
+          },
+          "vector": [
+            1,
+            2,
+            0,
+            -1
+          ]
+        },
+        {
+          "key": {
+            "$ref": "u-valve"
+          },
+          "vector": [
+            3,
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "key": {
+            "$ref": "u-seal"
+          },
+          "vector": [
+            0,
+            -2,
+            0,
+            1
+          ]
+        },
+        {
+          "key": {
+            "$ref": "u-pump"
+          },
+          "vector": [
+            2,
+            1,
+            -1,
+            3
+          ]
+        }
+      ]
+    }
+  },
+  "steps": [
+    {
+      "operation": "put",
+      "request": {
+        "descriptors": [
+          {
+            "value": {
+              "descriptor_profile": "aavanam/base/v1",
+              "kind": "retrieval-index",
+              "snapshot": {
+                "$ref": "s1"
+              },
+              "method": "aavanam/supplied-vectors/v1",
+              "parameters": {
+                "model": {
+                  "name": "sample-model",
+                  "digest": "sample-digest-1"
+                },
+                "dimensions": 4,
+                "element": "int8",
+                "similarity": "dot"
+              },
+              "vectors": {
+                "$payload": "v"
+              }
+            }
+          }
+        ]
+      },
+      "expect": {
+        "status": "failed",
+        "reasons": [
+          "payload_form"
+        ],
+        "items": [
+          {
+            "status": "failed",
+            "reasons": [
+              "payload_form"
+            ]
+          }
+        ],
+        "store_unchanged": true
+      }
+    }
+  ]
+}

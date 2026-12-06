@@ -1,14 +1,17 @@
 """The retrieval index rules of document 24 that the vectors do not express: the example of issue 45, a store with
-no profile, a layered context, a store file that opens again, the order of items with no logical ID, and the work of a
-search on units that share one closure."""
+no profile, a layered context, a store file that opens again, the order of items with no logical ID, the work of a
+search on units that share one closure, and the form check of vectors whose bytes an import did not have."""
 import base64
 import hashlib
+import json
 import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
 
 from support import BASE, Store, payload, put, put_ref
+
+from aavanam.jsontext import canonical, revision
 
 COLLECTION = 'sample-notes'
 INDEX = 'aavanam/semantic-index/v1'
@@ -52,7 +55,7 @@ def codes(result):
 
 
 class ExampleTest(unittest.TestCase):
-    def test_the_example_of_the_issue_gives_five_items_of_one_snapshot(self):  # IDX-SRC-3, IDX-SRC-6
+    def test_the_example_of_the_issue_gives_five_items_of_one_snapshot(self):  # IDX-SRC-10, IDX-SRC-6
         store = Store(debug=True)
         units = [unit(store, f'Torque note {n}: tighten bolt {n} of the frame.', f'note-{n:02}') for n in range(30)]
         snap = snapshot(store, units)
@@ -69,7 +72,7 @@ class ExampleTest(unittest.TestCase):
         full = store.call('semantic_search', {'context': context, 'index': idx, 'query': 'tighten bolt 7'})
         self.assertEqual((codes(full), len(full['items'])), (('ok', []), 30))
         self.assertEqual(full['items'][:5], result['items'])
-        self.assertEqual(store.fingerprint(), before)  # IDX-SRC-7: a search does not change the store
+        self.assertEqual(store.fingerprint(), before)  # IDX-SRC-11: a search does not change the store
         store.close()
 
     def test_items_with_no_logical_id_come_after_the_others_in_one_score(self):  # IDX-SRC-6
@@ -247,7 +250,7 @@ class ProfileTest(unittest.TestCase):
         self.assertEqual(codes(put(store, desc('layer', base=COLLECTION, scope='scope-1'))), ('unsupported', ['unknown_kind']))
         store.close()
 
-    def test_a_layered_context_has_no_index(self):  # IDX-DEF-4, LYR-ISO-2, LYR-OPN-1
+    def test_a_layered_context_has_only_the_indexes_of_its_request(self):  # IDX-LAY-1, IDX-LAY-3, LYR-ISO-2, LYR-OPN-1
         store = Store(debug=True)
         base_unit = unit(store, 'Check the belt.', 'belt')
         base = snapshot(store, [base_unit])
@@ -261,7 +264,64 @@ class ProfileTest(unittest.TestCase):
         lock = store.call('build_inputs', {'context': context, 'inputs': [base], 'indexes': [idx], 'consumer': 'sample-consumer',
                                            'completeness': 'sample/declared/v1'})
         self.assertEqual(codes(lock), ('not_found', ['unknown_ref']))
+        named = opened(store, base, indexes=[idx], **request)
+        result = store.call('semantic_search', {'context': named, 'index': idx, 'query': 'belt'})
+        self.assertEqual((codes(result), result['items']), (('ok', []), []))  # the layer replaces the one unit of the index
+        self.assertEqual(codes(store.call('get', {'context': named, 'refs': [base_unit]})), ('not_found', ['unknown_ref']))
         store.close()
+
+
+class WithheldVectorsTest(unittest.TestCase):
+    """A bundle can withhold vectors of a wrong form. The search finds the form after the bytes arrive (IDX-VEC-5)."""
+
+    def setUp(self):
+        self.writer, self.target = Store(debug=True), Store(debug=True)
+        self.addCleanup(self.writer.close)
+        self.addCleanup(self.target.close)
+        snap = snapshot(self.writer, [unit(self.writer, 'Check the belt.', 'belt')])
+        key = bytes.fromhex(json.loads(canonical(self.writer.descriptor(snap)))['units'][0].removeprefix('sha256:'))
+        self.good, self.bad = key + bytes([1, 255]), bytes(32) + bytes([1, 255])
+        self.value = desc('retrieval-index', snapshot=snap, method='aavanam/supplied-vectors/v1', vectors=self.object(self.good),
+                          parameters={'model': {'name': 'sample-model', 'digest': 'sample-digest-1'}, 'dimensions': 2,
+                                      'element': 'int8', 'similarity': 'dot'})
+        idx = put_ref(self.writer, self.value, self.sent(self.good))
+        out = self.writer.call('export', {'context': opened(self.writer, idx), 'roots': [idx], 'permit': []})
+        self.assertEqual(out['status'], 'ok', out)
+        wrong = {**self.value, 'vectors': self.object(self.bad)}
+        bundle = out['bundle']
+        self.index, self.wrong = revision(wrong), wrong
+        self.bundle = {**bundle, 'roots': [self.index],
+                       'descriptors': [canonical(wrong) if json.loads(t)['kind'] == 'retrieval-index' else t for t in bundle['descriptors']],
+                       'withheld': sorted({self.object(self.bad)['digest'], *bundle['withheld']} - {self.object(self.good)['digest']})}
+
+    @staticmethod
+    def object(data):
+        return {'digest': 'sha256:' + hashlib.sha256(data).hexdigest(), 'media_type': 'application/octet-stream', 'size': len(data)}
+
+    def sent(self, data):
+        return {self.object(data)['digest']: base64.b64encode(data).decode()}
+
+    def search(self):
+        return self.target.call('semantic_search', {'context': opened(self.target, self.index), 'index': self.index,
+                                                    'vector': [1, 1], 'model': 'sample-digest-1'})
+
+    def carry(self):
+        return put(self.target, desc('artifact', artifact_type='sample/data/v1', payload=self.object(self.bad)), self.sent(self.bad))
+
+    def test_the_search_checks_the_form_of_bytes_that_arrive_after_the_import(self):  # IDX-VEC-5, IDX-SRC-9 steps 6 and 7
+        self.assertEqual(codes(self.target.call('import', {'bundle': self.bundle})), ('ok', []))
+        result = self.search()
+        self.assertEqual((codes(result), result['items'], result['reasons'][0]['refs']), (('not_found', ['payload_missing']), [], [self.index]))
+        self.assertEqual(codes(self.carry()), ('ok', []))  # the digest and the size agree, and no form check is deferred
+        result = self.search()
+        self.assertEqual((codes(result), result['items'], result['reasons'][0]['refs']), (('failed', ['payload_form']), [], [self.index]))
+        self.assertEqual(codes(put(self.target, self.wrong)), ('failed', ['payload_form']))  # IDX-VEC-4: a write checks the form
+
+    def test_an_import_checks_the_form_if_the_store_has_the_withheld_bytes(self):  # IDX-VEC-5, BUN-IMP-11
+        self.assertEqual(codes(self.carry()), ('ok', []))
+        before = self.target.fingerprint()
+        self.assertEqual(codes(self.target.call('import', {'bundle': self.bundle})), ('failed', ['payload_form']))
+        self.assertEqual(self.target.fingerprint(), before)
 
 
 class FileTest(unittest.TestCase):
@@ -277,7 +337,7 @@ class FileTest(unittest.TestCase):
         snap = snapshot(store, units)
         return store, snap, index(store, snap)
 
-    def test_a_rebuild_gives_the_same_items(self):  # IDX-DEF-2, IDX-SRC-7
+    def test_a_rebuild_gives_the_same_items(self):  # IDX-DEF-5, IDX-SRC-11
         store, snap, idx = self.filled('one.db')
         request = {'index': idx, 'query': 'press seal 4 groove'}
         first = store.call('semantic_search', {'context': opened(store, snap, idx), **request})['items']

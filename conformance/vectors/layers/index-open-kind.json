@@ -1,0 +1,84 @@
+{
+  "format": "aavanam-vector/v1",
+  "title": "An object of indexes that is not a retrieval index gives unsupported_target_kind",
+  "clauses": [
+    "IDX-LAY-2",
+    "LYR-OPN-2"
+  ],
+  "provenance": {
+    "type": "spec",
+    "note": "Derived from the cited clauses and the definition of the fixture site-handbook."
+  },
+  "profile": "aavanam/layer/v1",
+  "other_profiles": [
+    "aavanam/semantic-index/v1"
+  ],
+  "fixture": "site-handbook",
+  "pair": "layers/index-search-ok",
+  "steps": [
+    {
+      "operation": "open_context",
+      "request": {
+        "roots": [
+          {
+            "$ref": "base"
+          }
+        ],
+        "layer": {
+          "ref": {
+            "$ref": "layer-north"
+          },
+          "scope": "site-north"
+        },
+        "indexes": [
+          {
+            "$ref": "base"
+          }
+        ]
+      },
+      "expect": {
+        "status": "unsupported",
+        "reasons": [
+          "unsupported_target_kind"
+        ],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "base"
+              }
+            }
+          },
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "layer-north"
+              }
+            }
+          },
+          {
+            "status": "unsupported",
+            "reasons": [
+              "unsupported_target_kind"
+            ],
+            "reason_details": [
+              {
+                "code": "unsupported_target_kind",
+                "refs": [
+                  {
+                    "$ref": "base"
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "store_unchanged": true
+      }
+    }
+  ]
+}

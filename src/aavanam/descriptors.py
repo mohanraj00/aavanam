@@ -5,9 +5,11 @@ import re
 import unicodedata
 
 from .jsontext import is_digest, is_ijson, valid_string
-from .kinds import HASHED_TERMS, PROFILES, REF_TYPES, SETS, registered, schema
+from .kinds import HASHED_TERMS, PROFILES, REF_TYPES, SETS, SUPPLIED_VECTORS, registered, schema
 
 BYTES = 'aavanam/bytes/v1'
+MAX_DIMENSIONS = 4096  # of supplied vectors (IDX-VEC-1)
+MAX_VECTORS_SIZE = 67108864  # bytes of the field `vectors` (IDX-VEC-2)
 NFC_TEXT = 'aavanam/nfc-text/v1'  # ADP-SEL-4
 LABEL = re.compile(r'[a-z0-9.-]+/[a-z0-9.-]+/v[1-9][0-9]*')  # a completeness label (LCK-CMPL-1)
 
@@ -78,9 +80,34 @@ def agrees(vtype: str, value, field: str) -> bool:
 
 
 def is_dimensions(value) -> bool:
-    """The parameters of the method hashed-terms: an object with only `dimensions`, an integer from 1 to 65536 (IDX-MTH-1)."""
+    """The parameters of the method hashed-terms: an object with only `dimensions`, an integer from 1 to 65536 (IDX-MTH-6)."""
     n = value.get('dimensions') if isinstance(value, dict) and set(value) == {'dimensions'} else None
     return isinstance(n, int) and not isinstance(n, bool) and 1 <= n <= 65536
+
+
+def is_model_text(value) -> bool:
+    """A name or a digest of a model: a string of 1 to 256 Unicode scalar values (IDX-VEC-1, IDX-SRC-8)."""
+    return isinstance(value, str) and valid_string(value) and 1 <= len(value) <= 256
+
+
+def is_vector_parameters(value) -> bool:
+    """The parameters of the method supplied-vectors (IDX-VEC-1)."""
+    if not (isinstance(value, dict) and set(value) == {'model', 'dimensions', 'element', 'similarity'}):
+        return False
+    model = value['model']
+    return (isinstance(model, dict) and set(model) == {'name', 'digest'} and all(is_model_text(v) for v in model.values())
+            and is_int(value['dimensions']) and 1 <= value['dimensions'] <= MAX_DIMENSIONS
+            and value['element'] == 'int8' and value['similarity'] == 'dot')
+
+
+def vector_records(data: bytes, units: list[str], dimensions: int):
+    """Return the vector of each unit, a view of signed bytes, in the order of the references, or None if the bytes
+    do not have the form of IDX-VEC-3. `units` is a set in ascending order (KND-SCH-5)."""
+    step = 32 + dimensions
+    if len(data) != len(units) * step or any(data[n * step:n * step + 32] != bytes.fromhex(u.removeprefix('sha256:')) for n, u in enumerate(units)):
+        return None
+    signed = memoryview(data).cast('b')
+    return [signed[n * step + 32:(n + 1) * step] for n in range(len(units))]
 
 
 def check(value, profiles=PROFILES) -> dict:
@@ -129,7 +156,16 @@ def check(value, profiles=PROFILES) -> dict:
         counts.append('operand_selectors')  # KND-SCH-7
     if kind == 'retrieval-index' and normal.get('method') == HASHED_TERMS and 'parameters' not in types \
             and 'parameters' in normal and not is_dimensions(normal['parameters']):
-        types.append('parameters')  # IDX-MTH-1
+        types.append('parameters')  # IDX-MTH-6
+    if kind == 'retrieval-index':
+        supplied = value.get('method') == SUPPLIED_VECTORS
+        if supplied != ('vectors' in value):
+            counts.append('vectors')  # IDX-VEC-2
+        if supplied and 'parameters' in normal and 'parameters' not in types and not is_vector_parameters(normal['parameters']):
+            types.append('parameters')  # IDX-VEC-1
+        if supplied and 'vectors' in normal and 'vectors' not in types and (
+                normal['vectors']['media_type'] != 'application/octet-stream' or normal['vectors']['size'] > MAX_VECTORS_SIZE):
+            types.append('vectors')  # IDX-VEC-2
     if counts:
         raise Refusal(['field_count'] * len(counts))
     if types:

@@ -184,7 +184,7 @@ The store checks the request in this order, and stops at the first check that fa
 
 The check of `model` in step 5 compares two strings. It finds a query vector that the application made with a different model of the same dimensions. It does not prove that the application used the model that it names.
 
-**IDX-SRC-10.** If no check of IDX-SRC-9 fails, the candidates are the items of the index that are members of the read context and that match the query (IDX-MTH-5, IDX-VEC-6). An item that is not a member gives no item in the result. This applies to a removed unit (REL-RMV-8) and to a replaced unit of a layered context (IDX-LAY-4). A text of an item (IDX-MTH-3) gives terms only if its `artifact` is a member of the read context. Each candidate gives one item with status `ok` and these fields:
+**IDX-SRC-10.** If no check of IDX-SRC-9 fails, the candidates are the items of the index that are members of the read context and that match the query (IDX-MTH-5, IDX-VEC-6). An item that is not a member gives no item in the result. This applies to a replaced unit of a layered context (IDX-LAY-4). A text of an item (IDX-MTH-3) gives terms only if its `artifact` is a member of the read context. Each candidate gives one item with status `ok` and these fields:
 
 | Field | Value |
 |---|---|

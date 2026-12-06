@@ -324,6 +324,22 @@ class ExpanderTest(unittest.TestCase):
         for bad in ('c2VhbA', 'c2VhbA=', 'c2Vh bA==', 7, '***='):
             self.assertFalse(runner.check_spec.is_base64(bad), bad)
 
+    def test_vector_records(self):  # IDX-VEC-3
+        low, high = 'sha256:' + '01' * 32, 'sha256:' + 'fe' * 32
+        records = [{'key': {'$ref': 'h'}, 'vector': [-128, 127]}, {'key': {'$ref': 'l'}, 'vector': {'$repeat': -1, 'count': 2}}]
+        first, second = b'\x01' * 32 + b'\xff\xff', b'\xfe' * 32 + b'\x80\x7f'
+        for order, data in (({}, first + second), ({'order': 'descending'}, second + first)):
+            decl = {'media_type': 'application/octet-stream', 'records': records, **order}
+            self.assertTrue(runner.check_spec.is_records(decl))
+            e = runner.Expander('t', {'payloads': {'p': decl}})
+            e.refs = {'h': high, 'l': low}
+            sent = {}
+            self.assertEqual(e.value({'$payload': 'p'}, sent), {'digest': runner.digest(data), 'media_type': 'application/octet-stream', 'size': 68})
+            self.assertEqual(sent, {runner.digest(data): base64.b64encode(data).decode()})
+        for bad in ({'records': {}}, {'records': records, 'order': 'random'}, {'records': [{'key': 'h', 'vector': [1]}]},
+                    {'records': [{'key': {'$ref': 'h'}, 'vector': [128]}]}, {'records': [{'key': {'$ref': 'h'}, 'vector': [True]}]}):
+            self.assertFalse(runner.check_spec.is_records(bad), bad)
+
     def test_raw_and_handles(self):
         e = runner.Expander('t', {})
         request, names = e.request('put', {'descriptors': [{'raw': '{'}, {'as': 'x', 'value': {'a': {'$absent': 'y'}}}]})
@@ -944,6 +960,10 @@ class DeclareTest(unittest.TestCase):
         adapter = Scripted(*echo(base))
         self.assertEqual(runner.run_vector(adapter, 'contexts/open-roots-ok', base), [])
         self.assertFalse(hasattr(adapter, 'declared'))  # a base vector runs on a store with no profile
+        two = vectors['layers/index-empty-ok']
+        adapter = Scripted(*echo(two))
+        self.assertEqual(runner.run_vector(adapter, 'layers/index-empty-ok', two), [])
+        self.assertEqual(adapter.declared, ['aavanam/layer/v1', 'aavanam/semantic-index/v1'])
 
     def test_an_adapter_that_cannot_declare_the_profile_fails_the_vector(self):  # LYR-PRF-1
         class NoProfile(Scripted):

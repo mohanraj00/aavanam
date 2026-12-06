@@ -1,0 +1,1293 @@
+{
+  "format": "aavanam-vector/v1",
+  "title": "A filter whose only matches have the lowest scores gives these matches inside the limit",
+  "clauses": [
+    "IDX-SRC-5",
+    "IDX-SRC-6",
+    "DSC-FLT-8",
+    "DSC-FLT-10"
+  ],
+  "provenance": {
+    "type": "spec",
+    "note": "The unit part-01 has the vector [12], part-02 has [11], and so on to part-12 with [1]. With the query [1], the score is the element. Only part-11 and part-12 have the area south, so the filter comes before the limit. No unit has the area west."
+  },
+  "profile": "aavanam/semantic-index/v1",
+  "payloads": {
+    "t": {
+      "media_type": "text/plain",
+      "text": "Sample part note."
+    },
+    "v": {
+      "media_type": "application/octet-stream",
+      "records": [
+        {
+          "key": {
+            "$ref": "u01"
+          },
+          "vector": [
+            12
+          ]
+        },
+        {
+          "key": {
+            "$ref": "u02"
+          },
+          "vector": [
+            11
+          ]
+        },
+        {
+          "key": {
+            "$ref": "u03"
+          },
+          "vector": [
+            10
+          ]
+        },
+        {
+          "key": {
+            "$ref": "u04"
+          },
+          "vector": [
+            9
+          ]
+        },
+        {
+          "key": {
+            "$ref": "u05"
+          },
+          "vector": [
+            8
+          ]
+        },
+        {
+          "key": {
+            "$ref": "u06"
+          },
+          "vector": [
+            7
+          ]
+        },
+        {
+          "key": {
+            "$ref": "u07"
+          },
+          "vector": [
+            6
+          ]
+        },
+        {
+          "key": {
+            "$ref": "u08"
+          },
+          "vector": [
+            5
+          ]
+        },
+        {
+          "key": {
+            "$ref": "u09"
+          },
+          "vector": [
+            4
+          ]
+        },
+        {
+          "key": {
+            "$ref": "u10"
+          },
+          "vector": [
+            3
+          ]
+        },
+        {
+          "key": {
+            "$ref": "u11"
+          },
+          "vector": [
+            2
+          ]
+        },
+        {
+          "key": {
+            "$ref": "u12"
+          },
+          "vector": [
+            1
+          ]
+        }
+      ]
+    }
+  },
+  "steps": [
+    {
+      "operation": "put",
+      "request": {
+        "descriptors": [
+          {
+            "as": "a",
+            "value": {
+              "descriptor_profile": "aavanam/base/v1",
+              "kind": "artifact",
+              "artifact_type": "sample/note/v1",
+              "payload": {
+                "$payload": "t"
+              }
+            }
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      }
+    },
+    {
+      "operation": "put",
+      "request": {
+        "descriptors": [
+          {
+            "as": "b",
+            "value": {
+              "descriptor_profile": "aavanam/base/v1",
+              "kind": "binding-set",
+              "parameters": {
+                "item": "part"
+              }
+            }
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      }
+    },
+    {
+      "operation": "put",
+      "request": {
+        "descriptors": [
+          {
+            "as": "u01",
+            "value": {
+              "descriptor_profile": "aavanam/base/v1",
+              "kind": "knowledge-unit",
+              "logical_id": "part-01",
+              "binding_set": {
+                "$ref": "b"
+              },
+              "narratives": [
+                {
+                  "$ref": "a"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      }
+    },
+    {
+      "operation": "put",
+      "request": {
+        "descriptors": [
+          {
+            "as": "u02",
+            "value": {
+              "descriptor_profile": "aavanam/base/v1",
+              "kind": "knowledge-unit",
+              "logical_id": "part-02",
+              "binding_set": {
+                "$ref": "b"
+              },
+              "narratives": [
+                {
+                  "$ref": "a"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      }
+    },
+    {
+      "operation": "put",
+      "request": {
+        "descriptors": [
+          {
+            "as": "u03",
+            "value": {
+              "descriptor_profile": "aavanam/base/v1",
+              "kind": "knowledge-unit",
+              "logical_id": "part-03",
+              "binding_set": {
+                "$ref": "b"
+              },
+              "narratives": [
+                {
+                  "$ref": "a"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      }
+    },
+    {
+      "operation": "put",
+      "request": {
+        "descriptors": [
+          {
+            "as": "u04",
+            "value": {
+              "descriptor_profile": "aavanam/base/v1",
+              "kind": "knowledge-unit",
+              "logical_id": "part-04",
+              "binding_set": {
+                "$ref": "b"
+              },
+              "narratives": [
+                {
+                  "$ref": "a"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      }
+    },
+    {
+      "operation": "put",
+      "request": {
+        "descriptors": [
+          {
+            "as": "u05",
+            "value": {
+              "descriptor_profile": "aavanam/base/v1",
+              "kind": "knowledge-unit",
+              "logical_id": "part-05",
+              "binding_set": {
+                "$ref": "b"
+              },
+              "narratives": [
+                {
+                  "$ref": "a"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      }
+    },
+    {
+      "operation": "put",
+      "request": {
+        "descriptors": [
+          {
+            "as": "u06",
+            "value": {
+              "descriptor_profile": "aavanam/base/v1",
+              "kind": "knowledge-unit",
+              "logical_id": "part-06",
+              "binding_set": {
+                "$ref": "b"
+              },
+              "narratives": [
+                {
+                  "$ref": "a"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      }
+    },
+    {
+      "operation": "put",
+      "request": {
+        "descriptors": [
+          {
+            "as": "u07",
+            "value": {
+              "descriptor_profile": "aavanam/base/v1",
+              "kind": "knowledge-unit",
+              "logical_id": "part-07",
+              "binding_set": {
+                "$ref": "b"
+              },
+              "narratives": [
+                {
+                  "$ref": "a"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      }
+    },
+    {
+      "operation": "put",
+      "request": {
+        "descriptors": [
+          {
+            "as": "u08",
+            "value": {
+              "descriptor_profile": "aavanam/base/v1",
+              "kind": "knowledge-unit",
+              "logical_id": "part-08",
+              "binding_set": {
+                "$ref": "b"
+              },
+              "narratives": [
+                {
+                  "$ref": "a"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      }
+    },
+    {
+      "operation": "put",
+      "request": {
+        "descriptors": [
+          {
+            "as": "u09",
+            "value": {
+              "descriptor_profile": "aavanam/base/v1",
+              "kind": "knowledge-unit",
+              "logical_id": "part-09",
+              "binding_set": {
+                "$ref": "b"
+              },
+              "narratives": [
+                {
+                  "$ref": "a"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      }
+    },
+    {
+      "operation": "put",
+      "request": {
+        "descriptors": [
+          {
+            "as": "u10",
+            "value": {
+              "descriptor_profile": "aavanam/base/v1",
+              "kind": "knowledge-unit",
+              "logical_id": "part-10",
+              "binding_set": {
+                "$ref": "b"
+              },
+              "narratives": [
+                {
+                  "$ref": "a"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      }
+    },
+    {
+      "operation": "put",
+      "request": {
+        "descriptors": [
+          {
+            "as": "u11",
+            "value": {
+              "descriptor_profile": "aavanam/base/v1",
+              "kind": "knowledge-unit",
+              "logical_id": "part-11",
+              "binding_set": {
+                "$ref": "b"
+              },
+              "narratives": [
+                {
+                  "$ref": "a"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      }
+    },
+    {
+      "operation": "put",
+      "request": {
+        "descriptors": [
+          {
+            "as": "u12",
+            "value": {
+              "descriptor_profile": "aavanam/base/v1",
+              "kind": "knowledge-unit",
+              "logical_id": "part-12",
+              "binding_set": {
+                "$ref": "b"
+              },
+              "narratives": [
+                {
+                  "$ref": "a"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      }
+    },
+    {
+      "operation": "put",
+      "request": {
+        "descriptors": [
+          {
+            "as": "ou01",
+            "value": {
+              "descriptor_profile": "aavanam/base/v1",
+              "kind": "overlay",
+              "subject": {
+                "$ref": "u01"
+              },
+              "origin": "sample-planner",
+              "values": {
+                "area": "north"
+              }
+            }
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      }
+    },
+    {
+      "operation": "put",
+      "request": {
+        "descriptors": [
+          {
+            "as": "ou02",
+            "value": {
+              "descriptor_profile": "aavanam/base/v1",
+              "kind": "overlay",
+              "subject": {
+                "$ref": "u02"
+              },
+              "origin": "sample-planner",
+              "values": {
+                "area": "north"
+              }
+            }
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      }
+    },
+    {
+      "operation": "put",
+      "request": {
+        "descriptors": [
+          {
+            "as": "ou03",
+            "value": {
+              "descriptor_profile": "aavanam/base/v1",
+              "kind": "overlay",
+              "subject": {
+                "$ref": "u03"
+              },
+              "origin": "sample-planner",
+              "values": {
+                "area": "north"
+              }
+            }
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      }
+    },
+    {
+      "operation": "put",
+      "request": {
+        "descriptors": [
+          {
+            "as": "ou04",
+            "value": {
+              "descriptor_profile": "aavanam/base/v1",
+              "kind": "overlay",
+              "subject": {
+                "$ref": "u04"
+              },
+              "origin": "sample-planner",
+              "values": {
+                "area": "north"
+              }
+            }
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      }
+    },
+    {
+      "operation": "put",
+      "request": {
+        "descriptors": [
+          {
+            "as": "ou05",
+            "value": {
+              "descriptor_profile": "aavanam/base/v1",
+              "kind": "overlay",
+              "subject": {
+                "$ref": "u05"
+              },
+              "origin": "sample-planner",
+              "values": {
+                "area": "north"
+              }
+            }
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      }
+    },
+    {
+      "operation": "put",
+      "request": {
+        "descriptors": [
+          {
+            "as": "ou06",
+            "value": {
+              "descriptor_profile": "aavanam/base/v1",
+              "kind": "overlay",
+              "subject": {
+                "$ref": "u06"
+              },
+              "origin": "sample-planner",
+              "values": {
+                "area": "north"
+              }
+            }
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      }
+    },
+    {
+      "operation": "put",
+      "request": {
+        "descriptors": [
+          {
+            "as": "ou07",
+            "value": {
+              "descriptor_profile": "aavanam/base/v1",
+              "kind": "overlay",
+              "subject": {
+                "$ref": "u07"
+              },
+              "origin": "sample-planner",
+              "values": {
+                "area": "north"
+              }
+            }
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      }
+    },
+    {
+      "operation": "put",
+      "request": {
+        "descriptors": [
+          {
+            "as": "ou08",
+            "value": {
+              "descriptor_profile": "aavanam/base/v1",
+              "kind": "overlay",
+              "subject": {
+                "$ref": "u08"
+              },
+              "origin": "sample-planner",
+              "values": {
+                "area": "north"
+              }
+            }
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      }
+    },
+    {
+      "operation": "put",
+      "request": {
+        "descriptors": [
+          {
+            "as": "ou09",
+            "value": {
+              "descriptor_profile": "aavanam/base/v1",
+              "kind": "overlay",
+              "subject": {
+                "$ref": "u09"
+              },
+              "origin": "sample-planner",
+              "values": {
+                "area": "north"
+              }
+            }
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      }
+    },
+    {
+      "operation": "put",
+      "request": {
+        "descriptors": [
+          {
+            "as": "ou10",
+            "value": {
+              "descriptor_profile": "aavanam/base/v1",
+              "kind": "overlay",
+              "subject": {
+                "$ref": "u10"
+              },
+              "origin": "sample-planner",
+              "values": {
+                "area": "north"
+              }
+            }
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      }
+    },
+    {
+      "operation": "put",
+      "request": {
+        "descriptors": [
+          {
+            "as": "ou11",
+            "value": {
+              "descriptor_profile": "aavanam/base/v1",
+              "kind": "overlay",
+              "subject": {
+                "$ref": "u11"
+              },
+              "origin": "sample-planner",
+              "values": {
+                "area": "south"
+              }
+            }
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      }
+    },
+    {
+      "operation": "put",
+      "request": {
+        "descriptors": [
+          {
+            "as": "ou12",
+            "value": {
+              "descriptor_profile": "aavanam/base/v1",
+              "kind": "overlay",
+              "subject": {
+                "$ref": "u12"
+              },
+              "origin": "sample-planner",
+              "values": {
+                "area": "south"
+              }
+            }
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      }
+    },
+    {
+      "operation": "put",
+      "request": {
+        "descriptors": [
+          {
+            "as": "os",
+            "value": {
+              "descriptor_profile": "aavanam/base/v1",
+              "kind": "overlay-set",
+              "members": [
+                {
+                  "$ref": "ou01"
+                },
+                {
+                  "$ref": "ou02"
+                },
+                {
+                  "$ref": "ou03"
+                },
+                {
+                  "$ref": "ou04"
+                },
+                {
+                  "$ref": "ou05"
+                },
+                {
+                  "$ref": "ou06"
+                },
+                {
+                  "$ref": "ou07"
+                },
+                {
+                  "$ref": "ou08"
+                },
+                {
+                  "$ref": "ou09"
+                },
+                {
+                  "$ref": "ou10"
+                },
+                {
+                  "$ref": "ou11"
+                },
+                {
+                  "$ref": "ou12"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      }
+    },
+    {
+      "operation": "put",
+      "request": {
+        "descriptors": [
+          {
+            "as": "s1",
+            "value": {
+              "descriptor_profile": "aavanam/base/v1",
+              "kind": "snapshot",
+              "collection": "sample-parts",
+              "units": [
+                {
+                  "$ref": "u01"
+                },
+                {
+                  "$ref": "u02"
+                },
+                {
+                  "$ref": "u03"
+                },
+                {
+                  "$ref": "u04"
+                },
+                {
+                  "$ref": "u05"
+                },
+                {
+                  "$ref": "u06"
+                },
+                {
+                  "$ref": "u07"
+                },
+                {
+                  "$ref": "u08"
+                },
+                {
+                  "$ref": "u09"
+                },
+                {
+                  "$ref": "u10"
+                },
+                {
+                  "$ref": "u11"
+                },
+                {
+                  "$ref": "u12"
+                }
+              ],
+              "overlay_sets": [
+                {
+                  "$ref": "os"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      }
+    },
+    {
+      "operation": "put",
+      "request": {
+        "descriptors": [
+          {
+            "as": "i",
+            "value": {
+              "descriptor_profile": "aavanam/base/v1",
+              "kind": "retrieval-index",
+              "snapshot": {
+                "$ref": "s1"
+              },
+              "method": "aavanam/supplied-vectors/v1",
+              "parameters": {
+                "model": {
+                  "name": "sample-model",
+                  "digest": "sample-digest-1"
+                },
+                "dimensions": 1,
+                "element": "int8",
+                "similarity": "dot"
+              },
+              "vectors": {
+                "$payload": "v"
+              }
+            }
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      }
+    },
+    {
+      "operation": "open_context",
+      "request": {
+        "roots": [
+          {
+            "$ref": "s1"
+          },
+          {
+            "$ref": "i"
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "s1"
+              }
+            }
+          },
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "i"
+              }
+            }
+          }
+        ]
+      },
+      "as_context": "c"
+    },
+    {
+      "operation": "semantic_search",
+      "request": {
+        "context": {
+          "$context": "c"
+        },
+        "index": {
+          "$ref": "i"
+        },
+        "vector": [
+          1
+        ],
+        "model": "sample-digest-1",
+        "filter": {
+          "equals": {
+            "area": "south"
+          }
+        },
+        "limit": 2
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "u11"
+              },
+              "kind": "knowledge-unit",
+              "logical_id": "part-11",
+              "snapshot": {
+                "$ref": "s1"
+              },
+              "index": {
+                "$ref": "i"
+              },
+              "score": 2
+            }
+          },
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "u12"
+              },
+              "kind": "knowledge-unit",
+              "logical_id": "part-12",
+              "snapshot": {
+                "$ref": "s1"
+              },
+              "index": {
+                "$ref": "i"
+              },
+              "score": 1
+            }
+          }
+        ],
+        "store_unchanged": true
+      }
+    },
+    {
+      "operation": "semantic_search",
+      "request": {
+        "context": {
+          "$context": "c"
+        },
+        "index": {
+          "$ref": "i"
+        },
+        "vector": [
+          1
+        ],
+        "model": "sample-digest-1",
+        "filter": {
+          "equals": {
+            "area": "south"
+          }
+        },
+        "offset": 1,
+        "limit": 2
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "u12"
+              },
+              "kind": "knowledge-unit",
+              "logical_id": "part-12",
+              "snapshot": {
+                "$ref": "s1"
+              },
+              "index": {
+                "$ref": "i"
+              },
+              "score": 1
+            }
+          }
+        ],
+        "store_unchanged": true
+      }
+    },
+    {
+      "operation": "semantic_search",
+      "request": {
+        "context": {
+          "$context": "c"
+        },
+        "index": {
+          "$ref": "i"
+        },
+        "vector": [
+          1
+        ],
+        "model": "sample-digest-1",
+        "filter": {
+          "equals": {
+            "area": "west"
+          }
+        },
+        "limit": 2
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [],
+        "store_unchanged": true
+      }
+    }
+  ]
+}

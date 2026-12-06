@@ -31,6 +31,7 @@ REASON_STATUS = {
     'layer_scope_mismatch': 'incompatible',  # LYR-PRF-3, LYR-OPN-2
     'layer_base_mismatch': 'incompatible',  # LYR-PRF-3, LYR-OPN-2
     'index_stale': 'incompatible',  # the profile aavanam/semantic-index/v1 (IDX-PRF-3)
+    'index_query_mismatch': 'incompatible',  # IDX-PRF-3, IDX-SRC-9
     'root_mismatch': 'incompatible',  # the profile aavanam/signed-bundle/v1 (SGN-PRF-2, SGN-KEY-3)
     'key_set_version': 'incompatible',  # SGN-PRF-2, SGN-KEY-6
     'requirement_missing': 'incompatible',  # SGN-PRF-2, SGN-SET-3

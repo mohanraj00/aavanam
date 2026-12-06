@@ -1,0 +1,40 @@
+{
+  "format": "aavanam-vector/v1",
+  "title": "A store with no layer profile gives unknown_field for indexes",
+  "clauses": [
+    "IDX-LAY-1",
+    "CTX-OPN-5"
+  ],
+  "provenance": {
+    "type": "spec",
+    "note": "The store declares only the retrieval index profile. The field indexes needs the layer profile and the retrieval index profile."
+  },
+  "profile": "aavanam/semantic-index/v1",
+  "fixture": "part-notes",
+  "pair": "retrieval/search-index-root-ok",
+  "steps": [
+    {
+      "operation": "open_context",
+      "request": {
+        "roots": [
+          {
+            "$ref": "s1"
+          }
+        ],
+        "indexes": [
+          {
+            "$ref": "i1"
+          }
+        ]
+      },
+      "expect": {
+        "status": "failed",
+        "reasons": [
+          "unknown_field"
+        ],
+        "items": [],
+        "store_unchanged": true
+      }
+    }
+  ]
+}
