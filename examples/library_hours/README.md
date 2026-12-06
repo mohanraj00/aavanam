@@ -57,6 +57,32 @@ partition and base must equal the record fields. A lock must exist with the decl
 base must select a snapshot in the consumer publication table and equal its current head. A repeat of an earlier
 publication remains safe (PUB-HED-5). A failed check gives a refusal reason before any store call.
 
+### Prerequisites
+
+A record of entelos v1.1.0 can have the field `requires`. Each entry names a content head and the candidate that must
+be active there: `collection`, `partition` and `ref`. The record of this example has no `requires`.
+The mapping applies these rules:
+
+- `requires` occurs only in a record of a content candidate. It has 1 to 16 entries.
+- The record and its manifest have the same `requires`. Else the mapping refuses with `requires_mismatch`.
+- Each named candidate is the active candidate of its head. Else the mapping refuses with `prerequisite_not_active`.
+
+The caller gives the active candidates in the table `consumer['active']`. Each key is a subject,
+`content:<collection>/<partition>`. Each value is the candidate reference that is active on that head.
+A head that is not in the table has no active candidate, so the mapping refuses.
+The caller must keep the table current, for example after a suspension. It must not change the table between `resolve`
+and the `publish` call, because the store does not check `requires`.
+
+For example, a record of the head `notes/main` names `menu/main` and the candidate `sha256:aaaa...`. The mapping accepts
+the record only if the table has `sha256:aaaa...` for `content:menu/main`. The consumer must accept a record that it
+already has, so a repeat of an earlier publication does not need an active prerequisite.
+
+The mapping also accepts the layer fields `upstream` and `items[].depends_on` of a manifest, if they obey their schema
+and rules 17 to 19 of entelos. These fields tell the producer how to rebase a layer. They select no store object, and the
+upstream candidate does not need to be active. A producer that needs an active upstream candidate also names it in `requires`.
+
+### Receipts and names
+
 Receipt wrappers contain only the typed record references. Receipt content stays in the producer.
 The descriptor profile and kind are local constants. This first update removes no member (PUB-ACT-2).
 The collection and partition names agree by fixture design. This is no general mapping of the two head models.

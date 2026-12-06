@@ -55,6 +55,20 @@ check-server-mem:
 check-backend-pg:
 	$(BACKEND) AAVANAM_STORAGE=pg $(RUNNER) --expect backend/conformance/passing.txt
 
+# The groundgate store vectors through the Python client of the write socket (src/aavanam/client.py), on
+# aavanam-server with the storage in memory and on PostgreSQL. They need the packages of tests/requirements-seam.txt.
+# The PostgreSQL target needs AAVANAM_PG_DSN. It adds producer rows to the database and removes none. A skip fails.
+.PHONY: check-client-mem check-client-pg
+check-client-mem: CLIENT_TEST = test_the_store_vectors_pass_on_the_storage_in_memory
+check-client-pg: CLIENT_TEST = test_the_store_vectors_pass_on_postgresql
+check-client-mem check-client-pg:
+	@work=$$(mktemp -d) && trap 'rm -f "$$work/server" "$$work/out"; rmdir "$$work"' EXIT && \
+	(cd backend && go build -o "$$work/server" ./cmd/aavanam-server) || exit 1; \
+	AAVANAM_SEAM=1 AAVANAM_SEAM_SERVER="$$work/server" $(PYTHON) -B -m unittest discover -s tests \
+		-p test_groundgate_seam.py -k $(CLIENT_TEST) -v > "$$work/out" 2>&1; status=$$?; \
+	cat "$$work/out"; if [ "$$status" -ne 0 ]; then exit "$$status"; fi; \
+	if grep -q skipped "$$work/out"; then echo "A client test skipped."; exit 1; fi
+
 IMAGE ?= aavanam-server:check
 IMAGE_OUTPUT ?= --load --provenance=false
 .PHONY: build-image
