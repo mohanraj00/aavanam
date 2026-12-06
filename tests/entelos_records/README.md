@@ -34,4 +34,7 @@ Because the seed, the clock, the build value and the inputs are fixed, repeated 
 - `first_signed.json`: the signed activation record for notice update 1.
 - `second_record.json`: the activation record bytes for notice update 2.
 - `second_signed.json`: the signed activation record for notice update 2.
+- `manifest_requires.json`: the content manifest for the summary update. Its field `requires` names the candidate of notice update 2.
+- `requires_record.json`: the activation record bytes for the summary update, with the field `requires`.
+- `requires_signed.json`: the signed activation record for the summary update.
 - `event_signed.json`: a signed event record used to test refusal of wrong record kinds.

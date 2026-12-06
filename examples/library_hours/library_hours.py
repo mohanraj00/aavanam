@@ -232,7 +232,7 @@ def main() -> None:
     receipts = {record[key]: receipt(store, 'sample-reference-adapter', record[key])
                 for key in ('decision_ref', 'report_ref')}
     consumer = {'objects': objects, 'candidates': {manifest_ref: candidate}, 'published': {},
-                'head': None, 'receipts': receipts}
+                'head': None, 'receipts': receipts, 'active': {}}
     activation = activation_of(store, record, record_kind, {manifest_ref: text}, consumer)
     published = call(store, 'publish', {'candidate': candidate, 'receipt': acceptance,
                                         'activation': activation})['items'][0]
@@ -241,6 +241,7 @@ def main() -> None:
 
     consumer['published'][manifest_ref] = snapshot
     consumer['head'] = snapshot
+    consumer['active'][record['function']] = manifest_ref  # a record of another head can name it in requires
 
     # Step 5: a filtered read of the head for one branch and one date.
     context = call(store, 'open_context', {'heads': [SERVING]})['context']
