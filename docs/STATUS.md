@@ -1,6 +1,6 @@
 # Status
 
-This page describes release 1.1.0. Version 1.1.0 is the current version. The specification has 27 contract documents in the `normative` state. Document 25, the migration rules between versions, is new in version 1.0.0 (#159). Document 26, the signed root statement of a bundle, is new in version 1.1.0 (#197). Document 27, the filter metadata profile, is new in version 1.1.0 (#203). [COMPATIBILITY.md](COMPATIBILITY.md) tells which contracts are stable. No topic is in the `draft` state (#146). The reference implementation in `src/`, the backend in `backend/` and the device store in `reference/` each pass all conformance vectors. The null implementation fails, as it must.
+This page describes release 1.2.0. Version 1.2.0 is the current version. The specification has 27 contract documents in the `normative` state. Document 25, the migration rules between versions, is new in version 1.0.0 (#159). Document 26, the signed root statement of a bundle, is new in version 1.1.0 (#197). Document 27, the filter metadata profile, is new in version 1.1.0 (#203). [COMPATIBILITY.md](COMPATIBILITY.md) tells which contracts are stable. No topic is in the `draft` state (#146). The reference implementation in `src/`, the backend in `backend/` and the device store in `reference/` each pass all conformance vectors. The null implementation fails, as it must.
 
 ## Implementations
 
@@ -31,6 +31,12 @@ Release 1.1.0 adds:
 - The active set of a device store (#211), a read-only mode of the device store (#180), the no-bound value of a range (#198), the filter field `contains_any` (#199), a filter of `search_text` (#204) and the operation `stale_inputs` (#201, #264). The base profile is at minor version 23.
 - A reference reader of the device store for a web browser in `reference/browser/` (#228), an integrity check command for each store (#202), a backup and restore guide for PostgreSQL (#202), and the write service and bundle server examples (#210, #212).
 - Security fixes of the server sockets (#193, #194) and of the Python store (#152, #192).
+
+Release 1.2.0 adds:
+
+- The lists of the objects and the logs of a producer section: the operations `producer_keys` and `producer_logs` (document 19, #273). The base profile is at minor version 24. The chained-log adapter has the listing calls of the groundgate `Listing` protocol.
+- A store in memory for `aavanam-server`, with `--storage mem` (#274).
+- The forward of `import` and `build_inputs` in the write service example (#275).
 
 ## Next
 

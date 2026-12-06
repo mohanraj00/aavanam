@@ -1,5 +1,32 @@
 # Changelog
 
+## 1.2.0 (2026-12-06)
+
+- Add the operations `producer_keys` and `producer_logs` (document 19, PRD-LST-1 to PRD-LST-3, #273, PR 278). They list the objects and the logs of one producer section. The base profile is at minor version 24. The two operations are not in the network read binding (NET-SCP-1). The Go storage interface `ops.ProducerListing` is a new optional part of a storage, and `ops.Reader` does not change. `backend/pg` and `backend/core/memstore` have it. A storage without it gives `unsupported_operation`. 18 new vectors in `producer`.
+- `ChainedLogStore` has the three calls of the groundgate `Listing` protocol: `object_keys`, `object_bytes` and `log_names` (PRD-PRO-4, #273, PR 278). Thus `review.tasks.write_tasks` of groundgate 1.1.0 runs on a producer section of aavanam.
+- Add `aavanam-server --storage mem`: a store in memory for local runs and tests (#274, PR 277). The data is lost when the process stops. `AAVANAM_PG_DSN` or `--context-life` with it is an error. `make check-server-mem` and CI run the conformance vectors on the server with this storage.
+- Write service example: a writer can forward `import` and `build_inputs` when its `operations` in `writers.json` permit them (#275, PR 276). An imported snapshot is a known target of `create_candidate` and `publish`. An import of two collections gets `mixed_collections`, and an import of a removed object gets `removed_object`.
+- Pin groundgate 1.1.0 in the seam test, the library example and the PDF example (PR 272). The store vectors (53) and the digest prefix `groundgate/1.0:` do not change.
+- Each of the three implementations passes all 1041 conformance vectors: the Python reference store, the backend (in memory and on PostgreSQL 17) and the device store. `conformance/pending-go.txt` has no vector line. `aavanam-server --storage mem` passes 1040 vectors, and `backend/conformance/server-mem-skip.txt` gives the reason for the one other vector. The browser reader passes the 166 vectors of `reference/browser/passing.txt`. The specification has 631 clauses in 27 normative contract documents, and 19 of these clauses are withdrawn. The base profile is at minor version 24. The end-to-end acceptance has 9 vectors. The null adapter passes 1 vector, fails 1040 and exits with 1. The Python tests pass: 115 in `conformance/` and 383 in `tests/`. If an optional tool or variable is not available, 56 tests in `tests/` skip. The Go tests of the two modules pass.
+- The release has three tags: `v1.2.0`, `backend/v1.2.0` and `reference/v1.2.0`. It has no package upload and no container image.
+- Upgrade from 1.1.0, reference store: open the store file with the new release. The store file does not change.
+- Upgrade from 1.1.0, backend on PostgreSQL: start the new release on the database of 1.1.0. The schema does not change.
+- Upgrade from 1.1.0, device store: open the directory of 1.1.0 with the new release. The files do not change. A device store has no producer section, so the two new operations give `unsupported` with `producer_section_absent` (PRD-SEC-1).
+- Upgrade from 1.1.0, bundles: a bundle and a raw bundle of 1.1.0 import with no change.
+- Upgrade from 1.1.0, Go storage: a storage of a different module that implements `ops.Reader` builds with no change. It gives `unsupported_operation` for the two new operations until it implements `ops.ProducerListing`.
+
+Known limits:
+
+- An outside Go module can use `reference` only after the tag `backend/v1.2.0` exists. `reference/go.mod` requires `backend v1.2.0`, and its `replace` to `../backend` applies only in this repository.
+- The read binding has no access control. Use the loopback address or a Unix socket with mode `0600` in a private folder, or put your own access control in front of the listener.
+- On a Unix system other than Linux, the server does not check the user of a process that connects to its Unix socket. It relies on the mode `0600` of the socket file and on the check of the socket folder (#194). On macOS, an inheritable ACL on the socket folder can give a different local account access. Do not put an inheritable ACL on the socket folder (#137).
+- The retrieval index method `aavanam/hashed-terms/v1` has no measured retrieval quality. `semantic_search` reads each text of the snapshot for each call, in each implementation, and it has no measured time. The network read binding does not have `semantic_search` (NET-SCP-1).
+- `producer_keys` and `producer_logs` have no bound on the number of items in a result, as `producer_read` and `producer_removals` have none.
+- The storage in memory of `aavanam-server` has no context life and no stored form. Do not use it for data that you must keep.
+- The budget bench has no record on 1.2.0. The last release run in `docs/bench.md` is on 0.5.0.
+- The browser reader does not encrypt a store, and it has no local output store.
+- The pins of the PDF example have dependency hashes for Linux x86_64 and macOS arm64 only. On a different platform, the install stops with a hash error.
+
 ## 1.1.0 (2026-12-04)
 
 - Add the operation `stale_inputs` (document 12, CHG-STL-1 to CHG-STL-8, #201, PR 258). It compares the covered closure of an `execution-lock` or a `build-lock` with a read context. The base profile is at minor version 23. The network read binding has `stale_inputs`, and `api_minor` is 2. The request field `max_refs` is an integer from 1 to 10000, with the default 10000. A result with more references than `max_refs` gives `failed` with `incomplete_result` and no items (CHG-STL-8, #264, PR 265).
