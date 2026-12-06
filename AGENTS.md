@@ -40,7 +40,7 @@ The `check` target in the [Makefile](Makefile) runs the spec check, the conforma
 
 If the `go` command is available, `make check` also runs `make check-go` and `make check-backend-mem`: the format check, the vet and the tests of the two Go modules, and the listed vectors on the backend with the storage in memory. `make check-backend-pg` runs the vectors of `backend/conformance/passing.txt` on PostgreSQL and needs `AAVANAM_PG_DSN`. `make check-device` runs the vectors of `reference/conformance/passing.txt` on the device store. CI runs these targets. A change of `go.mod` or `go.sum` is a level 1 change.
 
-After an intended source edit, regenerate the inventory with `python3 -B tools/check_project.py --write-checksums`. Examine the diff of `checksums.json`, then run the project check again. The inventory records bytes. It does not validate behavior or approve a publication.
+After an intended source edit, regenerate the inventory with `python3 -B tools/check_project.py --write-checksums`. Examine the diff of `checksums.json`, then run the project check again. The inventory has each regular source file except `checksums.json` and the files in `.github/workflows/`. Dependabot changes the action SHAs in those files and cannot regenerate the inventory. The gates and the other rules of the project check still apply to them. The inventory records bytes. It does not validate behavior or approve a publication.
 
 Keep scratch work, stores, archives and raw runs outside the checkout and outside synced folders, for example iCloud.
 
