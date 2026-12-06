@@ -19,6 +19,15 @@ import (
 	"github.com/mohanraj00/aavanam/backend/core/ops"
 )
 
+func TestS2CheckFlag(t *testing.T) {
+	if _, err := parse([]string{"-shape", "S2", "-check"}); err == nil || err.Error() != "S2 has no time targets, so -check is not permitted with S2" {
+		t.Fatalf("expected the S2 -check error, got %v", err)
+	}
+	if _, err := parse([]string{"-shape", "S2"}); err != nil {
+		t.Fatalf("expected S2 without -check to parse, got %v", err)
+	}
+}
+
 func TestS2Measures(t *testing.T) {
 	o, err := parse([]string{"-shape", "S2", "-overlays", "10", "-base-publications", "20",
 		"-client-steps", "1,16", "-calls", "5", "-max-time", "1ns"})

@@ -133,6 +133,8 @@ After the full history, the bench reads the PostgreSQL relation size with indexe
 
 ### S2 commands
 
+The bench refuses `-check` with S2 because S2 has no time targets.
+
 ```sh
 make bench-s2 BENCH_OUT=/path/to/s2.json S2_MAX_TIME=120s S2_CLIENT_STEPS=1,16,100,1000
 ```

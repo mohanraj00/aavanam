@@ -81,6 +81,9 @@ func parse(args []string) (options, error) {
 	}
 	var ok bool
 	if strings.EqualFold(*shape, "S2") {
+		if o.check {
+			return o, errors.New("S2 has no time targets, so -check is not permitted with S2")
+		}
 		o.shape.Name = "S2"
 		if err := o.s2.Validate(); err != nil {
 			return o, err
@@ -336,7 +339,7 @@ func run(args []string) error {
 			return err
 		}
 	}
-	if misses := report.Misses(); o.shape.Name != "S2" && o.check && len(misses) > 0 {
+	if misses := report.Misses(); o.check && len(misses) > 0 {
 		return errors.New("clear misses of the budget:\n  " + strings.Join(misses, "\n  "))
 	}
 	return nil
