@@ -5,12 +5,12 @@ on:
   workflow_dispatch:
     inputs:
       shape:
-        description: The store shape, for example S0 or S1
+        description: The store shape (S0, S1 or S2)
         required: true
         default: S1
         type: string
       clients:
-        description: The concurrent clients of the second run of each read measure (0 for one client only)
+        description: For S0 and S1 only, the concurrent clients of the second run of each read measure (0 for one client only). S2 uses its own client steps (1, 16, 100 and 1000 by default)
         required: true
         default: "16"
         type: string
