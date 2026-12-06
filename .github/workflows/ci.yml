@@ -209,6 +209,14 @@ jobs:
       # Each call goes to the listeners of aavanam-server with the storage in memory (--storage mem).
       - name: Run the listed vectors on the server with the storage in memory
         run: make check-server-mem
+      # The groundgate store vectors through the Python client of the write socket. A skip fails the target.
+      - name: Install the pinned groundgate of the seam tests
+        run: |
+          python3 -m pip install --require-hashes --only-binary :all: --no-deps -r tests/requirements-seam.txt
+      - name: Run the store vectors through the client on the server with the storage in memory
+        run: make check-client-mem
+      - name: Run the store vectors through the client on the server with PostgreSQL
+        run: make check-client-pg
       # The null storage refuses each call. If it passes all vectors, the adapter or the runner has a defect.
       - name: Require the null driver to fail
         run: make check-null-driver

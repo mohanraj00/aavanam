@@ -6,12 +6,18 @@ and the store vectors in the wheel (groundgate.store.contract).
 CI installs the pin from `tests/requirements-seam.txt` and sets AAVANAM_SEAM=1, so an absent package or a different pin fails there.
 Without AAVANAM_SEAM=1, an absent package skips this test, because the reference implementation uses only the
 standard library (constitution principle 9).
+
+ServerSeamTest runs the store vectors through the client of the write socket (aavanam.client, issue #284) on
+aavanam-server. AAVANAM_SEAM_SERVER gives the server program. `make check-client-mem` and `make check-client-pg` build
+the server and set it, and a skip fails there.
 """
 import hashlib
 import json
 import os
+import subprocess
 import tempfile
 import unittest
+import uuid
 from importlib import metadata
 from types import SimpleNamespace
 
@@ -19,6 +25,7 @@ from support import ROOT, Store
 
 from aavanam.admitted import put_export_facts
 from aavanam.chained import ChainedLogStore
+from aavanam.client import WriteClient
 from aavanam.jsontext import canonical
 
 PINNED = '1.1.0'
@@ -48,9 +55,9 @@ CALIBRATION = [ROOT / f'conformance/vectors/producer/calibration-{name}-ok.json'
                for name in ('profile', 'gold', 'splits', 'events')]
 
 
-def adapter(store=None):
+def adapter(store=None, producer='groundgate'):
     rules = SimpleNamespace(key=key, check_bytes=check_bytes, jcs=jcs, LOGS=LOGS, NotFound=NotFound, StoreError=StoreError)
-    return ChainedLogStore(Store() if store is None else store, 'groundgate', rules)
+    return ChainedLogStore(Store() if store is None else store, producer, rules)
 
 
 def calibration_steps():
@@ -180,6 +187,62 @@ class SeamTest(unittest.TestCase):
             self.assertEqual(sorted(same.object_keys()[0]), object_keys)
             self.assertEqual(sorted(same.log_names()[0]), names)
 
+
+SERVER = os.environ.get('AAVANAM_SEAM_SERVER')
+
+
+@unittest.skipUnless(SERVER, 'set AAVANAM_SEAM_SERVER to run the store vectors on aavanam-server')
+class ServerSeamTest(unittest.TestCase):
+    """The store vectors through ChainedLogStore over WriteClient (PRD-PRO-1, issue #284).
+
+    Each test starts its own server, with its sockets in a new folder. Each vector has a new producer name, because
+    a producer has only its own objects, logs and removal records (PRD-SEC-2). Thus no vector reads or changes the
+    data of a different vector, of a different test or of an earlier run on the same database.
+    """
+
+    def setUp(self):
+        self.assertIsNotNone(verify, 'AAVANAM_SEAM_SERVER needs groundgate ' + PINNED)
+        require_pin(self)
+
+    def start(self, storage: str, dsn: str | None = None) -> WriteClient:
+        folder = tempfile.TemporaryDirectory(prefix='aavanam-seam-')
+        self.addCleanup(folder.cleanup)
+        env = {k: v for k, v in os.environ.items() if k != 'AAVANAM_PG_DSN'}  # --storage mem refuses a DSN
+        path = os.path.join(folder.name, 'write.sock')
+        process = subprocess.Popen(
+            [SERVER, '--storage', storage, '--read-socket', os.path.join(folder.name, 'read.sock'), '--write-socket', path],
+            env=env if dsn is None else {**env, 'AAVANAM_PG_DSN': dsn}, stderr=subprocess.PIPE, text=True)
+        self.addCleanup(process.stderr.close)
+        self.addCleanup(process.wait, 30)
+        self.addCleanup(process.terminate)
+        lines = []
+        for line in process.stderr:  # the server prints the read listener after it opens the two sockets
+            lines.append(line)
+            if 'the read listener is on' in line:
+                return WriteClient(path)
+        self.fail('aavanam-server did not start: ' + ''.join(lines))
+
+    def check_the_store_vectors(self, client: WriteClient, backend: str) -> None:
+        stores = []
+
+        def make():
+            stores.append(adapter(client, f'groundgate-{uuid.uuid4().hex}'))
+            return stores[-1]
+        report = contract.report(make, backend)
+        self.assertEqual([r for r in report['results'] if not r['passed']], [])
+        self.assertEqual((report['passed'], report['vectors_sha256']), STORE_VECTORS)
+        self.assertEqual(len({s.producer for s in stores}), STORE_VECTORS[0])
+        # The positive control: the server has the objects of the vectors.
+        self.assertTrue(any(s.object_keys()[0] for s in stores))
+
+    def test_the_store_vectors_pass_on_the_storage_in_memory(self):
+        self.check_the_store_vectors(self.start('mem'), 'aavanam-server mem')
+
+    def test_the_store_vectors_pass_on_postgresql(self):
+        dsn = os.environ.get('AAVANAM_PG_DSN')
+        if not dsn:
+            self.skipTest('set AAVANAM_PG_DSN to run the store vectors on PostgreSQL')
+        self.check_the_store_vectors(self.start('pg', dsn), 'aavanam-server pg')
 
 
 # The neutral invoice of the admitted-facts fixture. invoice.txt is not NFC. reading.txt is its NFC text.
