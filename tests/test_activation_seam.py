@@ -282,11 +282,14 @@ class ActivationSeamTest(unittest.TestCase):
         first_rec = self.records['first']
         descriptor = self.seam.descriptor(first_rec)
         self.assertEqual(descriptor['candidate'], self.seam.stored['candidate-1'])
-        # The last verified record has requires. Map the record of the verifier result.
-        self.assertEqual(res['data']['record'], self.summary())
-        descriptor = self.seam.descriptor(res['data']['record'])
-        self.assertEqual(descriptor['candidate'],
-                         self.seam.consumer['candidates'][res['data']['record']['candidate']['ref']])
+
+    def test_the_verified_record_with_requires_maps_to_a_publication(self):
+        code, res = self.verify(KEYSET, REQUIRES_SIGNED)
+        self.assertEqual((code, res.get('status')), (0, 'ok'))
+        record = res['data']['record']
+        self.assertEqual(record, self.summary())
+        self.seam.record_kind = res['data']['record_kind']
+        self.assertEqual(self.seam.activate(record)[0]['items'][0]['disposition'], 'published')
 
     def test_refusal_changed_record_byte(self):
         # Positive pair
