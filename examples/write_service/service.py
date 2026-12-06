@@ -60,9 +60,11 @@ EMPTY_SHA256 = hashlib.sha256(b'').hexdigest()
 # The descriptor kinds that name a collection, and the field of the collection. A `put` cannot write them.
 COLLECTION_KINDS = {'snapshot': 'collection', 'layer': 'base'}
 
-# The operations that the service sends to the store. Each other operation is refused, because it is not a
+# The operations that the service can send to the store. Each other operation is refused, because it is not a
 # write of one collection: for example `gc_collect` and `remove` change the whole store.
-PERMITTED = ('put', 'create_snapshot', 'create_candidate', 'publish')
+OPERATIONS = ('put', 'create_snapshot', 'create_candidate', 'publish', 'import', 'build_inputs')
+# The operations of a writer with no field `operations` in the configuration.
+DEFAULT_OPERATIONS = frozenset(('put', 'create_snapshot', 'create_candidate', 'publish'))
 
 
 # The peer credentials of a Unix socket connection. Linux gives `struct ucred` (SO_PEERCRED). macOS gives `struct
@@ -74,13 +76,14 @@ PEER_CREDENTIALS = hasattr(socket, 'SO_PEERCRED') or hasattr(socket, 'LOCAL_PEER
 
 
 class Writer(NamedTuple):
-    """The collections of a writer, the user ID and the group ID that its peer process must have, and its calls
-    each second (None: the default of the service)."""
+    """The collections of a writer, the user ID and the group ID that its peer process must have, its calls each
+    second (None: the default of the service), and the operations that it can call."""
 
     collections: frozenset[str]
     uid: int | None = None
     gid: int | None = None
     rate: int | None = None
+    operations: frozenset[str] = DEFAULT_OPERATIONS
 
     @property
     def checks_peer(self) -> bool:
@@ -151,7 +154,7 @@ def load_config(path: Path) -> dict[str, Writer]:
     """Read the writer names, the collections of each writer, and the user ID and the group ID of its peer.
 
     The value of a writer is a list of collections, or an object with the field `collections` and the optional
-    fields `uid`, `gid` and `rate`."""
+    fields `uid`, `gid`, `rate` and `operations`."""
     try:
         value = json.loads(path.read_text(encoding='utf-8'), object_pairs_hook=unique_keys)
     except (OSError, ValueError) as e:
@@ -164,8 +167,9 @@ def load_config(path: Path) -> dict[str, Writer]:
         if not NAME.fullmatch(name):
             raise ConfigError(f'the writer name {name!r} must match {NAME.pattern}')
         fields = entry if isinstance(entry, dict) else {'collections': entry}
-        if 'collections' not in fields or not set(fields) <= {'collections', 'uid', 'gid', 'rate'}:
-            raise ConfigError(f'the writer {name!r} must be a list, or an object with collections, uid, gid, rate')
+        if 'collections' not in fields or not set(fields) <= {'collections', 'uid', 'gid', 'rate', 'operations'}:
+            raise ConfigError(f'the writer {name!r} must be a list, or an object with collections, uid, gid, rate, '
+                              'operations')
         collections = fields['collections']
         if not isinstance(collections, list) or not all(isinstance(c, str) and c for c in collections):
             raise ConfigError(f'the collections of {name!r} must be a list of names')
@@ -175,7 +179,11 @@ def load_config(path: Path) -> dict[str, Writer]:
         rate = fields.get('rate')
         if rate is not None and not (type(rate) is int and 0 <= rate <= 1_000_000):
             raise ConfigError(f'the rate of {name!r} must be an integer from 0 to 1000000')
-        out[name] = Writer(frozenset(collections), ids.get('uid'), ids.get('gid'), rate)
+        operations = fields.get('operations', sorted(DEFAULT_OPERATIONS))
+        if not isinstance(operations, list) or not all(o in OPERATIONS for o in operations) or \
+                len(set(operations)) != len(operations):
+            raise ConfigError(f'the operations of {name!r} must be a list with no duplicate of: {", ".join(OPERATIONS)}')
+        out[name] = Writer(frozenset(collections), ids.get('uid'), ids.get('gid'), rate, frozenset(operations))
         if out[name].checks_peer and not PEER_CREDENTIALS:
             raise ConfigError(f'the writer {name!r} has a uid or a gid, and this platform gives no peer credentials')
     return out
@@ -304,16 +312,24 @@ class Jobs:
 
 
 def collection_of(operation: str, request: dict, jobs: Jobs) -> str | None:
-    """The collection that a call writes, or None for `put`.
+    """The collection that a call writes, or None for `put` and `build_inputs`.
 
     - `put` writes content-addressed objects. It changes no collection until a snapshot names the objects. A
       `put` cannot write a descriptor that names a collection (see `put_collection`), or a removed object (see
-      `put_revisions`).
+      `written_revisions`).
+    - `import` writes the descriptors of a bundle. Its collection is the one collection that its snapshot and
+      layer descriptors name (see `import_collection`). It cannot write a removed object.
+    - `build_inputs` writes one `build-lock`, a content-addressed object that changes no collection (LCK-BLD-3).
+      A `put` of the same lock is also permitted.
     - `create_snapshot` names its collection in the field `collection`.
     - `create_candidate` names a snapshot, and `publish` names a candidate. The job file gives their collection.
     """
     if operation == 'put':
         return put_collection(request)
+    if operation == 'import':
+        return import_collection(request)
+    if operation == 'build_inputs':
+        return None
     if operation == 'create_snapshot':
         name = request.get('collection')
         if not isinstance(name, str) or not name:
@@ -349,20 +365,66 @@ def put_collection(request: dict) -> None:
     return None
 
 
-def put_revisions(request: dict) -> set[str]:
-    """The revision of each descriptor of a `put` (IDN-CAN-2): of its normal form, or of its JSON value if a check
-    of the normal form fails. The store refuses a text that it cannot parse, so such a text has no revision."""
+def import_descriptors(request: dict) -> list[str]:
+    """The descriptor texts of the bundle of an `import` (BUN-MAN-1). The write socket takes only the JSON request
+    of BUN-IMP-1, not a raw bundle (BUN-RAW-4)."""
+    bundle = request.get('bundle')
+    descriptors = bundle.get('descriptors') if isinstance(bundle, dict) else None
+    if not isinstance(descriptors, list) or not all(isinstance(d, str) for d in descriptors):
+        raise Refused('malformed_request', 400)
+    return descriptors
+
+
+def import_collection(request: dict) -> str | None:
+    """The one collection that the snapshot and the layer descriptors of an `import` name, or None if the bundle
+    has no such descriptor. A bundle with descriptors of two or more collections is refused, because each job
+    record has one collection."""
+    names = set()
+    for text in import_descriptors(request):
+        try:
+            descriptor = json.loads(text, object_pairs_hook=unique_keys)
+        except (ValueError, RecursionError):  # RecursionError: the text is nested past the parser limit
+            raise Refused('malformed_request', 400) from None
+        kind = descriptor.get('kind', '') if isinstance(descriptor, dict) else None
+        if not isinstance(kind, str):
+            raise Refused('malformed_request', 400)
+        if kind in COLLECTION_KINDS:
+            name = descriptor.get(COLLECTION_KINDS[kind])
+            if not isinstance(name, str) or not name:
+                raise Refused('malformed_request', 400)
+            names.add(name)
+    if len(names) > 1:
+        raise Refused('mixed_collections')
+    return names.pop() if names else None
+
+
+def descriptor_revision(text: str) -> str | None:
+    """The revision of a descriptor (IDN-CAN-2): of its normal form, or of its JSON value if a check of the normal
+    form fails. The store refuses a text that it cannot parse, so such a text has no revision."""
+    try:
+        value = parse(text)
+    except FormError:
+        return None
+    try:
+        return revision(normal_form(value))
+    except DescriptorRefusal:
+        return revision(value)
+
+
+def written_revisions(operation: str, request: dict) -> set[str]:
+    """The revision of each descriptor that a `put` or an `import` writes."""
+    texts = request.get('descriptors', []) if operation == 'put' else import_descriptors(request)
+    return {r for r in map(descriptor_revision, texts) if r is not None}
+
+
+def imported_snapshots(request: dict) -> set[str]:
+    """The revision of each snapshot descriptor of the bundle of an `import`."""
     out = set()
-    for text in request.get('descriptors', []):
-        try:
-            value = parse(text)
-        except FormError:
-            continue
-        try:
-            out.add(revision(normal_form(value)))
-        except DescriptorRefusal:
-            out.add(revision(value))
-    return out
+    for text in import_descriptors(request):
+        value = json.loads(text, object_pairs_hook=unique_keys)  # import_collection read each text before
+        if value.get('kind') == 'snapshot':
+            out.add(descriptor_revision(text))
+    return out - {None}
 
 
 def removed_refs(store_socket: str) -> set[str]:
@@ -378,13 +440,18 @@ def removed_refs(store_socket: str) -> set[str]:
     return {i['ref'] for i in items if isinstance(i, dict) and isinstance(i.get('ref'), str)}
 
 
-def result_refs(operation: str, result: dict) -> list[str]:
-    """The snapshot or the candidate that an `ok` result made, so a later call can find its collection."""
-    field = {'create_snapshot': 'ref', 'create_candidate': 'candidate'}.get(operation)
+def result_refs(operation: str, request: dict, result: dict) -> list[str]:
+    """The snapshot or the candidate that an `ok` result made, so a later call can find its collection. For an
+    `import`, these are the items of the result that are snapshot descriptors of the bundle (BUN-IMP-3)."""
+    field = {'create_snapshot': 'ref', 'create_candidate': 'candidate', 'import': 'ref'}.get(operation)
     items = result.get('items') if isinstance(result, dict) else None
     if not field or not isinstance(items, list):
         return []
-    return [i[field] for i in items if isinstance(i, dict) and isinstance(i.get(field), str)]
+    refs = [i[field] for i in items if isinstance(i, dict) and isinstance(i.get(field), str)]
+    if operation == 'import':
+        snapshots = imported_snapshots(request)
+        refs = sorted(r for r in set(refs) if r in snapshots)
+    return refs
 
 
 class UnixHTTPConnection(http.client.HTTPConnection):
@@ -490,7 +557,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             except TimeoutError:
                 raise Refused('request_timeout', 408) from None
             record['request_sha256'] = hashlib.sha256(body).hexdigest()
-            if operation not in PERMITTED:
+            if operation not in self.server.rule.operations:
                 raise Refused('operation_not_permitted')
             try:
                 request = json.loads(body, object_pairs_hook=unique_keys)
@@ -502,9 +569,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             allowed = self.server.collections
             if not allowed or (collection is not None and collection not in allowed):
                 raise Refused('collection_not_permitted')
-            # A `put` adds a removed object again (REL-RMV-11), and the object then has no collection. Thus the service
-            # refuses it for each writer. An operator adds a removed object again on the write socket directly.
-            revisions = put_revisions(request) if operation == 'put' else set()
+            # A `put` or an `import` adds a removed object again (REL-RMV-11), and the object then can be in a
+            # collection that the writer does not have. Thus the service refuses it for each writer. An operator adds
+            # a removed object again on the write socket directly.
+            revisions = written_revisions(operation, request) if operation in ('put', 'import') else set()
             if revisions and revisions & removed_refs(self.server.store_socket):
                 raise Refused('removed_object')
             try:
@@ -516,7 +584,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             except ValueError:
                 result = None
             record['status'] = result.get('status') if isinstance(result, dict) else f'http_{status}'
-            record['refs'] = result_refs(operation, result) if record['status'] == 'ok' else []
+            record['refs'] = result_refs(operation, request, result) if record['status'] == 'ok' else []
             self.reply(status, media_type, reply, record)
         except Refused as refused:
             record['refused'] = refused.code
