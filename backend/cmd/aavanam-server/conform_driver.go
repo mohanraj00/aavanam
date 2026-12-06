@@ -11,7 +11,8 @@
 // driver starts a new service on a new store at the first call or fingerprint after a reset.
 //
 // Two values do not come from a listener. The driver reads the fingerprint from the storage in memory, and it
-// moves the store clock with the option clock, which no flag sets (CTX-LIF-2). The service has no listener for
+// moves the store clock with prepare (CTX-LIF-2). The command without the tag has a prepare that changes
+// nothing (prepare_default.go), so it has no setter of the store clock. The service has no listener for
 // the raw form of a bundle (BUN-RAW-4), so a raw import fails. backend/conformance/server-mem-skip.txt names
 // each vector that this driver does not pass, with the reason.
 package main
@@ -40,6 +41,14 @@ import (
 
 func init() { entry = conformMain }
 
+// ahead is the time that the store clock is ahead of the system clock, in nanoseconds (CTX-LIF-2).
+var ahead atomic.Int64
+
+// prepare gives the store of each service the clock of the driver.
+func prepare(store *ops.Store) {
+	store.Clock = func() time.Time { return time.Now().Add(time.Duration(ahead.Load())) }
+}
+
 // served is a conformance.Store on a service of this command with --storage mem. It has only the writer
 // store. The device store is a different driver.
 type served struct {
@@ -55,7 +64,6 @@ type served struct {
 	storage *memstore.Store
 	service *service
 	client  *http.Client
-	ahead   atomic.Int64 // the time that the store clock is ahead of the system clock, in nanoseconds
 
 	mu       sync.Mutex
 	validate conformance.Validate // the validator connection of the call in progress
@@ -126,7 +134,6 @@ func (s *served) running() error {
 	if err != nil {
 		return err
 	}
-	o.clock = func() time.Time { return time.Now().Add(time.Duration(s.ahead.Load())) }
 	service, err := start(context.Background(), o, s.storage)
 	if err != nil {
 		return err
@@ -155,7 +162,7 @@ func (s *served) configure() error {
 
 // Reset makes the store empty, with no profile, policy, gate or section. The store clock is the system clock.
 func (s *served) Reset() error {
-	s.ahead.Store(0)
+	ahead.Store(0)
 	s.fresh(nil)
 	return nil
 }
@@ -219,7 +226,7 @@ func (s *served) Section(collection, section json.RawMessage) error {
 
 // Advance moves the store clock forward (CTX-LIF-2).
 func (s *served) Advance(seconds int64) error {
-	s.ahead.Add(seconds * int64(time.Second))
+	ahead.Add(seconds * int64(time.Second))
 	return nil
 }
 

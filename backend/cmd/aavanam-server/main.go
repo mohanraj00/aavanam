@@ -91,9 +91,6 @@ type options struct {
 	sections          pairs
 	profiles          pairs
 	policies          pairs
-	// clock replaces the store clock if it is not nil. No flag sets it. The conformance driver of the
-	// server (conform_driver.go) uses it to move the clock forward (CTX-LIF-2).
-	clock func() time.Time
 }
 
 func parse(args []string, output io.Writer) (*options, error) {
@@ -215,9 +212,7 @@ func start(ctx context.Context, o *options, storage ops.Storage) (*service, erro
 			kinds.FilterMetadataProfile)
 	}
 	store.Profiles = declared // LYR-PRF-1, IDX-PRF-1: before the first call
-	if o.clock != nil {
-		store.Clock = o.clock
-	}
+	prepare(store)
 	for _, policy := range o.policies.list {
 		validate, err := api.HTTPValidator(policy[0], policy[1], o.validatorDeadline)
 		if err != nil {
