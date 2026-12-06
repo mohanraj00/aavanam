@@ -119,7 +119,16 @@ A store of minor version 0 gives `unknown_field` for a descriptor with `vectors`
 
 If not, the store MUST reject the descriptor with status `failed` and reason `field_type` (STS-MAL-3 step 3). The two strings of `model` are opaque. `digest` is a text that identifies the exact model. It is the digest of the model, or the version of the model if the model has no digest, for example a hosted model. The store requires no digest form. It does not load a model, and it does not check that the text identifies a model.
 
-A model text is a string of 1 to 256 Unicode scalar values. The unit of the length is the scalar value, not the byte and not the UTF-16 code unit. Each scalar value is permitted, and a surrogate code point is not a scalar value. Two model texts are equal only if they have the same sequence of scalar values. The store MUST NOT apply a Unicode normal form, change the case or remove white space before it compares them. A descriptor also agrees with I-JSON, so a noncharacter in `name` or `digest` gives `non_ijson_value` (STS-MAL-3 step 1). A request can have a noncharacter in a model text (IDX-SRC-8).
+A model text is a string of 1 to 256 Unicode scalar values. The unit of the length is the scalar value, not the byte and not the UTF-16 code unit. Each scalar value is permitted, and a surrogate code point is not a scalar value. Two model texts are equal only if they have the same sequence of scalar values. The store MUST NOT apply a Unicode normal form, change the case or remove white space before it compares them.
+
+A descriptor also agrees with I-JSON, and a request does not need to. Thus these characters have different results in the two places:
+
+| Character | `name` or `digest` in a descriptor | `model` in a request (IDX-SRC-8) |
+|---|---|---|
+| A lone surrogate, for example from the JSON text `"\ud800"` | `non_ijson_value` (STS-MAL-3 step 1) | `field_type` |
+| A noncharacter, for example U+FDD0 | `non_ijson_value` (STS-MAL-3 step 1) | Permitted |
+
+A store MUST NOT replace a lone surrogate with a different character, for example U+FFFD, before these checks.
 
 **IDX-VEC-2.** The field `vectors` of a `retrieval-index` is a payload. A descriptor whose `method` is `aavanam/supplied-vectors/v1` MUST have the field. Each other `retrieval-index` descriptor MUST NOT have it. If not, the store MUST reject the descriptor with status `failed` and reason `field_count`. The `media_type` of `vectors` MUST be `application/octet-stream`, and its `size` MUST be 67108864 or less. If not, the store MUST reject the descriptor with status `failed` and reason `field_type`. The two checks are in step 3 of STS-MAL-3, so the store makes them before it reads the bytes.
 

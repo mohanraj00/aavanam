@@ -49,6 +49,7 @@ retrieval/put-vectors-parameters-model-digest-long
 retrieval/put-vectors-parameters-model-field
 retrieval/put-vectors-parameters-model-name-long
 retrieval/put-vectors-parameters-model-noncharacter
+retrieval/put-vectors-parameters-model-surrogate
 retrieval/put-vectors-parameters-model-string
 retrieval/put-vectors-parameters-similarity
 retrieval/put-vectors-record-short
