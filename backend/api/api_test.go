@@ -164,6 +164,8 @@ func TestRequestsThatAreNotCallsOfTheBinding(t *testing.T) {
 		{"POST", "/v1/op/producer_removals", `{}`, 404},
 		{"POST", "/v1/op/producer_append", `{}`, 404},
 		{"POST", "/v1/op/producer_read", `{}`, 404},
+		{"POST", "/v1/op/producer_keys", `{"producer":"p"}`, 404}, // PRD-LST-3: not in the read binding (NET-SCP-1)
+		{"POST", "/v1/op/producer_logs", `{"producer":"p"}`, 404},
 		{"POST", "/v1/op/remove", `{}`, 404},
 		{"POST", "/v1/op/removals", `{}`, 404},
 		{"POST", "/v1/op/gc_collect", `{}`, 404},

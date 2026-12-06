@@ -1,6 +1,6 @@
 """The seam tests of aavanam adapters with a pinned groundgate.
 
-The chained-log adapter (PRD-PRO-1 to PRD-PRO-3, issue #7) and the admitted-facts adapter (ADP-FACT-1 to
+The chained-log adapter (PRD-PRO-1 to PRD-PRO-3, issue #7), its listing calls (PRD-PRO-4, issue #273) and the admitted-facts adapter (ADP-FACT-1 to
 ADP-FACT-5, issue #54) use the same pin: the groundgate 1.1.0 release. It has the facts@1 export (groundgate#584)
 and the store vectors in the wheel (groundgate.store.contract).
 CI installs the pin from `tests/requirements-seam.txt` and sets AAVANAM_SEAM=1, so an absent package or a different pin fails there.
@@ -26,7 +26,8 @@ try:
     from groundgate import verify
     from groundgate.canonical import jcs
     from groundgate.store import LOGS, NotFound, StoreError, check_bytes, contract, key, reviewer_key
-    from groundgate.store import FolderStore
+    from groundgate.store import LISTING, FolderStore, need_calls
+    from groundgate.review.tasks import DEFAULT_POLICY, write_tasks
     from groundgate.store.export import admitted_facts
     from groundgate.store.packets import InputGone, admit_packet, load_packet, put_reading
 except ImportError:
@@ -123,6 +124,61 @@ class SeamTest(unittest.TestCase):
         self.assertEqual(gone.exception.key, text_key)
         self.assertEqual(gone.exception.deleted['reason'], 'the tenant asked')
         self.assertRegex(gone.exception.deleted['time'], r'^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$')
+
+    def test_the_adapter_has_the_listing_calls(self):  # PRD-PRO-4
+        store = adapter()
+        need_calls(store, 'the seam test', *LISTING)
+
+    def test_write_tasks_runs_on_the_adapter(self):  # PRD-LST-1, PRD-PRO-4
+        audit = {**DEFAULT_POLICY, 'audit': {'rate': '1', 'seed': 'sample'}}  # one audit task for each slot
+        store = adapter()
+        packet_key, _ = admit_packet(store, TEXT, SCHEMA, CANDIDATES, None, None, None)
+        written = write_tasks(store, packet_key, audit)
+        self.assertEqual(written.problems, ())
+        self.assertEqual(len(written.tasks), 1)
+        task_key, task = written.tasks[0]
+        self.assertIn(task_key, store.object_keys()[0])
+        self.assertEqual(store.object_bytes(task_key), jcs(task).encode('utf-8'))
+        self.assertEqual(write_tasks(store, packet_key, audit), written)  # the scan finds the stored task
+        with tempfile.TemporaryDirectory() as folder:
+            same = FolderStore(folder)
+            self.assertEqual(admit_packet(same, TEXT, SCHEMA, CANDIDATES, None, None, None)[0], packet_key)
+            self.assertEqual(write_tasks(same, packet_key, audit), written)
+
+    def test_write_tasks_finds_a_stored_task_through_the_listing(self):  # PRD-LST-1, PRD-PRO-4
+        audit = {**DEFAULT_POLICY, 'audit': {'rate': '1', 'seed': 'sample'}}
+        store = adapter()
+        packet_key, _ = admit_packet(store, TEXT, SCHEMA, CANDIDATES, None, None, None)
+        first = adapter()
+        admit_packet(first, TEXT, SCHEMA, CANDIDATES, None, None, None)
+        _, task = write_tasks(first, packet_key, audit).tasks[0]
+        store.put('task@1', jcs({**task, 'mode': 'review'}).encode('utf-8'))
+        with self.assertRaisesRegex(ValueError, 'review tasks of this packet'):
+            write_tasks(store, packet_key, audit)
+
+    def test_the_listing_after_a_forget_agrees_with_the_folder_store(self):  # PRD-LST-1, PRD-LST-2, PRD-PRO-4
+        def fill(store):
+            keys = [store.put('text@1', t.encode('utf-8')) for t in ('First page.', 'Second page.', 'Third page.')]
+            reviewer = reviewer_key('sample reviewer')
+            store.append(('answers', keys[0], reviewer), {'answer': 'confirm'})
+            store.append(('events', keys[2]), {'step': 'read'})
+            store.forget(keys[1], 'the tenant asked')
+            return keys
+        store = adapter()
+        keys = fill(store)
+        object_keys, problems = store.object_keys()
+        self.assertEqual((object_keys, problems), (sorted([keys[0], keys[2]]), []))
+        for k in object_keys:
+            self.assertEqual(store.object_bytes(k), store.get('text@1', k))
+        names, problems = store.log_names()
+        self.assertEqual(problems, [])
+        self.assertEqual(len(names), 3)
+        self.assertIn(('deleted',), names)
+        with tempfile.TemporaryDirectory() as folder:
+            same = FolderStore(folder)
+            self.assertEqual(fill(same), keys)
+            self.assertEqual(sorted(same.object_keys()[0]), object_keys)
+            self.assertEqual(sorted(same.log_names()[0]), names)
 
 
 

@@ -2,6 +2,8 @@ package write
 
 import (
 	"bytes"
+	"errors"
+	"sort"
 
 	"github.com/mohanraj00/aavanam/backend/core/canon"
 	"github.com/mohanraj00/aavanam/backend/core/envelope"
@@ -143,4 +145,77 @@ func ProducerRead(c *ops.Call) envelope.Envelope {
 		items = append(items, envelope.OK(jsontext.M("sequence", jsontext.N(float64(e.Sequence))), jsontext.M("entry", jsontext.S(ops.B64(e.Data)))))
 	}
 	return c.Envelope("ok", nil, items)
+}
+
+// ProducerKeys is the operation `producer_keys` (PRD-LST-1, PRD-LST-3). A Go string compares by its UTF-8
+// bytes, and this is the order of the code points.
+func ProducerKeys(c *ops.Call) envelope.Envelope {
+	listing := producerListing(c)
+	c.Strict([]ops.Field{producerField}, nil, nil)
+	objects := listing.ProducerKeys(textOf(c.Request, "producer"))
+	sort.Slice(objects, func(i, j int) bool { return objects[i].Key < objects[j].Key })
+	items := []envelope.Item{}
+	for _, o := range objects {
+		items = append(items, envelope.OK(jsontext.M("key", jsontext.S(o.Key)), jsontext.M("size", jsontext.N(float64(o.Size)))))
+	}
+	return c.Envelope("ok", nil, items)
+}
+
+// ProducerLogs is the operation `producer_logs` (PRD-LST-2, PRD-LST-3). The order of the canonical text of
+// the names is not the order of PRD-LST-2, so the operation sorts the parts of each name.
+func ProducerLogs(c *ops.Call) envelope.Envelope {
+	listing := producerListing(c)
+	c.Strict([]ops.Field{producerField}, nil, nil)
+	type named struct {
+		parts   []string
+		entries int64
+	}
+	var logs []named
+	for _, l := range listing.ProducerLogs(textOf(c.Request, "producer")) {
+		logs = append(logs, named{logParts(l.Name), l.Entries})
+	}
+	sort.Slice(logs, func(i, j int) bool { return partsLess(logs[i].parts, logs[j].parts) })
+	items := []envelope.Item{}
+	for _, l := range logs {
+		items = append(items, envelope.OK(jsontext.M("log", jsontext.Strings(l.parts)), jsontext.M("entries", jsontext.N(float64(l.entries)))))
+	}
+	return c.Envelope("ok", nil, items)
+}
+
+// producerListing returns the lists of the storage of the call. A storage with no lists gives the outcome of
+// a store that does not have the operation, before the check of the request (STS-MAL-5).
+func producerListing(c *ops.Call) ops.ProducerListing {
+	listing, ok := c.S.(ops.ProducerListing)
+	if !ok {
+		ops.Fail("unsupported_operation")
+	}
+	return listing
+}
+
+// logParts returns the parts of a stored log name, the canonical form of a list of strings (PRD-LOG-1). A
+// stored name of a different form is a fault of the storage.
+func logParts(name string) []string {
+	value, err := jsontext.Parse([]byte(name), jsontext.Strict)
+	if err != nil || value.Kind != jsontext.Array || len(value.Arr) == 0 {
+		ops.Raise(errors.New("a stored log name is not a list of strings"))
+	}
+	parts := make([]string, len(value.Arr))
+	for i, part := range value.Arr {
+		if part.Kind != jsontext.String {
+			ops.Raise(errors.New("a stored log name is not a list of strings"))
+		}
+		parts[i] = part.Str
+	}
+	return parts
+}
+
+// partsLess compares two log names part by part. A name that is the start of a different name comes first
+// (PRD-LST-2).
+func partsLess(a, b []string) bool {
+	for i := 0; i < len(a) && i < len(b); i++ {
+		if a[i] != b[i] {
+			return a[i] < b[i]
+		}
+	}
+	return len(a) < len(b)
 }

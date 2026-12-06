@@ -49,8 +49,8 @@ const OPERATIONS = ['put', 'get', 'read', 'evidence', 'observations', 'compare',
   'export', 'import', 'declare_statement_root', 'rotate_statement_keys', 'query_data', 'search', 'search_text',
   'semantic_search', 'context_bundle', 'coverage', 'impact', 'create_snapshot', 'create_candidate', 'publish',
   'publications', 'snapshot_changes', 'item_history', 'list_items', 'remove', 'removals', 'activate_set', 'active_set',
-  'gc_collect', 'producer_put', 'producer_get', 'producer_forget', 'producer_removals', 'producer_append',
-  'producer_read', 'render', 'open_context', 'close_context'];
+  'gc_collect', 'producer_put', 'producer_get', 'producer_forget', 'producer_removals', 'producer_append', 'producer_keys',
+  'producer_logs', 'producer_read', 'render', 'open_context', 'close_context'];
 // The member fields of a snapshot (PUB-ACT-2)
 export const MEMBER_FIELDS = ['units', 'schemas', 'relation_sets', 'overlay_sets', 'observations', 'native_mappings'];
 

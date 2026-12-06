@@ -20,6 +20,8 @@ func Register(r *ops.Registry) {
 	r.Handle("producer_get", ProducerGet)
 	r.Handle("producer_forget", ProducerForget)
 	r.Handle("producer_removals", ProducerRemovals)
+	r.Handle("producer_keys", ProducerKeys)
+	r.Handle("producer_logs", ProducerLogs)
 	r.Handle("producer_append", ProducerAppend)
 	r.Handle("producer_read", ProducerRead)
 }

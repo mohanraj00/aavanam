@@ -846,6 +846,29 @@ func (v view) ProducerEntries(producer, log string) []ops.Entry {
 	return append([]ops.Entry(nil), v.st.entries[logKey{producer, log}]...)
 }
 
+// The session of a call has the lists of a producer (PRD-LST-1, PRD-LST-2).
+var _ ops.ProducerListing = session{}
+
+func (v view) ProducerKeys(producer string) []ops.ProducerObject {
+	var out []ops.ProducerObject
+	for k, data := range v.st.producer {
+		if k.producer == producer {
+			out = append(out, ops.ProducerObject{Key: k.key, Size: int64(len(data))})
+		}
+	}
+	return out
+}
+
+func (v view) ProducerLogs(producer string) []ops.ProducerLog {
+	var out []ops.ProducerLog
+	for k, entries := range v.st.entries {
+		if k.producer == producer && len(entries) > 0 {
+			out = append(out, ops.ProducerLog{Name: k.log, Entries: int64(len(entries))})
+		}
+	}
+	return out
+}
+
 // The reads of a session take the lock for one read.
 
 func (v session) Object(ref string) (string, []byte, bool) {
@@ -1094,6 +1117,18 @@ func (v session) ProducerEntries(producer, log string) []ops.Entry {
 	r, done := v.read()
 	defer done()
 	return r.ProducerEntries(producer, log)
+}
+
+func (v session) ProducerKeys(producer string) []ops.ProducerObject {
+	r, done := v.read()
+	defer done()
+	return r.ProducerKeys(producer)
+}
+
+func (v session) ProducerLogs(producer string) []ops.ProducerLog {
+	r, done := v.read()
+	defer done()
+	return r.ProducerLogs(producer)
 }
 
 // Fingerprint returns a digest of the content, the catalog, the producer records, the removal records and

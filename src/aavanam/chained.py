@@ -1,5 +1,8 @@
 """An adapter to a producer store protocol with five operations, on the producer section (PRD-PRO-1).
 
+It also has the three calls of a second protocol that lists the objects and the logs of the producer:
+`object_keys`, `object_bytes` and `log_names` (PRD-PRO-4).
+
 The protocol has `put`, `get`, `append`, `read` and `forget`, objects under a key of their kind and bytes, and logs
 whose records make a hash chain. The producer supplies its rules in `rules`, so this module imports no producer
 code and the reference implementation stays on the standard library (constitution principle 9). The adapter is an
@@ -30,7 +33,8 @@ TRIES = 8  # the appends after a log_moved (PRD-PRO-3)
 
 
 class ChainedLogStore:
-    """The five operations of the protocol on the producer section of `store`, for the producer `producer`."""
+    """The five operations of the protocol and the three listing calls on the producer section of `store`, for
+    the producer `producer`."""
 
     def __init__(self, store, producer: str, rules):
         self.store, self.producer, self.rules = store, producer, rules
@@ -133,6 +137,45 @@ class ChainedLogStore:
         if None in bodies or self.chained(word, bodies) != records:
             raise self.rules.StoreError('the log does not continue its chain')
         return records
+
+    def object_keys(self) -> tuple[list[str], list[str]]:
+        """The key of each object of the producer, in the order of `producer_keys`, and a problem for each other
+        key (PRD-LST-1, PRD-PRO-4). A removed object is not in the list (PRD-RMV-3)."""
+        keys, problems = [], []
+        for item in self.call('producer_keys')['items']:
+            key = item['key']
+            if isinstance(key, str) and KEY.fullmatch(key):
+                keys.append(key)
+            else:
+                problems.append(f'{key!r:.80} is not a store key')
+        return keys, problems
+
+    def object_bytes(self, key: str) -> bytes:
+        """The bytes of the object of `key`. The kind of the object is not known, so the adapter does not check the
+        bytes against the key. The caller checks the key as the kind that it expects. An absent object raises
+        `NotFound` (PRD-OBJ-3, PRD-PRO-3)."""
+        self.check_key(key)
+        item = self.call('producer_get', key=key)['items'][0]
+        if item.get('key') != key:
+            raise self.rules.StoreError(f'the store gave a different object for {key}')
+        return self.decoded(item['data'])
+
+    def log_names(self) -> tuple[list[tuple], list[str]]:
+        """The name of each log of the producer as a tuple, in order, and a problem for each other name
+        (PRD-LST-2, PRD-PRO-4). The removal log is in the list if the producer has a removal record (PRD-RMV-4)."""
+        names, problems = [], []
+        for item in self.call('producer_logs')['items']:
+            log = tuple(item['log']) if isinstance(item['log'], list) else item['log']
+            try:
+                if self.check_log(log) == REMOVALS:
+                    raise ValueError('only forget writes the removal log')
+            except ValueError as exc:
+                problems.append(f'{log!r:.80} is not a log: {exc}')
+                continue
+            names.append(log)
+        if self.call('producer_removals')['items']:
+            names.append((REMOVALS,))
+        return sorted(names), problems
 
     def decoded(self, text: str) -> bytes:
         try:

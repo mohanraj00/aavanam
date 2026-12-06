@@ -115,6 +115,8 @@ Each operation page gives the reasons that are specific to it.
 | [`producer_removals`](producer_removals.md) | List the removal records |
 | [`producer_append`](producer_append.md) | Append an entry to a log |
 | [`producer_read`](producer_read.md) | Read the entries of a log |
+| [`producer_keys`](producer_keys.md) | List the objects of a producer |
+| [`producer_logs`](producer_logs.md) | List the logs of a producer |
 
 ## Reserved operations
 

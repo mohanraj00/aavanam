@@ -1,0 +1,32 @@
+{
+  "format": "aavanam-vector/v1",
+  "title": "A producer_keys with a producer that is an empty text fails",
+  "clauses": [
+    "PRD-SEC-2",
+    "PRD-SEC-3",
+    "STS-MAL-1",
+    "STS-MAL-2"
+  ],
+  "provenance": {
+    "type": "fault",
+    "note": "Planted fault: the producer is an empty text, not a name of 1 to 256 characters. This gives field_type."
+  },
+  "profile": "aavanam/base/v1",
+  "steps": [
+    {
+      "operation": "producer_keys",
+      "request": {
+        "producer": ""
+      },
+      "expect": {
+        "status": "failed",
+        "reasons": [
+          "field_type"
+        ],
+        "items": [],
+        "store_unchanged": true
+      }
+    }
+  ],
+  "pair": "producer/list-keys-ok"
+}

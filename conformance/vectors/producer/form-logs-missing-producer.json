@@ -1,0 +1,29 @@
+{
+  "format": "aavanam-vector/v1",
+  "title": "A producer_logs with no producer fails",
+  "clauses": [
+    "PRD-SEC-3",
+    "STS-MAL-1",
+    "STS-MAL-2"
+  ],
+  "provenance": {
+    "type": "fault",
+    "note": "Planted fault: the request has the form fault that gives field_count."
+  },
+  "profile": "aavanam/base/v1",
+  "steps": [
+    {
+      "operation": "producer_logs",
+      "request": {},
+      "expect": {
+        "status": "failed",
+        "reasons": [
+          "field_count"
+        ],
+        "items": [],
+        "store_unchanged": true
+      }
+    }
+  ],
+  "pair": "producer/list-logs-ok"
+}

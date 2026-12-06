@@ -1,0 +1,274 @@
+{
+  "format": "aavanam-vector/v1",
+  "title": "producer_logs gives the logs of the producer in the order of their names, part by part",
+  "clauses": [
+    "PRD-LST-2",
+    "PRD-LST-3",
+    "PRD-SEC-2",
+    "PRD-LOG-1"
+  ],
+  "provenance": {
+    "type": "spec",
+    "note": "PRD-LST-2 gives the order: [a], [a, b], [ab], [U+FFFD], [U+1D538]. A name that is the start of a different name comes first. The order of the canonical JSON text of the names is different. The log of the other producer is not in the result."
+  },
+  "profile": "aavanam/base/v1",
+  "steps": [
+    {
+      "operation": "producer_append",
+      "request": {
+        "producer": "example/run-writer",
+        "log": [
+          "a",
+          "b"
+        ],
+        "sequence": 1,
+        "entry": "ZTE="
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "sequence": 1
+            }
+          }
+        ]
+      }
+    },
+    {
+      "operation": "producer_append",
+      "request": {
+        "producer": "example/run-writer",
+        "log": [
+          "𝔸"
+        ],
+        "sequence": 1,
+        "entry": "ZTI="
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "sequence": 1
+            }
+          }
+        ]
+      }
+    },
+    {
+      "operation": "producer_append",
+      "request": {
+        "producer": "example/run-writer",
+        "log": [
+          "ab"
+        ],
+        "sequence": 1,
+        "entry": "ZTM="
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "sequence": 1
+            }
+          }
+        ]
+      }
+    },
+    {
+      "operation": "producer_append",
+      "request": {
+        "producer": "example/run-writer",
+        "log": [
+          "a"
+        ],
+        "sequence": 1,
+        "entry": "ZTQ="
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "sequence": 1
+            }
+          }
+        ]
+      }
+    },
+    {
+      "operation": "producer_append",
+      "request": {
+        "producer": "example/run-writer",
+        "log": [
+          "a",
+          "b"
+        ],
+        "sequence": 2,
+        "entry": "ZTU="
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "sequence": 2
+            }
+          }
+        ]
+      }
+    },
+    {
+      "operation": "producer_append",
+      "request": {
+        "producer": "example/run-writer",
+        "log": [
+          "�"
+        ],
+        "sequence": 1,
+        "entry": "ZTY="
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "sequence": 1
+            }
+          }
+        ]
+      }
+    },
+    {
+      "operation": "producer_append",
+      "request": {
+        "producer": "example/other-writer",
+        "log": [
+          "a"
+        ],
+        "sequence": 1,
+        "entry": "ZTc="
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "sequence": 1
+            }
+          }
+        ]
+      }
+    },
+    {
+      "operation": "producer_logs",
+      "request": {
+        "producer": "example/run-writer"
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "log": [
+                "a"
+              ],
+              "entries": 1
+            }
+          },
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "log": [
+                "a",
+                "b"
+              ],
+              "entries": 2
+            }
+          },
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "log": [
+                "ab"
+              ],
+              "entries": 1
+            }
+          },
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "log": [
+                "�"
+              ],
+              "entries": 1
+            }
+          },
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "log": [
+                "𝔸"
+              ],
+              "entries": 1
+            }
+          }
+        ],
+        "store_unchanged": true
+      }
+    },
+    {
+      "operation": "producer_logs",
+      "request": {
+        "producer": "example/other-writer"
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "log": [
+                "a"
+              ],
+              "entries": 1
+            }
+          }
+        ],
+        "store_unchanged": true
+      }
+    }
+  ]
+}

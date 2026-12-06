@@ -52,6 +52,8 @@ var table = map[string]row{
 	"producer_removals": {"19", false},
 	"producer_append":   {"19", false},
 	"producer_read":     {"19", false},
+	"producer_keys":     {"19", false},
+	"producer_logs":     {"19", false},
 }
 
 // readBinding has the operations of the network read binding, which do not write or remove content

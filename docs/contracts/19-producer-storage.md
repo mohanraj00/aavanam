@@ -16,6 +16,7 @@ The producer section is not the workspace of the reserved profile `aavanam/works
 | `OBJ` | Objects |
 | `LOG` | Logs |
 | `RMV` | Removal and its records |
+| `LST` | The lists of the objects and the logs of a producer |
 | `CAL` | The calibration data of a producer |
 | `ISO` | Isolation from the other content |
 | `PRO` | An adapter to the store protocol of a producer |
@@ -38,6 +39,8 @@ The producer section is not the workspace of the reserved profile `aavanam/works
 | `producer_removals` | `producer` |
 | `producer_append` | `producer`, `log` (each part 512), `sequence`, `entry` |
 | `producer_read` | `producer`, `log` (each part 512) |
+| `producer_keys` | `producer` |
+| `producer_logs` | `producer` |
 
 **PRD-SEC-4.** The store MUST NOT parse, decode, load or execute the bytes of an object or a log entry (KND-OPQ-2). It compares them only as bytes. It does not check that a key comes from its bytes. The producer and its adapter own each rule about keys and bytes (PRD-PRO-1).
 
@@ -74,6 +77,14 @@ The producer section is not the workspace of the reserved profile `aavanam/works
 **PRD-RMV-4.** `producer_removals` gives the removal records of the producer in the order of their sequence numbers. Each record is one `ok` item with its fields. No operation changes or removes a removal record.
 
 **PRD-RMV-5.** A removal from the producer section MUST NOT remove or change an object, a descriptor or payload bytes outside the producer section. This is also true if the removed bytes are equal to the bytes of a payload. The removal of an object of the Evidence section is the operation `remove` (REL-RMV-1). It is not part of this document, and it does not change the producer section.
+
+### The lists of the objects and the logs of a producer
+
+**PRD-LST-1.** `producer_keys` gives the objects of the producer. Each object is one `ok` item with the fields `key` and `size`, the number of bytes. The items are in ascending order of the key. The store compares two keys by the Unicode code points of the keys, from the first. If a key is the start of a different key, the shorter key comes first. This order is the order of the UTF-8 bytes. A removed object is not in the result (PRD-RMV-3). A later `producer_put` of its key adds it to the result again (PRD-OBJ-4). If the producer has no object, the result is `ok` with no items.
+
+**PRD-LST-2.** `producer_logs` gives the logs of the producer that have one or more entries. Each log is one `ok` item with the fields `log`, the list of the parts of its name, and `entries`, the number of its entries. The items are in ascending order of the name. The store compares two names part by part, from the first part. It compares two parts as PRD-LST-1 compares two keys. If a name is the start of a different name, the shorter name comes first. The removal records of the producer are not a log, and they are not in the result (PRD-RMV-4). If the producer has no log entry, the result is `ok` with no items.
+
+**PRD-LST-3.** `producer_keys` and `producer_logs` do not change the store. They read only the data of the producer in the request (PRD-SEC-2). They give no bytes of an object or a log entry. An application reads the bytes with `producer_get` and `producer_read`.
 
 ### The calibration data of a producer
 
@@ -116,5 +127,9 @@ The producer section is not the workspace of the reserved profile `aavanam/works
 | read | `producer_read` |
 | forget | `producer_forget` |
 | A read of the removal log of the producer | `producer_removals` |
+| A list of the object keys of the producer | `producer_keys` |
+| A list of the log names of the producer | `producer_logs`, and `producer_removals` for the removal log |
 
 **PRD-PRO-3.** The adapter MUST give a status other than `ok` to the producer as a failure of the protocol, never as a value or a success (STS-SET-2). It gives `not_found` as the error of the protocol for an absent object. If an append gives `log_moved`, the adapter can read the log again and try again with the new sequence number.
+
+**PRD-PRO-4.** A producer can define a second protocol that lists the objects and the logs of a producer store. An adapter can implement it with the operations of PRD-LST-1 and PRD-LST-2, and it reads the bytes of each object with `producer_get`. If the protocol of the producer gives the removal log as a log, the adapter adds the name of the removal log when `producer_removals` gives one or more records. The adapter does the checks of the producer on each key and each log name, and it gives each key or name that fails a check as a problem of the protocol, never as a value (STS-SET-2).

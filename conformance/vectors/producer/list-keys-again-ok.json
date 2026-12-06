@@ -1,0 +1,128 @@
+{
+  "format": "aavanam-vector/v1",
+  "title": "producer_keys gives no items with no object, and a put after a forget adds the key again",
+  "clauses": [
+    "PRD-LST-1",
+    "PRD-OBJ-4",
+    "PRD-RMV-3"
+  ],
+  "provenance": {
+    "type": "spec",
+    "note": "PRD-LST-1: no object gives ok with no items. A removed object is not in the result. A later put of its key adds it again."
+  },
+  "profile": "aavanam/base/v1",
+  "steps": [
+    {
+      "operation": "producer_keys",
+      "request": {
+        "producer": "example/run-writer"
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [],
+        "store_unchanged": true
+      }
+    },
+    {
+      "operation": "producer_put",
+      "request": {
+        "producer": "example/run-writer",
+        "key": "k-text",
+        "data": "U3ludGhldGljIHBhZ2Uu"
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "key": "k-text",
+              "size": 15
+            }
+          }
+        ]
+      }
+    },
+    {
+      "operation": "producer_forget",
+      "request": {
+        "producer": "example/run-writer",
+        "key": "k-text",
+        "reason": "the tenant asked"
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "sequence": 1,
+              "key": "k-text",
+              "reason": "the tenant asked"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "operation": "producer_keys",
+      "request": {
+        "producer": "example/run-writer"
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [],
+        "store_unchanged": true
+      }
+    },
+    {
+      "operation": "producer_put",
+      "request": {
+        "producer": "example/run-writer",
+        "key": "k-text",
+        "data": "U3ludGhldGljIHBhZ2Uu"
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "key": "k-text",
+              "size": 15
+            }
+          }
+        ]
+      }
+    },
+    {
+      "operation": "producer_keys",
+      "request": {
+        "producer": "example/run-writer"
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "key": "k-text",
+              "size": 15
+            }
+          }
+        ],
+        "store_unchanged": true
+      }
+    }
+  ]
+}
