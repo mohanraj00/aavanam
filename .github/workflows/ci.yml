@@ -206,6 +206,9 @@ jobs:
         run: make check-backend-mem
       - name: Run the listed vectors on PostgreSQL
         run: make check-backend-pg
+      # Each call goes to the listeners of aavanam-server with the storage in memory (--storage mem).
+      - name: Run the listed vectors on the server with the storage in memory
+        run: make check-server-mem
       # The null storage refuses each call. If it passes all vectors, the adapter or the runner has a defect.
       - name: Require the null driver to fail
         run: make check-null-driver
