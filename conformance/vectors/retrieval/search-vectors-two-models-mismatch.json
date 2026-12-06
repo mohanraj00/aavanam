@@ -1,0 +1,275 @@
+{
+  "format": "aavanam-vector/v1",
+  "title": "A query for the first index of a snapshot gives index_query_mismatch on the second index",
+  "clauses": [
+    "IDX-DEF-3",
+    "IDX-SRC-9"
+  ],
+  "provenance": {
+    "type": "spec",
+    "note": "The vector has four elements and the text of the model of the first index. The second index has two dimensions and a different model. The store does not use the first index in its place."
+  },
+  "profile": "aavanam/semantic-index/v1",
+  "fixture": "part-notes",
+  "pair": "retrieval/search-vectors-two-models-ok",
+  "payloads": {
+    "v": {
+      "media_type": "application/octet-stream",
+      "records": [
+        {
+          "key": {
+            "$ref": "u-pump"
+          },
+          "vector": [
+            1,
+            2,
+            0,
+            -1
+          ]
+        },
+        {
+          "key": {
+            "$ref": "u-valve"
+          },
+          "vector": [
+            3,
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "key": {
+            "$ref": "u-seal"
+          },
+          "vector": [
+            0,
+            -2,
+            0,
+            1
+          ]
+        },
+        {
+          "key": {
+            "$ref": "u-motor"
+          },
+          "vector": [
+            2,
+            1,
+            -1,
+            3
+          ]
+        }
+      ]
+    },
+    "w": {
+      "media_type": "application/octet-stream",
+      "records": [
+        {
+          "key": {
+            "$ref": "u-pump"
+          },
+          "vector": [
+            1,
+            0
+          ]
+        },
+        {
+          "key": {
+            "$ref": "u-valve"
+          },
+          "vector": [
+            0,
+            2
+          ]
+        },
+        {
+          "key": {
+            "$ref": "u-seal"
+          },
+          "vector": [
+            3,
+            1
+          ]
+        },
+        {
+          "key": {
+            "$ref": "u-motor"
+          },
+          "vector": [
+            -1,
+            1
+          ]
+        }
+      ]
+    }
+  },
+  "steps": [
+    {
+      "operation": "put",
+      "request": {
+        "descriptors": [
+          {
+            "as": "i",
+            "value": {
+              "descriptor_profile": "aavanam/base/v1",
+              "kind": "retrieval-index",
+              "snapshot": {
+                "$ref": "s1"
+              },
+              "method": "aavanam/supplied-vectors/v1",
+              "parameters": {
+                "model": {
+                  "name": "sample-model",
+                  "digest": "sample-digest-1"
+                },
+                "dimensions": 4,
+                "element": "int8",
+                "similarity": "dot"
+              },
+              "vectors": {
+                "$payload": "v"
+              }
+            }
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      }
+    },
+    {
+      "operation": "put",
+      "request": {
+        "descriptors": [
+          {
+            "as": "j",
+            "value": {
+              "descriptor_profile": "aavanam/base/v1",
+              "kind": "retrieval-index",
+              "snapshot": {
+                "$ref": "s1"
+              },
+              "method": "aavanam/supplied-vectors/v1",
+              "parameters": {
+                "model": {
+                  "name": "sample-small-model",
+                  "digest": "sample-small-1"
+                },
+                "dimensions": 2,
+                "element": "int8",
+                "similarity": "dot"
+              },
+              "vectors": {
+                "$payload": "w"
+              }
+            }
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      }
+    },
+    {
+      "operation": "open_context",
+      "request": {
+        "roots": [
+          {
+            "$ref": "s1"
+          },
+          {
+            "$ref": "i"
+          },
+          {
+            "$ref": "j"
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "s1"
+              }
+            }
+          },
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "i"
+              }
+            }
+          },
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "j"
+              }
+            }
+          }
+        ]
+      },
+      "as_context": "c"
+    },
+    {
+      "operation": "semantic_search",
+      "request": {
+        "context": {
+          "$context": "c"
+        },
+        "index": {
+          "$ref": "j"
+        },
+        "vector": [
+          1,
+          2,
+          1,
+          0
+        ],
+        "model": "sample-digest-1"
+      },
+      "expect": {
+        "status": "incompatible",
+        "reasons": [
+          "index_query_mismatch"
+        ],
+        "items": [],
+        "store_unchanged": true,
+        "reason_details": [
+          {
+            "code": "index_query_mismatch",
+            "refs": [
+              {
+                "$ref": "j"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

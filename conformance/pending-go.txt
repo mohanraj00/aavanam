@@ -3,6 +3,7 @@
 # A line that ends with /** names each vector of a folder. Remove a line when each Go implementation lists its vectors.
 
 # The method aavanam/supplied-vectors/v1 and the indexes of a layered context (#287)
+layers/index-delta-base-absent
 layers/index-delta-ok
 layers/index-device-ok
 layers/index-empty-ok
@@ -21,10 +22,14 @@ layers/index-search-ok
 layers/index-texts-ok
 retrieval/device-vectors-delta-ok
 retrieval/device-vectors-ok
+retrieval/device-vectors-one-of-two-ok
+retrieval/device-vectors-one-of-two-other
 retrieval/device-vectors-raw-ok
 retrieval/device-vectors-withheld
 retrieval/open-indexes-one-profile
 retrieval/put-vectors-absent
+retrieval/put-vectors-bytes-extra
+retrieval/put-vectors-bytes-short
 retrieval/put-vectors-external-method
 retrieval/put-vectors-hashed-terms
 retrieval/put-vectors-key-duplicate
@@ -48,6 +53,7 @@ retrieval/put-vectors-record-short
 retrieval/put-vectors-size-large
 retrieval/put-vectors-size-limit
 retrieval/search-vectors-and-query
+retrieval/search-vectors-bytes-ok
 retrieval/search-vectors-element-boolean
 retrieval/search-vectors-element-fraction
 retrieval/search-vectors-element-large
@@ -65,6 +71,8 @@ retrieval/search-vectors-mismatch-model-case
 retrieval/search-vectors-mismatch-query
 retrieval/search-vectors-mismatch-short
 retrieval/search-vectors-model-empty
+retrieval/search-vectors-model-version-mismatch
+retrieval/search-vectors-model-version-ok
 retrieval/search-vectors-no-logical-id-ok
 retrieval/search-vectors-no-model
 retrieval/search-vectors-no-vector
@@ -75,5 +83,7 @@ retrieval/search-vectors-page-ok
 retrieval/search-vectors-query-model
 retrieval/search-vectors-stale
 retrieval/search-vectors-two-collections-ok
+retrieval/search-vectors-two-models-mismatch
+retrieval/search-vectors-two-models-ok
 retrieval/search-vectors-vector-empty
 retrieval/search-vectors-vector-long

@@ -11,7 +11,7 @@ Search the units of one snapshot through a retrieval index. The method `aavanam/
 | `context` | The identity of the context. Its roots include the index. |
 | `index` | A `retrieval-index` reference. |
 | `query` | The words to find. Use it with `aavanam/hashed-terms/v1`. |
-| `vector`, `model` | A list of integers from -128 to 127, and the digest of the model that made it. Use them in place of `query` with `aavanam/supplied-vectors/v1`. |
+| `vector`, `model` | A list of integers from -128 to 127, and the text that identifies the model that made it: the `digest` in the parameters of the index. The text can be a version if the model has no digest. Use them in place of `query` with `aavanam/supplied-vectors/v1`. |
 | `offset`, `limit` | Optional. The position of the first item, and the largest number of items. |
 | `filter` | Optional. A metadata filter. |
 

@@ -1041,6 +1041,8 @@ def run_vector(adapter, vid: str, vector: dict) -> list[str]:
         raise VectorError(f'{vid}: {e}') from None
     adapter.reset()
     profile = vector.get('profile', BASE_PROFILE)
+    if problem := check_spec.other_profiles_problem(vector):
+        raise VectorError(f'{vid}: {problem}')
     declared = [p for p in (profile, *vector.get('other_profiles', [])) if p not in (BASE_PROFILE, check_spec.DEVICE_LAYOUT)]
     if problem := declare_problem(adapter, declared):
         return [problem]

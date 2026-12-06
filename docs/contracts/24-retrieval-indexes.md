@@ -117,7 +117,7 @@ A store of minor version 0 gives `unknown_field` for a descriptor with `vectors`
 | `element` | The string `int8` |
 | `similarity` | The string `dot` |
 
-If not, the store MUST reject the descriptor with status `failed` and reason `field_type` (STS-MAL-3 step 3). The two strings of `model` are opaque. The store does not load a model, and it does not check that `digest` is a digest.
+If not, the store MUST reject the descriptor with status `failed` and reason `field_type` (STS-MAL-3 step 3). The two strings of `model` are opaque. `digest` is a text that identifies the exact model. It is the digest of the model, or the version of the model if the model has no digest, for example a hosted model. The store requires no digest form. It does not load a model, and it does not check that the text identifies a model.
 
 **IDX-VEC-2.** The field `vectors` of a `retrieval-index` is a payload. A descriptor whose `method` is `aavanam/supplied-vectors/v1` MUST have the field. Each other `retrieval-index` descriptor MUST NOT have it. If not, the store MUST reject the descriptor with status `failed` and reason `field_count`. The `media_type` of `vectors` MUST be `application/octet-stream`, and its `size` MUST be 67108864 or less. If not, the store MUST reject the descriptor with status `failed` and reason `field_type`. The two checks are in step 3 of STS-MAL-3, so the store makes them before it reads the bytes.
 
@@ -126,7 +126,7 @@ If not, the store MUST reject the descriptor with status `failed` and reason `fi
 1. The key: the 32 bytes of the SHA-256 digest in the reference of the item.
 2. The vector: `dimensions` elements. Each element is one byte, a signed integer from -128 to 127 in two's complement form.
 
-**IDX-VEC-4.** A `put` or an `import` with an index of this method MUST check the bytes of `vectors` against IDX-VEC-3, in step 6 of STS-MAL-3. The number of bytes MUST be the number of items multiplied by the sum of 32 and `dimensions`. The keys of the records MUST be the references of the items, in the order of IDX-VEC-3. If not, the store MUST reject the descriptor with status `failed` and reason `payload_form`. Thus a missing record, an extra record, a second record for one item, a record for a different object and a record in a wrong position each give `payload_form`. Each sequence of `dimensions` bytes is a valid vector.
+**IDX-VEC-4.** A `put` or an `import` with an index of this method MUST check the bytes of `vectors` against IDX-VEC-3, in step 6 of STS-MAL-3. The number of bytes MUST be the number of items multiplied by the sum of 32 and `dimensions`. The keys of the records MUST be the references of the items, in the order of IDX-VEC-3. If not, the store MUST reject the descriptor with status `failed` and reason `payload_form`. Thus a missing record, an extra record and a second record for one item each give `payload_form`. A record for a different object and a record in a wrong position also give `payload_form`. Each sequence of `dimensions` bytes is a valid vector.
 
 **IDX-VEC-5.** An `import` can withhold the bytes of `vectors` (BUN-IMP-9). If the store does not have them, it MUST defer the check of IDX-VEC-4 to the search (IDX-SRC-9 step 7). The check is not a deferred check of BUN-IMP-10, and the store keeps no record for it. Thus BUN-IMP-10 and BUN-IMP-12 apply to the digest and to the size of `vectors`, and not to their form. If the store has the bytes at the time of the import, the store MUST make the check of IDX-VEC-4 (BUN-IMP-11). A snapshot does not refer to its index. Thus a redistribution statement in the closure of the snapshot is not a statement about the index. An `export` with `permit` uses the value `undeclared` for `vectors`, unless a different root of the export has a statement (BUN-RED-4).
 
@@ -154,7 +154,7 @@ If not, the store MUST reject the descriptor with status `failed` and reason `fi
 |---|---|
 | `query` | A string of 1 to 1024 Unicode scalar values |
 | `vector` | A list of 1 to 4096 integers. Each is from -128 to 127 |
-| `model` | The digest of the model that made `vector`, a string of 1 to 256 Unicode scalar values |
+| `model` | The text that identifies the model that made `vector`, the same text as the `digest` of IDX-VEC-1. A string of 1 to 256 Unicode scalar values |
 
 The request can also have these fields:
 
@@ -178,7 +178,7 @@ The store checks the request in this order, and stops at the first check that fa
 2. Kind: if the object is not a `retrieval-index`, the result has status `unsupported` and reason `unsupported_target_kind`.
 3. Stale index: IDX-STL-1 gives `index_stale`.
 4. Method: IDX-MTH-2 gives `unsupported_profile`.
-5. Query: the query MUST agree with the index. If not, the result has status `incompatible` and reason `index_query_mismatch`. An index with the method `aavanam/hashed-terms/v1` needs `query`. An index with the method `aavanam/supplied-vectors/v1` needs `vector` and `model`. The number of elements of `vector` MUST be the `dimensions` of the index. `model` MUST be equal to the `digest` of the `model` of the index, as an exact string.
+5. Query: the query MUST agree with the index. If not, the result has status `incompatible` and reason `index_query_mismatch`. An index with the method `aavanam/hashed-terms/v1` needs `query`. An index with the method `aavanam/supplied-vectors/v1` needs `vector` and `model`. The number of elements of `vector` MUST be the `dimensions` of the index. The `model` of the request MUST be equal to the `digest` in the `model` parameter of the index, as an exact string. This applies also if the text is a version.
 6. Vector bytes: if the method is `aavanam/supplied-vectors/v1` and the bytes of `vectors` are not in the store, the result has status `not_found` and reason `payload_missing` (BUN-IMP-12).
 7. Vector form: if the bytes of `vectors` do not agree with IDX-VEC-3, the result has status `failed` and reason `payload_form`. This occurs only if an import deferred the check (IDX-VEC-5).
 

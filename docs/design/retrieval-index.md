@@ -38,7 +38,7 @@ The application runs an embedding model, makes one vector of 8-bit integers for 
 | Element | `int8` only | The dot product of two integer vectors is exact in each language. A floating point sum can depend on the order of the additions |
 | Similarity | `dot` only | The store needs no division and no square root. An application that needs a cosine order normalizes each vector first |
 | Largest score | 4096 x 128 x 128 = 67108864 | The value is exact in a signed 32-bit integer and in a JSON number |
-| Model | `parameters` has the name and the digest of the model. A search names the digest of its model | An index and a model file can change at different times. A vector of a different model with the same dimensions gives a wrong order and no fault. The comparison of the two strings finds this |
+| Model | `parameters` has the name of the model and a text that identifies the exact model, in the field `digest`. The text is a digest, or a version if the model has no digest. A search gives the same text | An index and a model file can change at different times. A vector of a different model with the same dimensions gives a wrong order and no fault. The comparison of the two strings finds this |
 | No threshold | Each unit is a candidate, also with a negative score | The meaning of a score depends on the model. The application uses `limit` |
 | Size | 64 MiB or less, checked on the descriptor | The store refuses a larger payload before it reads the bytes |
 
@@ -53,6 +53,10 @@ The size of one record is 32 bytes plus one byte for each dimension:
 | 20000 | 1024 | 21120000 bytes |
 
 The limit of 64 MiB permits 161319 units at 384 dimensions and 63550 units at 1024 dimensions. The JSON form of a bundle encodes the bytes as base64, which adds one third.
+
+## Two indexes of one snapshot
+
+One snapshot can have many indexes, for example an index of a large model for a server and an index of a small model for a device. Each index is a different object with its own `vectors`. A read context can have the two indexes as roots, and each search names one of them. An export with only the small index as a root has no bytes of the large index, because the snapshot does not refer to its indexes.
 
 ## An index in a layered context
 

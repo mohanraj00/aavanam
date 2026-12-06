@@ -388,6 +388,22 @@ def is_codes(value) -> bool:
     return isinstance(value, list) and all(isinstance(c, str) for c in value)
 
 
+def other_profiles_problem(vector: dict) -> str | None:
+    """Check the form of `other_profiles`: one or more names of profile documents, with no name two times."""
+    if 'other_profiles' not in vector:
+        return None
+    others = vector['other_profiles']
+    if not is_codes(others) or not others:
+        return 'other_profiles is not a list of profiles'
+    unknown = sorted(set(others) - set(profiles().values()))
+    if unknown:
+        return f'other_profiles has the unknown profiles {unknown}'
+    names = [vector.get('profile'), *others]
+    if len(set(map(str, names))) != len(names):
+        return 'other_profiles has a profile that occurs again'
+    return None
+
+
 def is_records(payload: dict) -> bool:
     """Tell if a payload declaration has vector records: each has a `$ref` key and a vector of signed bytes (IDX-VEC-3)."""
     def is_vector(value) -> bool:
@@ -582,8 +598,8 @@ def check_vectors(clauses: set[str], withdrawn: set[str], root: Path = VECTORS) 
         wanted, others = v.get('profile'), v.get('other_profiles', [])
         if len(cited) < 2 and wanted != (wanted := min(cited, default=BASE_PROFILE)):
             errors.append(f'{where}: profile is not {wanted}, the profile of the documents of its clauses')
-        if 'other_profiles' in v and (not is_codes(others) or not others):
-            errors.append(f'{where}: other_profiles is not a list of profiles')
+        if problem := other_profiles_problem(v):
+            errors.append(f'{where}: {problem}')
             others = []
         if len(cited) > 1 and sorted([str(wanted), *others]) != sorted(cited):
             errors.append(f'{where}: the clauses are of more than one profile document, and profile and other_profiles do not name these profiles')

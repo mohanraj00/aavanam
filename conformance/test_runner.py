@@ -964,6 +964,9 @@ class DeclareTest(unittest.TestCase):
         adapter = Scripted(*echo(two))
         self.assertEqual(runner.run_vector(adapter, 'layers/index-empty-ok', two), [])
         self.assertEqual(adapter.declared, ['aavanam/layer/v1', 'aavanam/semantic-index/v1'])
+        for others in ([], ['sample/other/v1'], ['aavanam/layer/v1'], ['aavanam/semantic-index/v1'] * 2):
+            with self.assertRaises(runner.VectorError):
+                runner.run_vector(Scripted(*echo(two)), 'layers/index-empty-ok', {**two, 'other_profiles': others})
 
     def test_an_adapter_that_cannot_declare_the_profile_fails_the_vector(self):  # LYR-PRF-1
         class NoProfile(Scripted):

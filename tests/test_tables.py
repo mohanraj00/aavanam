@@ -57,7 +57,8 @@ class TablesTest(unittest.TestCase):
     def test_a_vector_of_two_profile_documents_names_the_two_profiles(self):
         layer, index = 'aavanam/layer/v1', 'aavanam/semantic-index/v1'
         source = json.loads((check_spec.VECTORS / 'layers/index-empty-ok.json').read_text())
-        for others, clauses, count in (([index], source['clauses'], 0), ([], source['clauses'], 2), ([layer], source['clauses'], 1),
+        for others, clauses, count in (([index], source['clauses'], 0), ([], source['clauses'], 2), ([layer], source['clauses'], 2),
+                                       ([index, index], source['clauses'], 2), ([index, 'sample/other/v1'], source['clauses'], 2),
                                        (index, source['clauses'], 2), ([index], ['LYR-OPN-2'], 1)):
             with tempfile.TemporaryDirectory() as folder:
                 (Path(folder) / 'one.json').write_text(json.dumps({**source, 'other_profiles': others, 'clauses': clauses}))

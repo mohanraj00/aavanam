@@ -71,7 +71,7 @@ The ID of a vector is its path under `conformance/vectors/`, without `.json`, fo
 | `clauses` | The clause IDs that give the expected outcome. Each ID must be defined and not withdrawn |
 | `provenance` | An object with `type` and `note`. A `spike` vector also has `source` |
 | `profile` | `aavanam/base/v1`. A vector that cites a clause of a profile document has the profile of that document, for example `aavanam/layer/v1` for document 23 |
-| `other_profiles` | Optional. If the vector cites clauses of two or more profile documents, the list of the other profiles. The stores of the vector declare `profile` and each of these profiles |
+| `other_profiles` | Optional. If the vector cites clauses of two or more profile documents, the list of the other profiles, with no unknown name and no name two times. The stores of the vector declare `profile` and each of these profiles |
 | `fixture` | Optional. The name of a folder in `fixtures/`, or a list of two or more different names (see Scenarios) |
 | `release` | Optional. The name of a folder in `fixtures/releases/`, for example `0.6.0` (see Release stores). A vector with `release` has no `fixture`, `acceptance`, `gates` or `sections` of its own |
 | `device_read_only` | Optional. If present, it is `true` and the vector has a release store and either the device layout profile or the signed bundle profile (BUN-RO-1, DEV-RO-1) |
