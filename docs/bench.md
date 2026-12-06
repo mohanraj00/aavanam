@@ -10,6 +10,7 @@ Each number in this document and in the result files is for the machine of its r
 |---|---|
 | `make check-bench` | `S0` on the storage in memory, on PostgreSQL if `AAVANAM_PG_DSN` is set, and on the device store. It checks the budget. CI runs it in the `backend` job |
 | `make bench-s1` | `S1` on PostgreSQL, with one client and with 16 concurrent clients. It needs `AAVANAM_PG_DSN`. CI does not run it |
+| `make bench-s2` | `S2` on PostgreSQL, with 1, 16, 100 and 1 000 concurrent clients. It needs `AAVANAM_PG_DSN`. CI does not run it |
 | `cd backend && go run ./bench -help` | The flags of the backend bench |
 | `cd reference && go run ./bench -help` | The flags of the device bench |
 
@@ -87,6 +88,63 @@ The device bench also measures the device bundle on `S0`:
 With `-clients 16`, each read measure also runs with 16 concurrent clients. Each client makes its next call when its last call ends.
 
 A call with a status other than `ok` is a failed call, for example `failed` with `deadline_exceeded` after the deadline of the read binding (NET-LIM-2, 30 s by default). The measure counts the failed calls and continues. The time of a failed call stays in the percentiles. Thus a p95 with failed calls is a lower bound. The result gives the count of failed calls and the first status. Each other error stops the bench.
+
+## Shape S2
+
+S2 makes a history in one base collection and 1 000 gated overlay collections (#285). Each overlay scope has a collection with a head and a layer object for each publication. The layer has the member fields of the published snapshot. Its `base` is the name of the base collection. Its `scope` is the name of the overlay scope. The gated publication has an activation with a build lock (PUB-ACT-3). A layer has no head, and `publish` takes a candidate for the snapshot (LYR-DEF-3).
+
+| Value | S2 declared | Flag |
+|---|---:|---|
+| Overlay scopes | 1 000 | `-overlays` |
+| Units of the base | 100 | `-base-units` |
+| Units in each overlay | 3 | `-overlay-units` |
+| Base publications | 365 | `-base-publications` |
+| Base publications between overlay publications | 10 | `-interval` |
+| Overlay publications per scope | 36 | |
+| Snapshot and publication records, of each kind | 36 365 | |
+| Layers and activations, of each kind | 36 000 | |
+| Unit revisions | 72 464 | |
+| Descriptors | 507 955 | |
+| Payload bytes | 19 807 856 | |
+
+The first base publication sets the initial units. Each later base publication changes 1% of the units. The base unit count is a positive multiple of 100. After each full interval, the bench publishes each overlay once. The bench does not call `gc_collect`. The generator keeps the current units, heads and layers in memory during the build.
+
+Each overlay keeps one base unit, replaces one base unit and adds at least one unit. A metadata overlay for each unit gives the filter key `band` (DSC-FLT-8 and DSC-FLT-9). The bound artifacts and tables have no logical IDs that can give binding skew (CTX-SKW-1 to CTX-SKW-4).
+
+The declared counts cover the history before the write measures. Each of the 72 464 unit revisions has one 256-byte text artifact, one binding set, one knowledge unit and one metadata overlay. Each publication has a snapshot, an overlay set and a receipt. An overlay publication adds a layer, a build lock and an activation. The history also has 1 001 tables of 167 bytes each, one schema and two shared receipts. The payload byte count includes the publication receipts. These dimensions limit the work for a runner with 4 CPUs, 16 GB of memory and 14 GB of disk. The runtime and PostgreSQL size require a run.
+
+### S2 measures
+
+The two read shapes use the same scope order from the seed. Each measure starts at the first scope in that order. A client step visits each scope at most once if there are enough scopes. If a step has more clients than scopes, it repeats the order to give each client a call. The time limit takes effect after at least one call per client and 20 calls in total, or after all planned calls if the step has fewer than 20.
+
+- `heads` opens a context with the head of the base and the head of the overlay collection. The replaced base unit stays in the context.
+- `layer` opens a context with only the base head and the layer for the overlay head (LYR-OPN-1). The layer replaces the base unit.
+
+| Name after `heads/` or `layer/` | Request and result check |
+|---|---|
+| `open_context` | Open the context and check its two result items and context ID |
+| `search_text` | Search for `amber harbor` with `band = b0` (CRD-TXT-9). Check four matches for `heads` and three for `layer` in the declared shape, with the correct artifact references and offsets |
+| `query_data` | Use `where` on `group = g0`. Check the first matching row of each table and its next offset. There are two tables for `heads` and one for `layer`. Each table has two matches, so the limit of one row gives `partial` with `bounds_reached` |
+| `read` | Read an artifact of the overlay and check its reference and bytes |
+
+The bench prepares the read contexts before it times the network calls. It then uses the read binding on the loopback address. Each read measure reports the client count, call count, p50, p95 and failed call count. It also reports counts by status and reason or by transport fault. These include `deadline_exceeded` and HTTP errors. A result with the requested bound is a completed call. A wrong result stops the bench. S2 has no time targets. The result records the first client step with a failed call, if there is one. The record of a run states this step.
+
+After the full history, the bench reads the PostgreSQL relation size with indexes. It then makes the read measures and one `publish_gated_overlay` measure in the process. This write includes the new objects, the snapshot, the candidate, the activation, the layer and the `publish` call. The `layer/export` measure exports the updated layered context with `band = b0` and checks the bundle roots (LYR-EXP-2). A write failure stops the bench.
+
+### S2 commands
+
+```sh
+make bench-s2 BENCH_OUT=/path/to/s2.json S2_MAX_TIME=120s S2_CLIENT_STEPS=1,16,100,1000
+```
+
+For a small run on the storage in memory:
+
+```sh
+cd backend && go run ./bench -shape S2 -storage mem -seed 1 -overlays 10 \
+    -base-publications 20 -client-steps 1,16 -out "${TMPDIR:-/tmp}/s2-small.json"
+```
+
+The result file gives the machine, seed, actual dimensions and publication counts. The field `full_s2` is false if the dimensions differ from the declared shape. The field `request_digest` gives the digest of the build requests in their order.
 
 ## The CI rule
 

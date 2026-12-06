@@ -107,9 +107,18 @@ check-bench:
 # The S1 bench on PostgreSQL, with one client and with 16 concurrent clients. It does not run in CI. It needs
 # AAVANAM_PG_DSN. It writes the result file BENCH_OUT, outside the checkout by default. S1_MAX_TIME limits
 # each read measure.
-BENCH_OUT ?= $(or $(TMPDIR),/tmp)/aavanam-bench-s1.json
 S1_MAX_TIME ?= 120s
 .PHONY: bench-s1
+bench-s1: BENCH_OUT ?= $(or $(TMPDIR),/tmp)/aavanam-bench-s1.json
 bench-s1:
 	cd backend && go run ./bench -shape S1 -storage pg -clients 16 -calls $(BENCH_CALLS) -max-time $(S1_MAX_TIME) \
 		-out "$(abspath $(BENCH_OUT))"
+
+# The S2 bench on PostgreSQL. It needs AAVANAM_PG_DSN and does not run in CI.
+S2_MAX_TIME ?= 120s
+S2_CLIENT_STEPS ?= 1,16,100,1000
+.PHONY: bench-s2
+bench-s2: BENCH_OUT ?= $(or $(TMPDIR),/tmp)/aavanam-bench-s2.json
+bench-s2:
+	cd backend && go run ./bench -shape S2 -storage pg -client-steps "$(S2_CLIENT_STEPS)" -calls $(BENCH_CALLS) \
+		-max-time $(S2_MAX_TIME) -out "$(abspath $(BENCH_OUT))"
