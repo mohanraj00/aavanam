@@ -18,6 +18,8 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -28,6 +30,7 @@ import (
 	"github.com/mohanraj00/aavanam/backend/bench/suite"
 	"github.com/mohanraj00/aavanam/backend/bench/synth"
 	"github.com/mohanraj00/aavanam/backend/conformance"
+	"github.com/mohanraj00/aavanam/backend/core/jsontext"
 	"github.com/mohanraj00/aavanam/backend/core/memstore"
 	"github.com/mohanraj00/aavanam/backend/core/ops"
 	"github.com/mohanraj00/aavanam/backend/pg"
@@ -35,6 +38,8 @@ import (
 
 type options struct {
 	shape     synth.Shape
+	s2        synth.S2Shape
+	steps     []int
 	storages  []string
 	calls     int
 	clients   int
@@ -50,10 +55,16 @@ type options struct {
 func parse(args []string) (options, error) {
 	var o options
 	flags := flag.NewFlagSet("bench", flag.ContinueOnError)
-	shape := flags.String("shape", "S0", "the store shape: S0, S1 or tiny")
+	shape := flags.String("shape", "S0", "the store shape: S0, S1, S2 or tiny")
 	storages := flags.String("storage", "mem", "a comma-separated list of storages: mem, pg")
 	flags.IntVar(&o.calls, "calls", 1000, "the calls of each read measure")
-	flags.IntVar(&o.clients, "clients", 0, "if more than 1, also run each read measure with this number of concurrent clients")
+	flags.IntVar(&o.clients, "clients", 0, "for S0 and S1, also run reads with this many clients if more than 1")
+	steps := flags.String("client-steps", "1,16,100,1000", "the S2 client steps, in increasing order")
+	flags.IntVar(&o.s2.Overlays, "overlays", synth.S2.Overlays, "the number of S2 overlay scopes")
+	flags.IntVar(&o.s2.BaseUnits, "base-units", synth.S2.BaseUnits, "the number of S2 base units")
+	flags.IntVar(&o.s2.OverlayUnits, "overlay-units", synth.S2.OverlayUnits, "the number of units of each S2 overlay")
+	flags.IntVar(&o.s2.BasePublications, "base-publications", synth.S2.BasePublications, "the number of S2 base publications")
+	flags.IntVar(&o.s2.Interval, "interval", synth.S2.Interval, "the number of base publications between S2 overlay publications")
 	flags.IntVar(&o.publishes, "publishes", 5, "the publications of 1 000 new descriptors")
 	flags.Uint64Var(&o.seed, "seed", 1, "the seed of the synthetic store")
 	flags.StringVar(&o.out, "out", "", "the path of the JSON result file")
@@ -69,7 +80,24 @@ func parse(args []string) (options, error) {
 		return o, err
 	}
 	var ok bool
-	if o.shape, ok = synth.ShapeOf(*shape); !ok {
+	if strings.EqualFold(*shape, "S2") {
+		if o.check {
+			return o, errors.New("S2 has no time targets, so -check is not permitted with S2")
+		}
+		o.shape.Name = "S2"
+		if err := o.s2.Validate(); err != nil {
+			return o, err
+		}
+		last := 0
+		for _, step := range strings.Split(*steps, ",") {
+			clients, err := strconv.Atoi(strings.TrimSpace(step))
+			if err != nil || clients <= last {
+				return o, errors.New("-client-steps must be positive integers in increasing order")
+			}
+			o.steps = append(o.steps, clients)
+			last = clients
+		}
+	} else if o.shape, ok = synth.ShapeOf(*shape); !ok {
 		return o, fmt.Errorf("unknown shape %q", *shape)
 	}
 	for _, s := range strings.Split(*storages, ",") {
@@ -128,7 +156,7 @@ func open(ctx context.Context, name string, machine *measure.Machine) (backing, 
 }
 
 // serve starts the network read binding of a store on the loopback address and returns its caller.
-func serve(store *ops.Store) (suite.Caller, func(), error) {
+func serve(store *ops.Store, connections int) (suite.Caller, func(), error) {
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		return nil, nil, err
@@ -136,20 +164,45 @@ func serve(store *ops.Store) (suite.Caller, func(), error) {
 	server := api.Server(api.Read(api.Config{Store: func() *ops.Store { return store }}), 0)
 	go server.Serve(listener)
 	base := "http://" + listener.Addr().String() + "/v1/op/"
-	client := &http.Client{Transport: &http.Transport{MaxIdleConnsPerHost: 128}}
-	call := func(operation string, request []byte) ([]byte, error) {
+	transport := &http.Transport{MaxIdleConnsPerHost: 128}
+	client := &http.Client{Transport: transport}
+	if connections > 0 {
+		transport.MaxConnsPerHost = connections
+		transport.MaxIdleConnsPerHost = connections
+		client.Timeout = api.DefaultDeadline + 5*time.Second
+	}
+	return httpCaller(client, base), func() { server.Close() }, nil
+}
+
+func httpCaller(client *http.Client, base string) suite.Caller {
+	return func(operation string, request []byte) ([]byte, error) {
 		response, err := client.Post(base+operation, "application/json", bytes.NewReader(request))
 		if err != nil {
-			return nil, err
+			return nil, transportFault("request", err)
 		}
 		defer response.Body.Close()
-		body, err := io.ReadAll(response.Body)
-		if err == nil && response.StatusCode != http.StatusOK {
-			err = fmt.Errorf("HTTP status %d", response.StatusCode)
+		if response.StatusCode != http.StatusOK {
+			_, err := io.Copy(io.Discard, response.Body)
+			if err != nil {
+				return nil, transportFault("body", err)
+			}
+			return nil, &measure.TransportError{Kind: fmt.Sprintf("http_%d", response.StatusCode),
+				Err: fmt.Errorf("HTTP status %d", response.StatusCode)}
 		}
-		return body, err
+		body, err := io.ReadAll(response.Body)
+		if err != nil {
+			return nil, transportFault("body", err)
+		}
+		return body, nil
 	}
-	return call, func() { server.Close() }, nil
+}
+
+func transportFault(kind string, err error) error {
+	var fault net.Error
+	if errors.As(err, &fault) && fault.Timeout() {
+		kind += "_timeout"
+	}
+	return &measure.TransportError{Kind: kind, Err: err}
 }
 
 func runOne(ctx context.Context, o options, name string, machine *measure.Machine) (measure.StorageRun, error) {
@@ -160,6 +213,9 @@ func runOne(ctx context.Context, o options, name string, machine *measure.Machin
 	}
 	defer b.close()
 	store := ops.New(ops.Writer, b.storage, conformance.Registry())
+	if o.shape.Name == "S2" {
+		return runS2(ctx, o, run, b, store)
+	}
 	start := time.Now()
 	built, err := synth.Build(ctx, store, o.shape, o.seed)
 	if err != nil {
@@ -174,7 +230,7 @@ func runOne(ctx context.Context, o options, name string, machine *measure.Machin
 		// The size target of section 7: 1.5 times the payload bytes plus 2 KiB for each descriptor.
 		run.Values["pg_relations_target_bytes"] = built.PayloadBytes*3/2 + int64(built.Descriptors)*2048
 	}
-	call, stop, err := serve(store)
+	call, stop, err := serve(store, 0)
 	if err != nil {
 		return run, err
 	}
@@ -211,6 +267,50 @@ func runOne(ctx context.Context, o options, name string, machine *measure.Machin
 			run.Measures = append(run.Measures, measure.Of(fmt.Sprintf("publish_%d:%s", descriptors, step), 1, steps[i]))
 		}
 	}
+	return run, nil
+}
+
+func runS2(ctx context.Context, o options, run measure.StorageRun, b backing, store *ops.Store) (measure.StorageRun, error) {
+	start := time.Now()
+	built, err := synth.BuildS2(ctx, store, o.s2, o.seed)
+	if err != nil {
+		return run, fmt.Errorf("build: %w", err)
+	}
+	run.Times["build"] = measure.Ms(time.Since(start))
+	run.Store = built.Summary()
+	if err := b.after(ctx, &run); err != nil {
+		return run, err
+	}
+	call, stop, err := serve(store, max(1000, slices.Max(o.steps)))
+	if err != nil {
+		return run, err
+	}
+	defer stop()
+	direct := func(op string, request []byte) ([]byte, error) {
+		return store.Call(ctx, jsontext.S(op), request).JSON(), nil
+	}
+	run.Measures, err = suite.S2Reads(call, direct, built, o.calls, o.steps, o.limit)
+	if err != nil {
+		return run, err
+	}
+	for _, m := range run.Measures {
+		if first := run.Values["first_failing_clients"]; m.Failed > 0 && (first == 0 || int64(m.Clients) < first) {
+			run.Values["first_failing_clients"] = int64(m.Clients)
+		}
+	}
+
+	start = time.Now()
+	if err := built.PublishOverlay(ctx, store); err != nil {
+		return run, fmt.Errorf("gated publication: %w", err)
+	}
+	publish := measure.Of("publish_gated_overlay", 1, []time.Duration{time.Since(start)})
+	publish.FailureCounts = map[string]int{}
+	run.Measures = append(run.Measures, publish)
+	export, err := suite.S2Export(direct, built.View(built.Scopes[0], true))
+	if err != nil {
+		return run, fmt.Errorf("filtered export: %w", err)
+	}
+	run.Measures = append(run.Measures, export)
 	return run, nil
 }
 
