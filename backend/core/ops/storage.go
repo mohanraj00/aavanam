@@ -90,6 +90,19 @@ type Entry struct {
 	Data     []byte
 }
 
+// ProducerObject is the key and the number of bytes of one object of a producer (PRD-LST-1).
+type ProducerObject struct {
+	Key  string
+	Size int64
+}
+
+// ProducerLog is the name and the number of entries of one log of a producer (PRD-LST-2). The name is the
+// text that ProducerEntries takes: the canonical form of the list of its parts.
+type ProducerLog struct {
+	Name    string
+	Entries int64
+}
+
 // Reader reads one store. A local output store also gives the objects, the edges, the bytes and the
 // deferred records of its device store (BUN-IMP-8). A result is a copy or is immutable: the caller does
 // not change it. A string argument is a JSON string value, so it can have each code point, also U+0000.
@@ -265,6 +278,18 @@ type ProducerLock interface {
 type ProducerCounts interface {
 	ProducerEntryCount(producer, log string) int64
 	ProducerRemovalCount(producer string) int64
+}
+
+// ProducerListing is an optional part of a Reader of a writer store: the lists of the objects and the logs
+// of a producer (PRD-LST-1, PRD-LST-2). A writer store whose storage does not have it gives
+// `unsupported_operation` for `producer_keys` and `producer_logs`, as a store that does not have the
+// operations (STS-MAL-5). The operations sort the result, so a storage can give it in each order.
+type ProducerListing interface {
+	// ProducerKeys returns the key and the number of bytes of each object of a producer.
+	ProducerKeys(producer string) []ProducerObject
+	// ProducerLogs returns the name and the number of entries of each log of a producer that has one or
+	// more entries.
+	ProducerLogs(producer string) []ProducerLog
 }
 
 // ClosureIndex is an optional part of a Reader: the closure of one root in one read (KND-DEP-3). Without

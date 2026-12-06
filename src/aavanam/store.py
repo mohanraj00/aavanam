@@ -3080,6 +3080,20 @@ class Store:
                                (request['producer'], self.log_name(request['log'])))
         return self.envelope('producer_read', 'ok', [], [item(sequence=s, entry=b64(bytes(e))) for s, e in rows])  # PRD-LOG-3
 
+    def op_producer_keys(self, request: dict) -> dict:
+        strict(request, PRODUCER)
+        rows = self.db.execute('SELECT key, length(data) FROM producer_objects WHERE producer = ?', (request['producer'],))
+        # PRD-LST-1: the order of the code points. A Python str compares by code point.
+        return self.envelope('producer_keys', 'ok', [], [item(key=k, size=n) for k, n in sorted(rows)])
+
+    def op_producer_logs(self, request: dict) -> dict:
+        strict(request, PRODUCER)
+        rows = self.db.execute('SELECT log, count(*) FROM producer_entries WHERE producer = ? GROUP BY log',
+                               (request['producer'],))
+        # PRD-LST-2: part by part, and a name that is the start of a different name first, as a Python list compares.
+        logs = sorted((json.loads(log), n) for log, n in rows)
+        return self.envelope('producer_logs', 'ok', [], [item(log=log, entries=n) for log, n in logs])
+
     def op_render(self, request: dict) -> dict:
         strict(request, {'context': (True, is_str), 'roots': (True, lambda v: is_refs(v, empty=True)),
                          'render_profile': (False, is_str)}, sets=('roots',), many=('roots',))  # RND-DOC-1

@@ -1,0 +1,128 @@
+{
+  "format": "aavanam-vector/v1",
+  "title": "producer_logs gives no items when the producer has only objects and removal records",
+  "clauses": [
+    "PRD-LST-2",
+    "PRD-RMV-4",
+    "PRD-LOG-4"
+  ],
+  "provenance": {
+    "type": "spec",
+    "note": "PRD-LST-2: the removal records are not a log, and a producer with no log entry gives ok with no items. The object stays in producer_keys."
+  },
+  "profile": "aavanam/base/v1",
+  "steps": [
+    {
+      "operation": "producer_logs",
+      "request": {
+        "producer": "example/run-writer"
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [],
+        "store_unchanged": true
+      }
+    },
+    {
+      "operation": "producer_put",
+      "request": {
+        "producer": "example/run-writer",
+        "key": "k-text",
+        "data": "U3ludGhldGljIHBhZ2Uu"
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "key": "k-text",
+              "size": 15
+            }
+          }
+        ]
+      }
+    },
+    {
+      "operation": "producer_put",
+      "request": {
+        "producer": "example/run-writer",
+        "key": "k-schema",
+        "data": "U3ludGhldGljIHNjaGVtYS4="
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "key": "k-schema",
+              "size": 17
+            }
+          }
+        ]
+      }
+    },
+    {
+      "operation": "producer_forget",
+      "request": {
+        "producer": "example/run-writer",
+        "key": "k-text",
+        "reason": "the tenant asked"
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "sequence": 1,
+              "key": "k-text",
+              "reason": "the tenant asked"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "operation": "producer_logs",
+      "request": {
+        "producer": "example/run-writer"
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [],
+        "store_unchanged": true
+      }
+    },
+    {
+      "operation": "producer_keys",
+      "request": {
+        "producer": "example/run-writer"
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "key": "k-schema",
+              "size": 17
+            }
+          }
+        ],
+        "store_unchanged": true
+      }
+    }
+  ]
+}

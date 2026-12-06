@@ -1,0 +1,268 @@
+{
+  "format": "aavanam-vector/v1",
+  "title": "producer_keys gives the objects of the producer in the order of the code points of the keys",
+  "clauses": [
+    "PRD-LST-1",
+    "PRD-LST-3",
+    "PRD-SEC-2",
+    "PRD-RMV-3"
+  ],
+  "provenance": {
+    "type": "spec",
+    "note": "PRD-LST-1 gives the order: a, ab, then U+00E9, U+FFFD and U+1D538 by code point. The removed key b and the key of the other producer are not in the result. The size is the number of bytes of each put."
+  },
+  "profile": "aavanam/base/v1",
+  "steps": [
+    {
+      "operation": "producer_put",
+      "request": {
+        "producer": "example/run-writer",
+        "key": "b",
+        "data": "c2Vjb25kIHBhZ2U="
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "key": "b",
+              "size": 11
+            }
+          }
+        ]
+      }
+    },
+    {
+      "operation": "producer_put",
+      "request": {
+        "producer": "example/run-writer",
+        "key": "𝔸",
+        "data": "bWF0aCBsZXR0ZXI="
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "key": "𝔸",
+              "size": 11
+            }
+          }
+        ]
+      }
+    },
+    {
+      "operation": "producer_put",
+      "request": {
+        "producer": "example/run-writer",
+        "key": "ab",
+        "data": "dGhpcmQgcGFnZQ=="
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "key": "ab",
+              "size": 10
+            }
+          }
+        ]
+      }
+    },
+    {
+      "operation": "producer_put",
+      "request": {
+        "producer": "example/run-writer",
+        "key": "�",
+        "data": "cmVwbGFjZW1lbnQ="
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "key": "�",
+              "size": 11
+            }
+          }
+        ]
+      }
+    },
+    {
+      "operation": "producer_put",
+      "request": {
+        "producer": "example/run-writer",
+        "key": "a",
+        "data": "Zmlyc3QgcGFnZQ=="
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "key": "a",
+              "size": 10
+            }
+          }
+        ]
+      }
+    },
+    {
+      "operation": "producer_put",
+      "request": {
+        "producer": "example/run-writer",
+        "key": "é",
+        "data": "YWNjZW50"
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "key": "é",
+              "size": 6
+            }
+          }
+        ]
+      }
+    },
+    {
+      "operation": "producer_put",
+      "request": {
+        "producer": "example/other-writer",
+        "key": "aa",
+        "data": "b3RoZXIgcHJvZHVjZXI="
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "key": "aa",
+              "size": 14
+            }
+          }
+        ]
+      }
+    },
+    {
+      "operation": "producer_forget",
+      "request": {
+        "producer": "example/run-writer",
+        "key": "b",
+        "reason": "the tenant asked"
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "sequence": 1,
+              "key": "b",
+              "reason": "the tenant asked"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "operation": "producer_keys",
+      "request": {
+        "producer": "example/run-writer"
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "key": "a",
+              "size": 10
+            }
+          },
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "key": "ab",
+              "size": 10
+            }
+          },
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "key": "é",
+              "size": 6
+            }
+          },
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "key": "�",
+              "size": 11
+            }
+          },
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "key": "𝔸",
+              "size": 11
+            }
+          }
+        ],
+        "store_unchanged": true
+      }
+    },
+    {
+      "operation": "producer_keys",
+      "request": {
+        "producer": "example/other-writer"
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "key": "aa",
+              "size": 14
+            }
+          }
+        ],
+        "store_unchanged": true
+      }
+    }
+  ]
+}

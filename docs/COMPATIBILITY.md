@@ -134,6 +134,16 @@ Minor version 23 adds the operation `stale_inputs` (CHG-STL-1 to CHG-STL-8). It 
 - The operation does not change the store. Each stored form and each bundle of an earlier release stays valid, and no vector outcome of an earlier release changes.
 - The network read binding has the operation from `api_minor` 2 (NET-SCP-1). This is a compatible change of `aavanam-read/v1` (NET-VER-2).
 
+### Minor version 24 adds the lists of a producer section
+
+Minor version 24 adds the operations `producer_keys` and `producer_logs` (PRD-LST-1 to PRD-LST-3). They list the objects and the logs of one producer. This is a compatible addition for 1.x. These are the reasons:
+
+- It adds two rows to the operation table of document 03 and two rows to the field table of PRD-SEC-3. It adds no kind, no field of a descriptor and no reason code. The statuses and reasons of the other operations do not change.
+- A store of an earlier minor version gives `unsupported` with `unsupported_operation` for the two operations (STS-MAL-5). A client can use this outcome to find a store that does not have them.
+- The operations do not change the store. Each stored form and each bundle of an earlier release stays valid, and no vector outcome of an earlier release changes.
+- The network read binding does not have the operations. A producer section is not part of a read context (PRD-ISO-1).
+- The Go interface `ops.Reader` does not change. The lists are the new optional interface `ops.ProducerListing` of a storage. `backend/pg` and `backend/core/memstore` have it. A writer store whose storage does not have it gives `unsupported` with `unsupported_operation` for the two operations, as a store of an earlier minor version does.
+
 ## The bundle forms
 
 Status: stable. Identities: `aavanam-bundle/v1` for the full form and the delta form, and `aavanam-bundle-raw/v1` for the raw form (document 11).

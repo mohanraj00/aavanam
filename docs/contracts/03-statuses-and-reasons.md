@@ -187,6 +187,8 @@ The operation table:
 | `producer_removals` | 19 | `ok`, `unsupported`, `failed` |
 | `producer_append` | 19 | `ok`, `incompatible`, `unsupported`, `failed` |
 | `producer_read` | 19 | `ok`, `unsupported`, `failed` |
+| `producer_keys` | 19 | `ok`, `unsupported`, `failed` |
+| `producer_logs` | 19 | `ok`, `unsupported`, `failed` |
 | `workspace_open` | 16 | `unsupported` |
 | `workspace_append` | 16 | `unsupported` |
 | `workspace_read` | 16 | `unsupported` |

@@ -585,6 +585,41 @@ func (v view) ProducerEntries(producer, log string) []ops.Entry {
 	return out
 }
 
+// The session of a call has the lists of a producer (PRD-LST-1, PRD-LST-2).
+var _ ops.ProducerListing = session{}
+
+func (v view) ProducerKeys(producer string) []ops.ProducerObject {
+	var out []ops.ProducerObject
+	v.each(func(rows pgx.Rows) error {
+		var o ops.ProducerObject
+		var key []byte
+		if err := rows.Scan(&key, &o.Size); err != nil {
+			return err
+		}
+		o.Key = string(key)
+		out = append(out, o)
+		return nil
+	}, `SELECT key, length(data) FROM producer_objects WHERE sha256(producer) = sha256($1) AND producer = $1`, []byte(producer))
+	return out
+}
+
+// ProducerLogs counts the entries of each log. No statement removes an entry, so each log in the table has
+// one or more entries (PRD-LOG-4).
+func (v view) ProducerLogs(producer string) []ops.ProducerLog {
+	var out []ops.ProducerLog
+	v.each(func(rows pgx.Rows) error {
+		var l ops.ProducerLog
+		var name []byte
+		if err := rows.Scan(&name, &l.Entries); err != nil {
+			return err
+		}
+		l.Name = string(name)
+		out = append(out, l)
+		return nil
+	}, `SELECT log, count(*) FROM producer_entries WHERE sha256(producer) = sha256($1) AND producer = $1 GROUP BY log`, []byte(producer))
+	return out
+}
+
 // session is the store for one call. Each read is one statement on the pool.
 type session struct {
 	view

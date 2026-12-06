@@ -72,6 +72,8 @@ migration/device-read-ok
 migration/device-usual-activate-set-ok
 migration/device-usual-close-context-ok
 migration/device-usual-open-context-ok
+producer/device-keys-refused
+producer/device-logs-refused
 producer/device-put-refused
 producer/device-removals-refused
 reads/read-device-evidence
