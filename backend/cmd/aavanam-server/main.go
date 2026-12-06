@@ -1,4 +1,6 @@
-// Command aavanam-server is the backend service: one writer store in PostgreSQL with two listeners.
+// Command aavanam-server is the backend service: one writer store with two listeners. The store is in
+// PostgreSQL. With --storage mem, the store is in memory, for local runs and tests: the data is lost when the
+// process stops.
 //
 // The read listener has the network read binding `aavanam-read/v1` (document 22): the operations that do
 // not write content. It uses the loopback address unless --read-addr gives a different one (NET-TRN-5).
@@ -12,14 +14,17 @@
 // of the read listener, and it controls who can open the socket.
 //
 // The DSN comes from the environment variable AAVANAM_PG_DSN, not from an argument, because the arguments
-// of a process are visible to other users. The gates, the sections, the policies and the declared
+// of a process are visible to other users. With --storage mem, AAVANAM_PG_DSN must not be set, so one run
+// has one storage. The gates, the sections, the policies and the declared
 // profiles are store configuration (PUB-GAT-1, PUB-SEC-1, PUB-RCP-1, LYR-PRF-1, IDX-PRF-1). The service
 // declares them at each start, before the first call. A validator of a policy is an HTTP address of the host application (api.HTTPValidator). The
 // service never loads or runs a stored artifact.
 //
 // A read context has a life (--context-life). After its end, a call in the context gets `context_expired`,
 // and the service removes the context. Thus the calls of `open_context` do not make the database larger
-// with no limit in time. A limit for each caller is access control, which the deployment owns.
+// with no limit in time. A limit for each caller is access control, which the deployment owns. The storage
+// in memory has no such life: a read context stays until the process stops. Thus --context-life with
+// --storage mem is an error.
 package main
 
 import (
@@ -39,6 +44,7 @@ import (
 
 	"github.com/mohanraj00/aavanam/backend/api"
 	"github.com/mohanraj00/aavanam/backend/core/kinds"
+	"github.com/mohanraj00/aavanam/backend/core/memstore"
 	"github.com/mohanraj00/aavanam/backend/core/ops"
 	"github.com/mohanraj00/aavanam/backend/core/text"
 	"github.com/mohanraj00/aavanam/backend/internal/read"
@@ -72,6 +78,7 @@ func (p *pairs) Set(text string) error {
 
 // options is the configuration of the service.
 type options struct {
+	storage           string
 	readAddr          string
 	readSocket        string
 	readSocketMode    os.FileMode
@@ -84,12 +91,16 @@ type options struct {
 	sections          pairs
 	profiles          pairs
 	policies          pairs
+	// clock replaces the store clock if it is not nil. No flag sets it. The conformance driver of the
+	// server (conform_driver.go) uses it to move the clock forward (CTX-LIF-2).
+	clock func() time.Time
 }
 
 func parse(args []string, output io.Writer) (*options, error) {
 	o := &options{sections: pairs{valued: true}, policies: pairs{valued: true}}
 	flags := flag.NewFlagSet("aavanam-server", flag.ContinueOnError)
 	flags.SetOutput(output)
+	flags.StringVar(&o.storage, "storage", "pg", "the storage: pg (PostgreSQL at AAVANAM_PG_DSN) or mem (in memory: the data is lost when the process stops)")
 	flags.StringVar(&o.readAddr, "read-addr", "127.0.0.1:8437", "the address of the read listener (NET-TRN-5)")
 	flags.StringVar(&o.readSocket, "read-socket", "", "the absolute path of the Unix socket in place of the TCP read listener")
 	readSocketMode := flags.String("read-socket-mode", "0600", "the octal file mode of the read socket")
@@ -109,7 +120,7 @@ func parse(args []string, output io.Writer) (*options, error) {
 	if flags.NArg() > 0 {
 		return nil, fmt.Errorf("an argument that is not a flag: %q", flags.Arg(0))
 	}
-	var hasReadAddr, hasReadSocket, hasReadSocketMode bool
+	var hasReadAddr, hasReadSocket, hasReadSocketMode, hasContextLife bool
 	flags.Visit(func(f *flag.Flag) {
 		switch f.Name {
 		case "read-addr":
@@ -118,8 +129,16 @@ func parse(args []string, output io.Writer) (*options, error) {
 			hasReadSocket = true
 		case "read-socket-mode":
 			hasReadSocketMode = true
+		case "context-life":
+			hasContextLife = true
 		}
 	})
+	if o.storage != "pg" && o.storage != "mem" {
+		return nil, fmt.Errorf("--storage is pg or mem, not %q", o.storage)
+	}
+	if o.storage == "mem" && hasContextLife {
+		return nil, errors.New("--context-life needs --storage pg: the storage in memory keeps each read context until the process stops")
+	}
 	if hasReadSocket && o.readSocket == "" {
 		return nil, errors.New("--read-socket needs a path")
 	}
@@ -196,6 +215,9 @@ func start(ctx context.Context, o *options, storage ops.Storage) (*service, erro
 			kinds.FilterMetadataProfile)
 	}
 	store.Profiles = declared // LYR-PRF-1, IDX-PRF-1: before the first call
+	if o.clock != nil {
+		store.Clock = o.clock
+	}
 	for _, policy := range o.policies.list {
 		validate, err := api.HTTPValidator(policy[0], policy[1], o.validatorDeadline)
 		if err != nil {
@@ -273,29 +295,45 @@ func (s *service) stop() {
 	}
 }
 
-func run(args []string) error {
-	o, err := parse(args, os.Stderr)
-	if err != nil {
-		return err
+// openStorage returns the storage of the options and a function that closes it. getenv reads the environment.
+func openStorage(ctx context.Context, o *options, getenv func(string) (string, bool), log io.Writer) (ops.Storage, func(), error) {
+	dsn, hasDSN := getenv("AAVANAM_PG_DSN")
+	if o.storage == "mem" {
+		if hasDSN {
+			return nil, nil, errors.New("--storage mem does not use AAVANAM_PG_DSN: unset it, or use --storage pg")
+		}
+		fmt.Fprintln(log, "aavanam-server: the storage is in memory: the data is lost when the process stops")
+		return memstore.New(), func() {}, nil
 	}
-	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer cancel()
 	opening, done := context.WithTimeout(ctx, 30*time.Second)
-	database, err := pg.Open(opening, os.Getenv("AAVANAM_PG_DSN"))
-	done()
+	defer done()
+	database, err := pg.Open(opening, dsn)
+	if err != nil {
+		return nil, nil, err
+	}
+	return database, database.Close, nil
+}
+
+// run starts the service and stops it at the end of ctx.
+func run(ctx context.Context, args []string, log io.Writer) error {
+	o, err := parse(args, log)
 	if err != nil {
 		return err
 	}
-	defer database.Close()
-	s, err := start(ctx, o, database)
+	storage, closeStorage, err := openStorage(ctx, o, os.LookupEnv, log)
+	if err != nil {
+		return err
+	}
+	defer closeStorage()
+	s, err := start(ctx, o, storage)
 	if err != nil {
 		return err
 	}
 	defer s.stop()
 	if o.readSocket == "" {
-		fmt.Fprintln(os.Stderr, "aavanam-server: the read listener is at", s.ReadURL)
+		fmt.Fprintln(log, "aavanam-server: the read listener is at", s.ReadURL)
 	} else {
-		fmt.Fprintln(os.Stderr, "aavanam-server: the read listener is on Unix socket", o.readSocket)
+		fmt.Fprintln(log, "aavanam-server: the read listener is on Unix socket", o.readSocket)
 	}
 	select {
 	case <-ctx.Done():
@@ -305,8 +343,15 @@ func run(args []string) error {
 	}
 }
 
+// entry is the function of the command. The conformance driver of the server replaces it (conform_driver.go).
+var entry = func(args []string) error {
+	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer cancel()
+	return run(ctx, args, os.Stderr)
+}
+
 func main() {
-	if err := run(os.Args[1:]); err != nil {
+	if err := entry(os.Args[1:]); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			os.Exit(2)
 		}

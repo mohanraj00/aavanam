@@ -70,6 +70,23 @@ On the other supported Unix systems, the service adds `.lock` to each socket pat
 
 A service of version 0.5.0 does not hold the lock while it runs. Stop that service before you start a later version on the same socket path.
 
+## Storage in memory
+
+For a local run, an example or a test of a different application, use `--storage mem` (issue #274). The service then keeps the store in memory and needs no PostgreSQL. The data is lost when the process stops, and the start log says this in one line. The default is `--storage pg`.
+
+```sh
+aavanam-server --storage mem --gate notes --section notes=serving \
+  --policy accept=http://127.0.0.1:9001/accept --write-socket /tmp/w.sock --read-addr 127.0.0.1:8080
+```
+
+Each other flag has the same behavior as with PostgreSQL: `--gate`, `--section`, `--policy`, `--profile`, the read listener and `--write-socket`. These rules apply:
+
+- If `AAVANAM_PG_DSN` is set, also to an empty value, `--storage mem` is an error at start. Thus one run has one storage.
+- The storage in memory has no context life. A read context stays until the process stops, so `--context-life` with `--storage mem` is an error.
+- Each write adds to the memory of the process. Do not use `--storage mem` for production data.
+
+`make check-server-mem` runs the vectors of `conformance/passing.txt` on the server with `--storage mem`. A write goes to the write socket, and a read goes to the read listener. The driver is the server built with the tag `aavanam_conform`. The command without the tag does not have it. [conformance/server-mem-skip.txt](conformance/server-mem-skip.txt) names each vector that the run does not require, with the reason. CI runs this target.
+
 ## Integrity check
 
 `aavanam-check` checks the payload bytes and the snapshot references of the PostgreSQL storage. It reads the DSN from `AAVANAM_PG_DSN`, it opens the database for reads only, and it applies no schema change. The image does not have this command. Build it from this folder:
