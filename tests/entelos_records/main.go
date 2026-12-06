@@ -143,12 +143,13 @@ func main() {
 
 	noticeSubject := "content:sample-notices/sample-notices"
 	librarySubject := "content:sample-library-hours/sample-library-hours"
+	summarySubject := "content:sample-summaries/sample-summaries"
 
 	ctx := lifecycle.Object{
 		"scope":        "sample-scope",
 		"runner_actor": "sample-runner",
 		"worker":       "sample-worker",
-		"functions":    lifecycle.Array{noticeSubject, librarySubject},
+		"functions":    lifecycle.Array{noticeSubject, librarySubject, summarySubject},
 	}
 	host, err := lifecycle.NewHostWithRunner(store, runtime, runner, ctx)
 	if err != nil {
@@ -303,6 +304,48 @@ func main() {
 		"request_key":  "library-request-0001",
 	})
 
+	// 3. Summary collection setup. Its candidate names the candidate of notice
+	// update 2 in requires (entelos PREREQUISITE.md). The Host activates it only
+	// because the notice head selects that candidate for the full interval.
+	sourceSummary := write("sample-approver", "reviewer", "source", lifecycle.Object{
+		"function":   summarySubject,
+		"from":       "2026-07-01",
+		"until":      "2027-01-01",
+		"text":       "sample summary rules",
+		"reason":     "initial source",
+		"supersedes": lifecycle.Array{},
+	})
+	planSummary := write("sample-approver", "reviewer", "plan", lifecycle.Object{
+		"source_ref": sourceSummary["source_ref"],
+		"cases":      lifecycle.Array{lifecycle.Object{"name": "case-summary"}},
+		"origin":     "independent",
+		"supersedes": lifecycle.Array{},
+	})
+
+	manifestSummary := `{"format":"entelos.content/1","collection":"sample-summaries","partition":"sample-summaries","base":"","items":[{"item_id":"inputs.lock","digest":"sha256:89b7ec3c1c064a5cae374fb810d500e8c837349a72255398bcfab09785d2a524","size":210},{"item_id":"member.a44a95ad0bcecdf9ac31c64382d6c37f51fef08619df1fc24faa2371d1ec97d2","digest":"sha256:a44a95ad0bcecdf9ac31c64382d6c37f51fef08619df1fc24faa2371d1ec97d2","size":252}],"requires":[{"collection":"sample-notices","partition":"sample-notices","ref":"sha256:8c823c930467c71aed25d10facf8f6a4e97f618b5436c00456a8b1e0177a3106"}]}`
+
+	propSummary := write("sample-producer", "author", "propose", lifecycle.Object{
+		"candidate":  lifecycle.Object{"kind": "content", "manifest": manifestSummary},
+		"from":       "2026-07-01",
+		"until":      "2027-01-01",
+		"source_ref": sourceSummary["source_ref"],
+		"reason":     "first summary update",
+	})
+	qualSummary := write("sample-runner", "runner", "qualify", lifecycle.Object{
+		"snapshot_ref": propSummary["snapshot_ref"],
+		"plan_ref":     planSummary["plan_ref"],
+	})
+	decSummary := write("sample-approver", "reviewer", "decide", lifecycle.Object{
+		"report_ref": qualSummary["report_ref"],
+		"reason":     "approved summary update",
+	})
+	publisher.current = "summary1"
+	write("sample-activator", "reviewer", "activate", lifecycle.Object{
+		"decision_ref": decSummary["decision_ref"],
+		"targets":      lifecycle.Array{},
+		"request_key":  "summary-request-0001",
+	})
+
 	// Retrieve signed event record for refusal vector test
 	root, err := store.Read(nil)
 	if err != nil {
@@ -322,7 +365,7 @@ func main() {
 	eventSignedBytes := lifecycle.Encode(eventRecordOut)
 
 	// Verify all records
-	for _, name := range []string{"notice1", "notice2", "library1"} {
+	for _, name := range []string{"notice1", "notice2", "library1", "summary1"} {
 		signed := publisher.signed[name]
 		v, err := lifecycle.VerifyActivation(signed, keys)
 		if err != nil {
@@ -347,6 +390,9 @@ func main() {
 	writeFile(filepath.Join(outDir, "first_signed.json"), append(publisher.signed["notice1"], '\n'))
 	writeFile(filepath.Join(outDir, "second_record.json"), append(publisher.records["notice2"], '\n'))
 	writeFile(filepath.Join(outDir, "second_signed.json"), append(publisher.signed["notice2"], '\n'))
+	writeFile(filepath.Join(outDir, "manifest_requires.json"), append([]byte(manifestSummary), '\n'))
+	writeFile(filepath.Join(outDir, "requires_record.json"), append(publisher.records["summary1"], '\n'))
+	writeFile(filepath.Join(outDir, "requires_signed.json"), append(publisher.signed["summary1"], '\n'))
 	writeFile(filepath.Join(outDir, "event_signed.json"), append(eventSignedBytes, '\n'))
 
 	// Write example files under exampleDir
