@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"crypto/sha256"
 	"encoding/binary"
+	"math"
 	"slices"
 	"sort"
 
@@ -22,11 +23,10 @@ import (
 func Stale(c *ops.Call, rc *ops.ReadContext, index string) string {
 	desc, _ := c.Descriptor(index)
 	snapshot := str(desc, "snapshot")
-	collection := collectionOf(c, snapshot)
 	roots := append([]string(nil), rc.Roots...)
 	sort.Strings(roots)
 	for _, root := range roots {
-		if root != snapshot && c.Kind(root) == "snapshot" && collectionOf(c, root) == collection {
+		if root != snapshot && c.Kind(root) == "snapshot" && collectionOf(c, root) == collectionOf(c, snapshot) {
 			return root
 		}
 	}
@@ -145,12 +145,16 @@ func union(parts []bucketSet) bucketSet {
 	return out
 }
 
-// scored is one candidate of a search and its order key (IDX-SRC-6).
+// score is the score of one item of an index, and the position of the item in the list of the items.
+type score struct{ value, position int32 }
+
+// scored is one candidate that gives an item of the result, and its order key (IDX-SRC-6).
 type scored struct {
-	score int64
-	noID  bool
-	id    string
-	ref   string
+	score  int64
+	noID   bool
+	id     string
+	ref    string
+	failed *envelope.Item // the item of a failed check of the filter (IDX-SRC-5)
 }
 
 // order compares two candidates in the order of IDX-SRC-6.
@@ -169,6 +173,20 @@ func order(a, b scored) int {
 	return cmp.Compare(a.ref, b.ref)
 }
 
+// sortPart is the number of comparisons of a sort between two checks of the context.
+const sortPart = 1 << 12
+
+// sortUntil sorts a list. At the end of the context, it stops the call.
+func sortUntil[T any](c *ops.Call, list []T, order func(a, b T) int) {
+	compared := 0
+	slices.SortFunc(list, func(a, b T) int {
+		if compared++; compared%sortPart == 0 {
+			checkContext(c)
+		}
+		return order(a, b)
+	})
+}
+
 // search is one call of `semantic_search` after the checks of IDX-SRC-9 steps 1 to 5.
 type search struct {
 	c               *ops.Call
@@ -178,80 +196,131 @@ type search struct {
 	dimensions      int
 }
 
-// candidates returns the candidates of a list of units in the order of IDX-SRC-6, with their logical IDs. A unit
-// that is not a member of the read context, for example a removed or a replaced unit, is not a candidate
-// (IDX-SRC-10).
-func (s *search) candidates(list []scored) []scored {
+// The search reads the candidates from the storage in blocks of these numbers of items. The first block is small,
+// because most searches need only a few items.
+const (
+	firstBlock = 64
+	maxBlock   = 1024
+)
+
+// eligible returns the candidates of one block that give an item of the result, with their logical IDs. They stay in
+// the order of the block. A unit that is not a member of the read context, for example a removed or a replaced unit,
+// is not a candidate (IDX-SRC-10). A candidate that does not match the filter gives no item (IDX-SRC-5).
+func (s *search) eligible(block []score) []scored {
 	checkContext(s.c)
-	refs := make([]string, len(list))
-	for n, x := range list {
-		refs[n] = x.ref
+	refs := make([]string, len(block))
+	for n, x := range block {
+		refs[n] = s.units[x.position].Str
 	}
 	members := s.rc.HasEach(refs)
 	s.c.Preload(slices.DeleteFunc(refs, func(ref string) bool { return !members[ref] }))
-	out := make([]scored, 0, len(list))
-	for _, x := range list {
+	out := make([]scored, 0, len(block))
+	for _, x := range block {
 		checkContext(s.c) // the descriptors can come from the cache
-		if !members[x.ref] {
+		ref := s.units[x.position].Str
+		if !members[ref] {
 			continue
 		}
-		desc, ok := s.c.Descriptor(x.ref)
+		desc, ok := s.c.Descriptor(ref)
 		if !ok {
 			continue // a removed unit (REL-RMV-8)
 		}
 		id, has := desc.Get("logical_id")
-		x.noID, x.id = !has, id.Str
-		out = append(out, x)
+		out = append(out, scored{score: int64(x.value), noID: !has, id: id.Str, ref: ref})
 	}
-	s.sort(out)
-	return out
-}
-
-// sort puts candidates in the order of IDX-SRC-6. Many items can have one score, and then the sort compares their
-// logical IDs. Thus it checks the context one time for each 65536 comparisons.
-func (s *search) sort(list []scored) {
-	compared := 0
-	slices.SortFunc(list, func(a, b scored) int {
-		if compared++; compared%(1<<16) == 0 {
-			checkContext(s.c)
-		}
-		return order(a, b)
-	})
-}
-
-// entries returns the items of the candidates, in their order (IDX-SRC-10, IDX-SRC-5).
-func (s *search) entries(found []scored) []envelope.Item {
-	checkContext(s.c)
-	item := func(x scored) envelope.Item {
-		return item(m("ref", jsontext.S(x.ref)), m("kind", jsontext.S("knowledge-unit")), m("logical_id", nullableID(x)),
-			m("snapshot", jsontext.S(s.snapshot)), m("index", jsontext.S(s.index)), m("score", num(x.score)))
-	}
-	out := make([]envelope.Item, 0, len(found))
 	flt, has := s.c.Request.Get("filter")
 	if !has {
-		for _, x := range found {
-			out = append(out, item(x))
-		}
 		return out
 	}
-	refs := make([]string, len(found))
-	for n, x := range found {
+	checkContext(s.c)
+	refs = make([]string, len(out))
+	for n, x := range out {
 		refs[n] = x.ref
 	}
+	matched := out[:0]
 	for n, o := range filter.Applied(flt, refs, filter.OverlaysOf(s.c, s.rc, refs)) {
-		switch {
-		case o.Failed != nil:
-			out = append(out, *o.Failed)
-		case o.Match:
-			out = append(out, item(found[n]))
+		if o.Failed != nil || o.Match {
+			x := out[n]
+			x.failed = o.Failed
+			matched = append(matched, x)
 		}
 	}
-	return out
+	return matched
+}
+
+// top returns the start of the list of IDX-SRC-6 from the position `offset`: `limit` candidates and one more, or
+// fewer if the list ends. The one more shows that the bound stopped the operation. `skip` is the part of `offset`
+// after the end of the list.
+//
+// The candidates of one score have the order of their logical IDs, so the search must read each of them. It keeps
+// only the candidates that can be in the result. A candidate is final when the search read each item of its score.
+// The search drops a final candidate before `offset`. Of the score that it reads, it keeps the candidates that the
+// request still needs, the same number again or one block, and the block that it reads. With no `limit`, it keeps each
+// candidate that gives an item.
+func (s *search) top(scores []score) (found []scored, skip int64) {
+	sortUntil(s.c, scores, func(a, b score) int { return cmp.Compare(b.value, a.value) })
+	skip, limit := window(s.c)
+	need := int64(math.MaxInt64) // the candidates that the request needs, with the part that it skips
+	if limit >= 0 && limit < need-skip {
+		need = skip + limit + 1
+	}
+	final := 0 // the number of the final candidates: the start of `found`, in the order of IDX-SRC-6
+	size := int(min(max(need, firstBlock), maxBlock))
+	for len(scores) > 0 && int64(final) < need {
+		end := min(size, len(scores))
+		found = append(found, s.eligible(scores[:end])...)
+		scores = scores[end:]
+		size = min(4*size, maxBlock)
+
+		last := len(found)
+		if len(scores) > 0 { // `found` has descending scores
+			last = final + sort.Search(len(found)-final, func(n int) bool { return found[final+n].score <= int64(scores[0].value) })
+		}
+		sortUntil(s.c, found[final:last], order)
+		dropped := min(skip, int64(last))
+		found = slices.Delete(found, 0, int(dropped))
+		final, skip, need = last-int(dropped), skip-dropped, need-dropped
+
+		open, needed := found[final:], need-int64(final)
+		if needed > 0 && int64(len(open))-needed >= max(needed, maxBlock) {
+			sortUntil(s.c, open, order)
+			found = slices.Delete(found, final+int(needed), len(found))
+		}
+	}
+	return found, skip
+}
+
+// page returns the items of the window of the request, and tells if a declared bound stopped the operation
+// (IDX-SRC-6). `found` and `skip` are the result of top. `absent` has the items with no score, in their order
+// (IDX-SRC-4).
+func (s *search) page(found []scored, skip int64, absent []string) ([]envelope.Item, bool) {
+	absent = absent[min(skip, int64(len(absent))):]
+	count := len(found) + len(absent)
+	_, limit := window(s.c)
+	bounded := limit >= 0 && limit < int64(count)
+	if bounded {
+		count = int(limit)
+	}
+	items := make([]envelope.Item, 0, count)
+	for n := range count {
+		checkContext(s.c)
+		switch {
+		case n >= len(found):
+			items = append(items, envelope.Refused([]string{"payload_missing"}, absent[n-len(found)]))
+		case found[n].failed != nil:
+			items = append(items, *found[n].failed)
+		default:
+			x := found[n]
+			items = append(items, item(m("ref", jsontext.S(x.ref)), m("kind", jsontext.S("knowledge-unit")), m("logical_id", nullableID(x)),
+				m("snapshot", jsontext.S(s.snapshot)), m("index", jsontext.S(s.index)), m("score", num(x.score))))
+		}
+	}
+	return items, bounded
 }
 
 // terms returns the items of a search with the method `aavanam/hashed-terms/v1`. The store keeps no derived data
 // for the method, so each search makes the bucket sets again from the snapshot (IDX-DEF-5).
-func (s *search) terms() []envelope.Item {
+func (s *search) terms() ([]envelope.Item, bool) {
 	dimensions := uint32(s.dimensions)
 	wanted := Buckets([]byte(str(s.c.Request, "query")), dimensions)
 	s.c.Preload(ops.Sorted(s.c.Closure(s.snapshot)))
@@ -261,37 +330,35 @@ func (s *search) terms() []envelope.Item {
 		return found
 	}
 	units := make([]string, 0, len(s.units))
-	for _, unit := range s.units {
+	positions := make([]int32, 0, len(s.units))
+	for n, unit := range s.units {
 		checkContext(s.c)
 		if isMember(unit.Str) { // IDX-SRC-10
 			units = append(units, unit.Str)
+			positions = append(positions, int32(n))
 		}
 	}
-	var found []scored
+	var scores []score
 	var absent []string
 	sets := unitBuckets(s.c, units, dimensions, isMember)
-	for _, unit := range units {
+	for n, unit := range units {
 		checkContext(s.c)
 		if !sets[unit].ok {
 			absent = append(absent, unit) // IDX-SRC-4: no score from a part of the texts
 			continue
 		}
-		score := int64(0)
+		value := int32(0)
 		for _, bucket := range wanted {
 			if _, has := sets[unit].set[bucket]; has {
-				score++
+				value++
 			}
 		}
-		if score > 0 { // IDX-MTH-5: an item with the score 0 does not match
-			found = append(found, scored{score: score, ref: unit})
+		if value > 0 { // IDX-MTH-5: an item with the score 0 does not match
+			scores = append(scores, score{value, positions[n]})
 		}
 	}
-	out := s.entries(s.candidates(found))
-	sort.Strings(absent)
-	for _, unit := range absent {
-		out = append(out, envelope.Refused([]string{"payload_missing"}, unit))
-	}
-	return out
+	found, skip := s.top(scores)
+	return s.page(found, skip, absent) // `units` is in ascending order, and thus also `absent`
 }
 
 // dot returns the score of an item: the dot product of the query vector and the vector of the item (IDX-VEC-6).
@@ -309,68 +376,48 @@ func dot(query []int32, vector []byte) int32 {
 // than one record of the largest dimensions (IDX-VEC-1, IDX-VEC-3).
 const scanPart = 1 << 20
 
-// scan gives the score and the position of each item to each. It returns false if the bytes do not have the form of
+// scan gives the vector and the position of each item to each. It returns false if the bytes do not have the form of
 // IDX-VEC-3. At the end of the context, it stops the call: the cache releases the bytes and keeps them.
-func (s *search) scan(data []byte, query []int32, each func(score, position int32)) bool {
+func (s *search) scan(data []byte, each func(position int, vector []byte)) bool {
 	part := scanPart / (sha256.Size + s.dimensions)
 	return check.Vectors(data, s.units, s.dimensions, func(n int, vector []byte) {
 		if n%part == 0 {
 			checkContext(s.c)
 		}
-		each(dot(query, vector), int32(n))
+		each(n, vector)
 	})
 }
-
-// firstBatch is the least number of items that the search reads from the storage in its first step.
-const firstBatch = 64
 
 // vectors returns the items of a search with the method `aavanam/supplied-vectors/v1`, after the checks of the
 // bytes (IDX-SRC-9 steps 6 and 7).
 //
 // The scores need only the bytes of `vectors`. The order in one score, the membership and the filter need the
-// storage. Thus the search reads the items with the highest scores first. It stops when it has one item more than
-// `offset` and `limit` need: that item shows that the bound stopped the operation (IDX-SRC-6). Each step reads each
-// item of its lowest score, so a later step has only lower scores. The result is the start of the list of a full
-// scan, with the same items in the window and the same envelope status.
-func (s *search) vectors(payload check.Payload) []envelope.Item {
+// storage. Thus the search reads the items with the highest scores first (top). The result is the start of the list
+// of a full scan, with the same items in the window and the same envelope status.
+func (s *search) vectors(payload check.Payload) ([]envelope.Item, bool) {
 	query := make([]int32, s.dimensions)
 	for n, x := range field(s.c.Request, "vector").Arr {
 		query[n] = int32(x.Num)
 	}
-	type score struct{ value, position int32 }
-	scores := make([]score, 0, len(s.units))
+	var scores []score
+	each := func(n int, vector []byte) {
+		if n == 0 { // the store has the bytes, and their size agrees with the number of the items
+			scores = make([]score, 0, len(s.units))
+		}
+		scores = append(scores, score{dot(query, vector), int32(n)})
+	}
+	if offset, _ := window(s.c); offset >= int64(len(s.units)) {
+		each = func(int, []byte) {} // no item is in the window, so the search checks only the form
+	}
 	form := false
-	if !s.c.Vectors(payload, func(data []byte) {
-		form = s.scan(data, query, func(value, position int32) { scores = append(scores, score{value, position}) })
-	}) {
+	if !s.c.Vectors(payload, func(data []byte) { form = s.scan(data, each) }) {
 		panic(envelope.FailRefs([]string{s.index}, "payload_missing"))
 	}
 	if !form {
 		panic(envelope.FailRefs([]string{s.index}, "payload_form"))
 	}
-	checkContext(s.c)
-	slices.SortFunc(scores, func(a, b score) int { return cmp.Compare(b.value, a.value) })
-	checkContext(s.c)
-	needed := int64(len(scores))
-	if offset, limit := window(s.c); offset >= needed {
-		needed = 0 // no item is in the window
-	} else if limit >= 0 && limit < needed-offset {
-		needed = offset + limit + 1
-	}
-	var out []envelope.Item
-	for size := max(int(needed), firstBatch); len(scores) > 0 && int64(len(out)) < needed; size *= 4 {
-		end := min(size, len(scores))
-		for end < len(scores) && scores[end].value == scores[end-1].value {
-			end++
-		}
-		list := make([]scored, end)
-		for n, x := range scores[:end] {
-			list[n] = scored{score: int64(x.value), ref: s.units[x.position].Str}
-		}
-		out = append(out, s.entries(s.candidates(list))...)
-		scores = scores[end:]
-	}
-	return out
+	found, skip := s.top(scores)
+	return s.page(found, skip, nil)
 }
 
 // SemanticSearch is the operation `semantic_search` of the retrieval index profile (IDX-SRC-4 to IDX-SRC-6, IDX-SRC-8
@@ -410,20 +457,20 @@ func SemanticSearch(c *ops.Call) envelope.Envelope {
 	if method != kinds.HashedTerms && method != kinds.SuppliedVectors {
 		ops.FailWith("unsupported", envelope.Reason{Code: "unsupported_profile", Refs: []string{index}, Capabilities: []string{method}})
 	}
-	s := &search{c: c, rc: rc, index: index, snapshot: str(desc, "snapshot")}
-	s.units, s.dimensions = c.Env().VectorItems(desc)
-	if supplied != (method == kinds.SuppliedVectors) || (supplied && (len(field(c.Request, "vector").Arr) != s.dimensions ||
+	if supplied != (method == kinds.SuppliedVectors) || (supplied && (len(field(c.Request, "vector").Arr) != int(field(parameters, "dimensions").Num) ||
 		str(c.Request, "model") != str(field(parameters, "model"), "digest"))) {
 		stop("index_query_mismatch", index)
 	}
-	var entries []envelope.Item
+	s := &search{c: c, rc: rc, index: index, snapshot: str(desc, "snapshot")}
+	s.units, s.dimensions = c.Env().VectorItems(desc) // the first read of the items of the snapshot
+	var items []envelope.Item
+	var bounded bool
 	if supplied {
 		payload, _ := check.PayloadOf(desc, "vectors")
-		entries = s.vectors(payload)
+		items, bounded = s.vectors(payload)
 	} else {
-		entries = s.terms()
+		items, bounded = s.terms()
 	}
-	items, bounded := Page(c, entries)
 	return result(c, rc, items, bounded)
 }
 

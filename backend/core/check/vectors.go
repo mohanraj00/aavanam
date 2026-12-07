@@ -41,10 +41,13 @@ func IsVectorParameters(v jsontext.Value) bool {
 		element.Kind == jsontext.String && element.Str == "int8" && similarity.Kind == jsontext.String && similarity.Str == "dot"
 }
 
-// isVectorsPayload checks the media type and the size of the field `vectors` (IDX-VEC-2).
+// isVectorsPayload checks the media type and the size of the field `vectors` (IDX-VEC-2). It compares the number of
+// the descriptor. A conversion of a number that is too large for an int64 can give a negative value.
 func isVectorsPayload(desc jsontext.Value) bool {
-	vectors, _ := PayloadOf(desc, "vectors")
-	return vectors.MediaType == "application/octet-stream" && vectors.Size <= MaxVectorsBytes
+	vectors, _ := desc.Get("vectors")
+	media, _ := vectors.Get("media_type")
+	size, _ := vectors.Get("size")
+	return media.Str == "application/octet-stream" && size.Num <= MaxVectorsBytes
 }
 
 // Vectors reads the records of the field `vectors` of an index (IDX-VEC-3). `units` is the items of the index in

@@ -2,10 +2,12 @@ package ops
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"slices"
 	"sync"
 
 	"github.com/mohanraj00/aavanam/backend/core/check"
-	"github.com/mohanraj00/aavanam/backend/core/jsontext"
 )
 
 // The limit of the vectors cache of a store, in bytes (Store.VectorsCacheBytes).
@@ -174,11 +176,29 @@ func (v *vectorsCache) get(ctx context.Context, key vectorsKey, epoch, limit int
 	}
 }
 
+// digestPart is the number of bytes of a digest between two checks of the context.
+const digestPart = 1 << 20
+
+// digest is jsontext.Digest for a large payload. At the end of the context, it stops the call.
+func (c *Call) digest(data []byte) string {
+	hash := sha256.New()
+	for part := range slices.Chunk(data, digestPart) {
+		if err := c.Ctx.Err(); err != nil {
+			Raise(err)
+		}
+		hash.Write(part)
+	}
+	return "sha256:" + hex.EncodeToString(hash.Sum(nil))
+}
+
 // Vectors gives the bytes of the field `vectors` of an index to fn. It returns false, with no call of fn, if the
 // bytes are not in the store or if they do not agree with the digest and the size of the descriptor. These are the
 // deferred checks of the descriptor (BUN-IMP-12, IDX-VEC-5). The caller checks first that the index is a member of
 // the read context. fn does not change the bytes, and it does not keep them.
 func (c *Call) Vectors(payload check.Payload, fn func(data []byte)) bool {
+	if payload.Size < 0 || payload.Size > check.MaxVectorsBytes {
+		return false // no bytes agree with this size, and it must not change the count of the cache
+	}
 	cache, key := c.Store.vectors, vectorsKey{payload.Digest, payload.Size}
 	limit := c.Store.VectorsCacheBytes
 	if limit == 0 {
@@ -186,7 +206,7 @@ func (c *Call) Vectors(payload check.Payload, fn func(data []byte)) bool {
 	}
 	entry, ok := cache.get(c.Ctx, key, c.epoch, max(limit, MinVectorsCacheBytes), func() ([]byte, bool) {
 		data, ok := c.S.Blob(key.digest)
-		if !ok || int64(len(data)) != key.size || jsontext.Digest(data) != key.digest {
+		if !ok || int64(len(data)) != key.size || c.digest(data) != key.digest {
 			return nil, false
 		}
 		return data, true

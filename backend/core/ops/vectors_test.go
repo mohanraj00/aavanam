@@ -4,11 +4,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"math/rand/v2"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/mohanraj00/aavanam/backend/core/check"
+	"github.com/mohanraj00/aavanam/backend/core/jsontext"
 )
 
 // get runs vectorsCache.get and returns its storage fault.
@@ -186,5 +190,59 @@ func TestVectorsCacheDeadlineAndRemoval(t *testing.T) {
 	cache.release(small, after)
 	if cache.bytes != 4 {
 		t.Errorf("the cache counts %d bytes, not 4", cache.bytes)
+	}
+}
+
+// held is a session with one payload. `during` runs while a call loads the payload.
+type held struct {
+	Session
+	data   []byte
+	during func()
+}
+
+func (h held) Blob(string) ([]byte, bool) {
+	h.during()
+	return h.data, h.data != nil
+}
+
+// A size that is not a size of IDX-VEC-2 does not change the count of the cache, and it gives no bytes (BUN-IMP-12).
+func TestVectorsSizeOutsideTheRange(t *testing.T) {
+	for _, size := range []int64{math.MinInt64, -1, check.MaxVectorsBytes + 1, math.MaxInt64} {
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel() // a call that waits for room stops
+		store := New(Writer, nil, NewRegistry())
+		loads := 0
+		call := &Call{Ctx: ctx, Store: store, S: held{during: func() { loads++ }}}
+		var fault any
+		found := false
+		func() {
+			defer func() { fault = recover() }()
+			found = call.Vectors(check.Payload{Digest: "d", Size: size}, func([]byte) {})
+		}()
+		if found || fault != nil || loads != 0 || store.vectors.bytes != 0 {
+			t.Errorf("the size %d: %t, %v, %d loads", size, found, fault, loads)
+		}
+	}
+}
+
+// A context that ends during a load stops the digest of the bytes. The call does not use the bytes, the cache does not
+// keep them, and the next call loads them.
+func TestVectorsDigestStopsAtTheDeadline(t *testing.T) {
+	data := make([]byte, 3<<20)
+	payload := check.Payload{Digest: jsontext.Digest(data), Size: int64(len(data))}
+	ctx, cancel := context.WithCancel(context.Background())
+	store := New(Writer, nil, NewRegistry())
+	uses := 0
+	var fault any
+	func() {
+		defer func() { fault = recover() }()
+		(&Call{Ctx: ctx, Store: store, S: held{data: data, during: cancel}}).Vectors(payload, func([]byte) { uses++ })
+	}()
+	if f, ok := fault.(*Fault); !ok || !errors.Is(f.Err, context.Canceled) || uses != 0 || store.vectors.bytes != 0 || len(store.vectors.entries) != 0 {
+		t.Errorf("a load that stops: %v, %d uses, %d bytes", fault, uses, store.vectors.bytes)
+	}
+	next := &Call{Ctx: context.Background(), Store: store, S: held{data: data, during: func() {}}}
+	if !next.Vectors(payload, func([]byte) { uses++ }) || uses != 1 || store.vectors.bytes != int64(len(data)) {
+		t.Errorf("the next load: %d uses, %d bytes", uses, store.vectors.bytes)
 	}
 }

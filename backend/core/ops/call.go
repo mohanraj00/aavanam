@@ -386,8 +386,11 @@ func (rc *ReadContext) HasEach(refs []string) map[string]bool {
 		}
 	}
 	if rc.Layer != "" {
-		for ref := range rc.Excluded() {
-			delete(out, ref)
+		excluded := rc.Excluded()
+		for ref := range out { // the list can be much shorter than the excluded objects
+			if _, has := excluded[ref]; has {
+				delete(out, ref)
+			}
 		}
 	}
 	return out
