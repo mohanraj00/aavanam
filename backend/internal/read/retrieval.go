@@ -67,6 +67,7 @@ func unitBuckets(c *ops.Call, units []string, dimensions uint32, isMember func(r
 	for _, unit := range units {
 		stack := []string{unit}
 		for len(stack) > 0 {
+			checkContext(c) // the union of the sets of shared texts does no storage read
 			ref := stack[len(stack)-1]
 			if _, done := memo[ref]; done {
 				stack = stack[:len(stack)-1]
@@ -181,6 +182,7 @@ type search struct {
 // that is not a member of the read context, for example a removed or a replaced unit, is not a candidate
 // (IDX-SRC-10).
 func (s *search) candidates(list []scored) []scored {
+	checkContext(s.c)
 	refs := make([]string, len(list))
 	for n, x := range list {
 		refs[n] = x.ref
@@ -189,6 +191,7 @@ func (s *search) candidates(list []scored) []scored {
 	s.c.Preload(slices.DeleteFunc(refs, func(ref string) bool { return !members[ref] }))
 	out := make([]scored, 0, len(list))
 	for _, x := range list {
+		checkContext(s.c) // the descriptors can come from the cache
 		if !members[x.ref] {
 			continue
 		}
@@ -200,12 +203,25 @@ func (s *search) candidates(list []scored) []scored {
 		x.noID, x.id = !has, id.Str
 		out = append(out, x)
 	}
-	slices.SortFunc(out, order)
+	s.sort(out)
 	return out
+}
+
+// sort puts candidates in the order of IDX-SRC-6. Many items can have one score, and then the sort compares their
+// logical IDs. Thus it checks the context one time for each 65536 comparisons.
+func (s *search) sort(list []scored) {
+	compared := 0
+	slices.SortFunc(list, func(a, b scored) int {
+		if compared++; compared%(1<<16) == 0 {
+			checkContext(s.c)
+		}
+		return order(a, b)
+	})
 }
 
 // entries returns the items of the candidates, in their order (IDX-SRC-10, IDX-SRC-5).
 func (s *search) entries(found []scored) []envelope.Item {
+	checkContext(s.c)
 	item := func(x scored) envelope.Item {
 		return item(m("ref", jsontext.S(x.ref)), m("kind", jsontext.S("knowledge-unit")), m("logical_id", nullableID(x)),
 			m("snapshot", jsontext.S(s.snapshot)), m("index", jsontext.S(s.index)), m("score", num(x.score)))
@@ -246,6 +262,7 @@ func (s *search) terms() []envelope.Item {
 	}
 	units := make([]string, 0, len(s.units))
 	for _, unit := range s.units {
+		checkContext(s.c)
 		if isMember(unit.Str) { // IDX-SRC-10
 			units = append(units, unit.Str)
 		}
@@ -254,6 +271,7 @@ func (s *search) terms() []envelope.Item {
 	var absent []string
 	sets := unitBuckets(s.c, units, dimensions, isMember)
 	for _, unit := range units {
+		checkContext(s.c)
 		if !sets[unit].ok {
 			absent = append(absent, unit) // IDX-SRC-4: no score from a part of the texts
 			continue
@@ -287,6 +305,22 @@ func dot(query []int32, vector []byte) int32 {
 	return sum
 }
 
+// scanPart is the number of bytes of `vectors` that a search scans between two checks of its context. It is larger
+// than one record of the largest dimensions (IDX-VEC-1, IDX-VEC-3).
+const scanPart = 1 << 20
+
+// scan gives the score and the position of each item to each. It returns false if the bytes do not have the form of
+// IDX-VEC-3. At the end of the context, it stops the call: the cache releases the bytes and keeps them.
+func (s *search) scan(data []byte, query []int32, each func(score, position int32)) bool {
+	part := scanPart / (sha256.Size + s.dimensions)
+	return check.Vectors(data, s.units, s.dimensions, func(n int, vector []byte) {
+		if n%part == 0 {
+			checkContext(s.c)
+		}
+		each(dot(query, vector), int32(n))
+	})
+}
+
 // firstBatch is the least number of items that the search reads from the storage in its first step.
 const firstBatch = 64
 
@@ -307,16 +341,16 @@ func (s *search) vectors(payload check.Payload) []envelope.Item {
 	scores := make([]score, 0, len(s.units))
 	form := false
 	if !s.c.Vectors(payload, func(data []byte) {
-		form = check.Vectors(data, s.units, s.dimensions, func(n int, vector []byte) {
-			scores = append(scores, score{dot(query, vector), int32(n)})
-		})
+		form = s.scan(data, query, func(value, position int32) { scores = append(scores, score{value, position}) })
 	}) {
 		panic(envelope.FailRefs([]string{s.index}, "payload_missing"))
 	}
 	if !form {
 		panic(envelope.FailRefs([]string{s.index}, "payload_form"))
 	}
+	checkContext(s.c)
 	slices.SortFunc(scores, func(a, b score) int { return cmp.Compare(b.value, a.value) })
+	checkContext(s.c)
 	needed := int64(len(scores))
 	if offset, limit := window(s.c); offset >= needed {
 		needed = 0 // no item is in the window
