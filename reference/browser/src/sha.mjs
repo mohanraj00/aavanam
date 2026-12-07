@@ -13,22 +13,15 @@ const K256 = new Uint32Array([
   0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
 ]);
 
-function padded(data, block, lengthBytes) {
-  const bits = BigInt(data.length) * 8n;
-  const total = Math.ceil((data.length + 1 + lengthBytes) / block) * block;
-  const out = new Uint8Array(total);
-  out.set(data);
-  out[data.length] = 0x80;
-  for (let k = 0; k < 16 && k < lengthBytes; k++) out[total - 1 - k] = Number((bits >> BigInt(8 * k)) & 0xffn);
-  return out;
+export function sha256(data) {
+  return sha256Chunks([data]);
 }
 
-export function sha256(data) {
-  const m = padded(data, 64, 8);
+// Process each complete block in place. Only a block that spans chunks and the padding need a copy.
+export function sha256Chunks(chunks) {
   const h = new Uint32Array([0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19]);
   const w = new Uint32Array(64);
-  const view = new DataView(m.buffer);
-  for (let off = 0; off < m.length; off += 64) {
+  const compress = (view, off) => {
     for (let t = 0; t < 16; t++) w[t] = view.getUint32(off + 4 * t);
     for (let t = 16; t < 64; t++) {
       const a = w[t - 15];
@@ -49,7 +42,34 @@ export function sha256(data) {
       d = c; c = b; b = a; a = (t1 + t2) | 0;
     }
     h[0] += a; h[1] += b; h[2] += c; h[3] += d; h[4] += e; h[5] += f; h[6] += g; h[7] += hh;
+  };
+  const tail = new Uint8Array(64);
+  const last = new DataView(tail.buffer);
+  let kept = 0;
+  let length = 0n;
+  for (const chunk of chunks) {
+    length += BigInt(chunk.length);
+    let at = 0;
+    if (kept) {
+      at = Math.min(64 - kept, chunk.length);
+      tail.set(chunk.subarray(0, at), kept);
+      kept += at;
+      if (kept < 64) continue;
+      compress(last, 0);
+    }
+    const view = new DataView(chunk.buffer, chunk.byteOffset, chunk.byteLength);
+    for (; at + 64 <= chunk.length; at += 64) compress(view, at);
+    kept = chunk.length - at;
+    tail.set(chunk.subarray(at));
   }
+  tail[kept] = 0x80;
+  tail.fill(0, kept + 1);
+  if (kept >= 56) {
+    compress(last, 0);
+    tail.fill(0);
+  }
+  last.setBigUint64(56, length * 8n);
+  compress(last, 0);
   const out = new Uint8Array(32);
   const ov = new DataView(out.buffer);
   for (let k = 0; k < 8; k++) ov.setUint32(4 * k, h[k]);

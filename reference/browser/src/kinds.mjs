@@ -9,6 +9,7 @@ export const SIGNED_PROFILE = 'aavanam/signed-bundle/v1';
 // The profiles that a store can declare (LYR-PRF-1, IDX-PRF-1, SGN-PRF-1)
 export const PROFILES = [LAYER_PROFILE, INDEX_PROFILE, SIGNED_PROFILE];
 export const HASHED_TERMS = 'aavanam/hashed-terms/v1';
+export const SUPPLIED_VECTORS = 'aavanam/supplied-vectors/v1';
 export const REF_TYPES = ['ref', 'ref-map'];
 export const SETS = ['0..n', '1..n']; // sets of KND-SCH-5; a count with 'list' keeps its order
 

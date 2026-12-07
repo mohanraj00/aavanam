@@ -4,12 +4,14 @@
 // The store has one SQLite connection, and it runs one call at a time. The caller gives the connection
 // (db.mjs) and the bytes. The store makes no network call, and it has no signing key.
 
-import { canonical, detached, digest, FormError, isDigest, isObject, obj, parse, revision } from './jsontext.mjs';
+import { canonical, detached, digest, FormError, hex, isDigest, isObject, obj, parse, revision } from './jsontext.mjs';
+import { sha256Chunks } from './sha.mjs';
 import * as d from './descriptors.mjs';
 import { INDEX_PROFILE, LAYER_PROFILE, PROFILES, SIGNED_PROFILE } from './kinds.mjs';
 import {
-  envelope, fail, failList, Failure, firstStatus, Pending, form, isCount, isRefs, isStr, isText, item, ok, reason,
-  refused, RESERVED, strict, summary, Unparsed,
+  base64Chunks, base64Size, envelope, fail, failList, Failure, firstStatus, Pending, form, isCount, isRefs, isStr,
+  isText, item, ok, reason,
+  refused, RESERVED, strict, summary, Unparsed, validSurrogates,
 } from './common.mjs';
 
 const { has } = d;
@@ -116,7 +118,7 @@ export class Store {
     if (data !== null && this.db.get('SELECT 1 FROM deferred WHERE ref = ? LIMIT 1', [ref])) {
       const desc = this.descriptor(ref);
       const lookup = (r) => this.descriptor(r);
-      const dataOf = (k) => this.rawBlob(k);
+      const dataOf = (k) => k === key ? data : this.rawBlob(k);
       try {
         stepPayloads(desc, lookup, dataOf, false);
         stepContent(desc, lookup, dataOf, false);
@@ -269,6 +271,7 @@ export class Store {
   contextOf(request) {
     const context = request.context;
     if (typeof context !== 'string') throw fail('field_type');
+    if (!validSurrogates(context) || context.includes('\0')) throw fail('context_expired');
     // The members of a context do not change after the open (CTX-OPN-2, BUN-UPD-3, CTX-LIF-6), so one read is
     // enough. endContexts and a rollback remove the entry.
     let entry = this.contexts.get(context);
@@ -289,7 +292,11 @@ export class Store {
   // The reason code of a reference that is not in the read context (QRY-GET-2, CTX-OPN-4, LYR-ISO-2).
   locate(ref, members) {
     if (members.has(ref)) return null;
-    return this.descriptor(ref) && members.view === null ? 'not_in_context' : 'unknown_ref';
+    return members.view === null && this.descriptor(ref) ? 'not_in_context' : 'unknown_ref';
+  }
+
+  contextRoots(context) {
+    return JSON.parse(this.db.get('SELECT roots FROM contexts WHERE id = ?', [context])[0]);
   }
 
   // The time of the store clock plus a number of seconds, in a form whose string order is the time order.
@@ -314,6 +321,15 @@ export class Store {
     if (desc.scope !== layer.scope) return refused(['layer_scope_mismatch'], [ref]);
     const base = root.status === 'ok' ? this.descriptor(root.ref) : null;
     if (base && (base.kind !== 'snapshot' || base.collection !== desc.base)) return refused(['layer_base_mismatch'], [ref]);
+    return ok({ ref });
+  }
+
+  // IDX-LAY-2: check the snapshot only after the reference and kind checks.
+  indexItem(ref, root) {
+    const index = this.descriptor(ref);
+    if (index === null) return refused(['unknown_ref'], [ref]);
+    if (index.kind !== 'retrieval-index') return refused(['unsupported_target_kind'], [ref]);
+    if (root.status === 'ok' && index.snapshot !== root.ref) return refused(['index_stale'], [ref, root.ref]);
     return ok({ ref });
   }
 
@@ -392,13 +408,17 @@ export class Store {
 
   // The request form of open_context: CTX-OPN-5, in order, with one reason for each affected value.
   openForm(request) {
-    const fields = ['roots', 'heads', 'skew_policy', 'capabilities', 'life', ...(this.profiles.includes(LAYER_PROFILE) ? ['layer'] : [])];
+    const fields = ['roots', 'heads', 'skew_policy', 'capabilities', 'life'];
+    if (this.profiles.includes(LAYER_PROFILE)) {
+      fields.push('layer');
+      if (this.profiles.includes(INDEX_PROFILE)) fields.push('indexes'); // IDX-LAY-1
+    }
     const unknown = Object.keys(request).filter((f) => !fields.includes(f));
     if (unknown.length) throw failList(unknown.map(() => 'unknown_field'));
-    const types = ['roots', 'heads', 'capabilities'].filter((f) => has(request, f) && !Array.isArray(request[f]));
+    const types = ['roots', 'heads', 'capabilities', 'indexes'].filter((f) => has(request, f) && !Array.isArray(request[f]));
     if (has(request, 'skew_policy') && !SKEW_POLICIES.includes(request.skew_policy)) types.push('skew_policy');
     if (has(request, 'life') && !isCount(request.life, 1)) types.push('life'); // CTX-LIF-1
-    const tests = { roots: isDigest, heads: isStr, capabilities: isStr };
+    const tests = { __proto__: null, roots: isDigest, heads: isStr, capabilities: isStr, indexes: isDigest };
     for (const [f, test] of Object.entries(tests)) {
       if (Array.isArray(request[f]) && has(request, f)) for (const v of request[f]) if (!test(v)) types.push(v);
     }
@@ -409,14 +429,11 @@ export class Store {
     const heads = has(request, 'heads') ? request.heads : [];
     const counts = roots.length || heads.length ? [] : ['roots'];
     const caps = has(request, 'capabilities') ? request.capabilities : [];
-    const repeats = heads.length - new Set(heads).size + caps.length - new Set(caps).size;
+    const indexes = has(request, 'indexes') ? request.indexes : [];
+    const repeats = [heads, caps, indexes].reduce((n, list) => n + list.length - new Set(list).size, 0);
     if (has(request, 'layer') && !counts.length && roots.length + heads.length !== 1) counts.push('layer');
-    if (counts.length || repeats) throw fail(...Array(counts.length + repeats).fill('field_count'));
-  }
-
-  // A layered context of the bundle model has the members of LYR-OPN-3; a plain context has the closure.
-  contextClosure(resolved, layer) {
-    return layer ? this.layered(resolved[0], layer.ref) : this.closure(resolved);
+    if (has(request, 'indexes') && !has(request, 'layer')) counts.push('indexes');
+    if (counts.length || repeats) throw failList(Array(counts.length + repeats).fill('field_count'));
   }
 }
 
@@ -437,8 +454,10 @@ operations.open_context = function openContext(request) {
   }
   for (const _ of heads) items.push(refused(['no_head'])); // CTX-VIW-2: a device store has no catalog head
   const resolved = items.filter((i) => i.status === 'ok').map((i) => i.ref);
-  const layer = request.layer;
+  const layer = has(request, 'layer') ? request.layer : null;
+  const indexes = has(request, 'indexes') ? request.indexes : [];
   if (layer) items.push(this.layerItem(layer, items[0])); // LYR-OPN-2
+  for (const ref of indexes) items.push(this.indexItem(ref, items[0])); // IDX-LAY-2
   this.composed(items);
   if (items.every((i) => i.status === 'ok') && (request.skew_policy ?? 'reject') === 'reject') this.skewed(items);
   const [status, reasons] = summary(items, 'open_context');
@@ -446,7 +465,11 @@ operations.open_context = function openContext(request) {
   for (const i of items) i.removed = []; // REL-RMV-9: a device store has no removal record
   const context = 'ctx:' + crypto.randomUUID().replaceAll('-', '');
   const view = layer ? [resolved[0], layer.ref] : null;
-  const closure = this.contextClosure(resolved, layer);
+  const closure = view ? this.layered(...view) : this.closure(resolved);
+  for (const ref of indexes) {
+    resolved.push(ref); // IDX-LAY-5: each index is a base root for a delta.
+    closure.add(ref); // IDX-LAY-3: only the index itself is a member.
+  }
   const expires = has(request, 'life') ? this.now(request.life) : null; // CTX-LIF-1
   this.transaction(() => {
     this.db.run('INSERT INTO contexts VALUES (?, ?, ?)', [context, JSON.stringify(resolved), JSON.stringify(d.sortedCp(capabilities))]);
@@ -490,17 +513,21 @@ export function stepReferences(desc, lookup, dataOf, incomplete) {
 
 // STS-MAL-3 step 5 (KND-OPQ-1). Defer only absent withheld bytes (BUN-IMP-9). `hashes` is a Map that keeps
 // the computed digest of each key for one batch, so many descriptors of one payload hash its bytes one time.
-export function stepPayloads(desc, lookup, dataOf, incomplete, withheld = new Set(), hashes = new Map()) {
-  const hashOf = (key) => {
-    if (!hashes.has(key)) hashes.set(key, digest(dataOf(key)));
+export function stepPayloads(desc, lookup, sourceOf, incomplete, withheld = new Set(), hashes = new Map()) {
+  const hashOf = (key, data) => {
+    if (!hashes.has(key)) {
+      // BUN-MAN-1: hash base64 in parts. Allocate the full payload only after the size check.
+      hashes.set(key, typeof data === 'string' ? 'sha256:' + hex(sha256Chunks(base64Chunks(data))) : digest(data));
+    }
     return hashes.get(key);
   };
-  const objects = d.payloads(desc).filter((p) => !withheld.has(p.digest) || dataOf(p.digest) !== null);
-  const missing = objects.filter((p) => dataOf(p.digest) === null);
+  const objects = d.payloads(desc).map((p) => [p, sourceOf(p.digest)])
+    .filter(([p, data]) => !withheld.has(p.digest) || data !== null);
+  const missing = objects.filter(([, data]) => data === null);
   if (missing.length) throw new d.Refusal(missing.map(() => (incomplete ? 'bundle_incomplete' : 'payload_missing')));
-  const wrong = objects.filter((p) => hashOf(p.digest) !== p.digest);
+  const wrong = objects.filter(([p, data]) => hashOf(p.digest, data) !== p.digest);
   if (wrong.length) throw new d.Refusal(wrong.map(() => 'digest_mismatch'));
-  const sizes = objects.filter((p) => dataOf(p.digest).length !== p.size);
+  const sizes = objects.filter(([p, data]) => (typeof data === 'string' ? base64Size(data) : data.length) !== p.size);
   if (sizes.length) throw new d.Refusal(sizes.map(() => 'size_mismatch'));
 }
 
@@ -537,9 +564,24 @@ export function stepContent(desc, lookup, dataOf, incomplete, withheld = new Set
   }
 }
 
+// IDX-VEC-4 and IDX-VEC-5: step 6 for an import. A later write of the bytes checks the digest
+// and size of a withheld payload. The search checks its form when it uses the bytes.
+export function stepVectors(desc, lookup, dataOf, sourceOf = dataOf) {
+  if (desc.kind !== 'retrieval-index' || !has(desc, 'vectors')) return;
+  const key = desc.vectors.digest;
+  const source = sourceOf(key);
+  if (source === null) return;
+  const units = lookup(desc.snapshot).units ?? [];
+  const { dimensions } = desc.parameters;
+  if (desc.vectors.size !== units.length * (d.VECTOR_KEY_BYTES + dimensions)
+      || !d.vectorForm(typeof source === 'string' ? dataOf(key) : source, units, dimensions)) {
+    throw new d.Refusal(['payload_form']);
+  }
+}
+
 // Check each descriptor text in the steps of STS-MAL-3. Return a normal descriptor or a refused item for each.
 // A device store has no section, so the step of PUB-SEC-3 does not apply.
-Store.prototype.checkBatch = function checkBatch(texts, data, incomplete, withheld = new Set()) {
+Store.prototype.checkBatch = function checkBatch(texts, sourceOf, dataOf, incomplete, withheld = new Set()) {
   const out = [];
   const batch = new Map();
   for (const text of texts) {
@@ -553,18 +595,17 @@ Store.prototype.checkBatch = function checkBatch(texts, data, incomplete, withhe
     }
   }
   const lookup = (ref) => batch.get(ref) ?? this.descriptor(ref);
-  const dataOf = (key) => (data.has(key) ? data.get(key) : this.rawBlob(key));
   const hashes = new Map(); // the bytes of a key do not change in the batch
   out.forEach((desc, n) => {
     if (isResult(desc)) return;
-    for (const step of [stepReferences, stepPayloads, stepContent]) {
-      try {
-        step(desc, lookup, dataOf, incomplete, withheld, hashes);
-      } catch (e) {
-        if (!(e instanceof d.Refusal)) throw e;
-        out[n] = refused(e.codes, e.refs);
-        break;
-      }
+    try {
+      stepReferences(desc, lookup, dataOf, incomplete);
+      stepPayloads(desc, lookup, sourceOf, incomplete, withheld, hashes);
+      stepContent(desc, lookup, dataOf, incomplete, withheld);
+      stepVectors(desc, lookup, dataOf, sourceOf);
+    } catch (e) {
+      if (!(e instanceof d.Refusal)) throw e;
+      out[n] = refused(e.codes, e.refs);
     }
   });
   return out;

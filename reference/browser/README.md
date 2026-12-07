@@ -10,16 +10,25 @@ The reader is a device store of document 11 with no local output store (BUN-IMP-
 - `declare_statement_root` and `rotate_statement_keys` (document 26, profile `aavanam/signed-bundle/v1`);
 - `activate_set` and `active_set` (BUN-SET), with the requirement check of SGN-SET-3;
 - `gc_collect`, with the retained roots of BUN-RMV-4 (rules 1, 3 and 4: the reader has no local output store);
-- `open_context` and `close_context` (document 08);
-- `get`, `read`, `search_text`, `list_items` and `query_data` (documents 09 and 20).
+- `open_context` and `close_context` (document 08), with `layer` when the store declares the layer profile (document 23);
+- `get`, `read`, `search_text`, `list_items` and `query_data` (documents 09 and 20);
+- `semantic_search` when the store declares `aavanam/semantic-index/v1` (document 24).
 
 `put`, `create_snapshot`, `create_candidate` and `publish` give `read_only_store` (BUN-IMP-6). Each other operation of the base profile gives `unsupported_operation`: for example the locks, `export` and `evidence`. A device store has one local output store, so the reader is not a complete device store. It does not declare the layout profile `aavanam/device-sqlite/v1` (DEV-LAY-1).
 
-The file `passing.txt` names the conformance vectors that the reader passes. The browser job of CI runs them in headless Chrome.
+The file `passing.txt` names the conformance vectors that the reader passes. The browser job of CI runs them in headless Chrome. Each listed vector has a step on the device store.
 
 The vectors `migration/device-read-only-*` and `migration/output-read-only-*` are not in the list. Each one opens a device store from the stored form of an earlier release, the two SQLite files of DEV-LAY-1, in read-only mode (DEV-RO-1). The reader has no such stored form, so its driver gives `restored: false` for `restore`, and the store cannot get to read-only mode.
 
 The guide [docs/how-to/read-in-a-browser.md](../../docs/how-to/read-in-a-browser.md) gives the procedure. The size and speed note is in [bench/README.md](bench/README.md).
+
+## Retrieval indexes
+
+- Declare the retrieval index profile when you open the store. Import an index with its snapshot. Use the index as an `open_context` root, or declare both the retrieval index and layer profiles and name it in `indexes` with `layer`. Each named index must refer to the base snapshot. The search can give kept base units. Replaced units and units that only the layer has give no item.
+- For `aavanam/hashed-terms/v1`, send `query` with 1 to 1024 Unicode scalar values and 1 to 32 words. A descriptor can set 1 to 65536 buckets. For `aavanam/supplied-vectors/v1`, send `vector` with 1 to 4096 signed integers from -128 to 127. The length must equal the dimensions of the index. Send `model` with the exact digest or version text from the descriptor. Model text has 1 to 256 Unicode scalar values.
+- Each import checks the descriptor and the record form of the supplied vectors. The descriptor limit and binary record form are in IDX-VEC-2 to IDX-VEC-4. If the bytes are withheld and absent, the search checks the form when the bytes become available.
+- A search accepts `filter`, `offset` and `limit`. Scores sort highest first. For equal scores, the reader sorts by logical ID, with units without a logical ID last, then by reference. The result gives locations and scores.
+- An open context retains each member for `gc_collect`, including each named index. GC follows the references from each retained root and keeps its payload bytes. This closure can include base units that the layer replaces. The read view stays the same. A closed or expired context gives no retained roots (CTX-LIF-6, BUN-RMV-4).
 
 ## Use
 

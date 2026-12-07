@@ -30,6 +30,7 @@ function isTime(value) {
 // The bytes of a value that is the base64 encoding of `size` bytes, or null. The text is the encoding of its
 // bytes, so a text with unused bits that are not 0 gives null (SGN-SIG-3).
 function coded(value, size) {
+  if (typeof value !== 'string' || value.length !== 4 * Math.ceil(size / 3)) return null;
   const data = fromB64(value);
   return data !== null && data.length === size && toB64(data) === value ? data : null;
 }

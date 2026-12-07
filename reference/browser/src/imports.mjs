@@ -5,9 +5,9 @@ import { canonical, decode, detached, digest, FormError, isDigest, isObject, par
 import * as d from './descriptors.mjs';
 import { SIGNED_PROFILE } from './kinds.mjs';
 import {
-  concat, encodeUtf8, envelope, fail, firstStatus, isCount, isFilter, isRefs, isTextMedia, ok, refused, unb64,
+  base64Size, concat, encodeUtf8, envelope, fail, firstStatus, isCount, isFilter, isRefs, isTextMedia, ok, refused, unb64,
 } from './common.mjs';
-import { isResult, operations, stepContent, stepPayloads, Store } from './store.mjs';
+import { isResult, operations, stepContent, stepPayloads, stepVectors, Store } from './store.mjs';
 import * as reads from './reads.mjs';
 
 const { has, keysAre } = d;
@@ -59,10 +59,12 @@ export function rawParts(bytes, signed) {
     && entries.every((e) => keysAre(e, ['digest', 'size']) && isDigest(e.digest) && isCount(e.size) && e.size < RAW_SIZE)
     && unique(digests) && !(manifest.withheld ?? []).some((w) => payloads.has(w)))) throw fail('field_type'); // step 2
   const data = new Map();
+  const shared = typeof SharedArrayBuffer !== 'undefined' && bytes.buffer instanceof SharedArrayBuffer;
   let at = end + 1;
   for (const e of entries) { // step 3
     if (bytes.length - at < e.size) throw fail('field_type');
-    const piece = bytes.slice(at, at + e.size);
+    const view = bytes.subarray(at, at + e.size);
+    const piece = shared ? new Uint8Array(view) : view; // A different thread can change shared bytes.
     at += e.size;
     if (digest(piece) !== e.digest) throw fail('digest_mismatch');
     data.set(e.digest, piece);
@@ -106,7 +108,7 @@ Store.prototype.deferredRefs = function deferredRefs(key) {
 
 // Check stored descriptors before new bytes arrive, with the original batch (BUN-IMP-10).
 Store.prototype.deferredFailures = function deferredFailures(objects, blobs) {
-  const fresh = new Map([...blobs].filter(([k]) => this.rawBlob(k) === null));
+  const fresh = new Map([...blobs].filter(([k]) => !this.db.get('SELECT 1 FROM blobs WHERE digest = ?', [k])));
   const lookup = (r) => objects.get(r) ?? this.descriptor(r);
   const dataOf = (k) => (fresh.has(k) ? fresh.get(k) : this.rawBlob(k));
   const hashes = new Map();
@@ -159,6 +161,7 @@ Store.prototype.write = function write(objects, blobs, withheld, imported, requi
         try {
           stepPayloads(desc, lookup, dataOf, true, withheld, hashes);
           stepContent(desc, lookup, dataOf, true, withheld);
+          stepVectors(desc, lookup, dataOf);
         } catch (e) {
           if (!(e instanceof d.Refusal)) throw e;
           found.set(ref, e.codes);
@@ -195,23 +198,23 @@ Store.prototype.write = function write(objects, blobs, withheld, imported, requi
 };
 
 // Write the batch if each descriptor passed, or return the refusal (STS-ENV-5, STS-MAL-2).
-Store.prototype.commitBatch = function commitBatch(checked, data, whole = [], withheld = new Set(), imported = null, requirement = null) {
+Store.prototype.commitBatch = function commitBatch(checked, data, bytesOf, whole, withheld, imported, requirement) {
   const bad = [...checked.filter(isResult), ...whole];
   if (bad.length) {
     const [status, reasons] = firstStatus(bad);
-    return { status, reasons, items: checked.map((c) => (isResult(c) ? c : refused(['batch_aborted']))) };
+    return { __proto__: null, status, reasons, items: checked.map((c) => (isResult(c) ? c : refused(['batch_aborted']))) };
   }
   const objects = new Map(checked.map((c) => [revision(c), c]));
   const blobs = new Map();
-  for (const c of checked) for (const p of d.payloads(c)) if (data.has(p.digest)) blobs.set(p.digest, data.get(p.digest));
+  for (const c of checked) for (const p of d.payloads(c)) if (data.has(p.digest)) blobs.set(p.digest, bytesOf(p.digest));
   try {
     this.write(objects, blobs, withheld, imported, requirement);
   } catch (e) {
     if (!(e instanceof DeferredFailure)) throw e; // STS-ENV-4: the store did not change
     const again = checked.map((c) => (e.found.has(revision(c)) ? refused(e.found.get(revision(c))) : c));
-    return this.commitBatch(again, data, whole);
+    return this.commitBatch(again, data, bytesOf, whole, withheld, imported, requirement);
   }
-  return { status: 'ok', reasons: [], items: checked.map((c) => ok({ ref: revision(c) })) };
+  return { __proto__: null, status: 'ok', reasons: [], items: checked.map((c) => ok({ ref: revision(c) })) };
 };
 
 operations.import = function importBundle(request) {
@@ -224,13 +227,21 @@ operations.import = function importBundle(request) {
   } else {
     bundle = request.bundle;
     if (!(Object.keys(request).length === 1 && has(request, 'bundle') && isManifest(bundle, BUNDLE_FORMAT, signed)
-      && isObject(bundle.payloads) && Object.keys(bundle.payloads).every(isDigest)
+      && isObject(bundle.payloads) && Object.entries(bundle.payloads).every(([key, value]) => isDigest(key) && base64Size(value) >= 0)
       && !(bundle.withheld ?? []).some((w) => has(bundle.payloads, w)))) throw fail('field_type'); // BUN-IMP-1, BUN-MAN-1
-    data = new Map(Object.keys(bundle.payloads).map((k) => [k, unb64(bundle.payloads[k])]));
+    data = new Map(Object.entries(bundle.payloads));
   }
   if (signed) this.statementChecks(bundle); // SGN-IMP-2: before the store reads a descriptor (SGN-IMP-3)
   const withheld = new Set(bundle.withheld ?? []); // BUN-IMP-9
-  const checked = this.checkBatch(bundle.descriptors, data, true, withheld);
+  const sourceOf = (key) => data.get(key) ?? this.rawBlob(key);
+  const bytesOf = (key) => {
+    const value = sourceOf(key);
+    if (typeof value !== 'string') return value;
+    const bytes = unb64(value);
+    data.set(key, bytes);
+    return bytes;
+  };
+  const checked = this.checkBatch(bundle.descriptors, sourceOf, bytesOf, true, withheld);
   const present = revisions(bundle.descriptors); // a root with a failed check is present (BUN-IMP-2)
   let absent;
   if (has(bundle, 'base')) { // BUN-DLT-4: the store has each base root, and each root that the bundle does not have
@@ -244,7 +255,7 @@ operations.import = function importBundle(request) {
   }
   const statement = bundle.statement;
   const requirement = statement !== undefined ? signedHooks.requirement(statement) : null;
-  const out = this.commitBatch(checked, data, absent, withheld, bundle.roots, requirement);
+  const out = this.commitBatch(checked, data, bytesOf, absent, withheld, bundle.roots, requirement);
   if (out.status !== 'ok') return envelope('import', out.status, out.reasons, []); // BUN-IMP-4
   return envelope('import', 'ok', [], out.items);
 };
