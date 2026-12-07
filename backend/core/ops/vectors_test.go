@@ -225,21 +225,36 @@ func TestVectorsSizeOutsideTheRange(t *testing.T) {
 	}
 }
 
-// A context that ends during a load stops the digest of the bytes. The call does not use the bytes, the cache does not
-// keep them, and the next call loads them.
+// second is a context that is past its deadline from its second check.
+type second struct {
+	context.Context
+	checks int
+}
+
+func (s *second) Err() error {
+	if s.checks++; s.checks >= 2 {
+		return context.DeadlineExceeded
+	}
+	return nil
+}
+
+// A context that ends during the digest of the bytes stops the load at the next part of the digest. The bytes have 3
+// parts, and the load stops before the second part. The call does not use the bytes, the cache releases their room and
+// does not keep them, and the next call loads them.
 func TestVectorsDigestStopsAtTheDeadline(t *testing.T) {
 	data := make([]byte, 3<<20)
 	payload := check.Payload{Digest: jsontext.Digest(data), Size: int64(len(data))}
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx := &second{Context: context.Background()}
 	store := New(Writer, nil, NewRegistry())
-	uses := 0
+	uses, reserved := 0, int64(0)
 	var fault any
 	func() {
 		defer func() { fault = recover() }()
-		(&Call{Ctx: ctx, Store: store, S: held{data: data, during: cancel}}).Vectors(payload, func([]byte) { uses++ })
+		(&Call{Ctx: ctx, Store: store, S: held{data: data, during: func() { reserved = store.vectors.bytes }}}).Vectors(payload, func([]byte) { uses++ })
 	}()
-	if f, ok := fault.(*Fault); !ok || !errors.Is(f.Err, context.Canceled) || uses != 0 || store.vectors.bytes != 0 || len(store.vectors.entries) != 0 {
-		t.Errorf("a load that stops: %v, %d uses, %d bytes", fault, uses, store.vectors.bytes)
+	if f, ok := fault.(*Fault); !ok || !errors.Is(f.Err, context.DeadlineExceeded) || ctx.checks != 2 || uses != 0 ||
+		reserved != int64(len(data)) || store.vectors.bytes != 0 || len(store.vectors.entries) != 0 {
+		t.Errorf("a load that stops: %v after %d checks, %d uses, %d bytes", fault, ctx.checks, uses, store.vectors.bytes)
 	}
 	next := &Call{Ctx: context.Background(), Store: store, S: held{data: data, during: func() {}}}
 	if !next.Vectors(payload, func([]byte) { uses++ }) || uses != 1 || store.vectors.bytes != int64(len(data)) {

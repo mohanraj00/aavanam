@@ -194,6 +194,7 @@ type search struct {
 	index, snapshot string
 	units           []jsontext.Value // the items of the index, in ascending order (IDX-MTH-3, KND-SCH-5)
 	dimensions      int
+	filter          *filter.Prepared // nil for a request with no filter
 }
 
 // The search reads the candidates from the storage in blocks of these numbers of items. The first block is small,
@@ -228,17 +229,15 @@ func (s *search) eligible(block []score) []scored {
 		id, has := desc.Get("logical_id")
 		out = append(out, scored{score: int64(x.value), noID: !has, id: id.Str, ref: ref})
 	}
-	flt, has := s.c.Request.Get("filter")
-	if !has {
+	if s.filter == nil {
 		return out
 	}
-	checkContext(s.c)
 	refs = make([]string, len(out))
 	for n, x := range out {
 		refs[n] = x.ref
 	}
 	matched := out[:0]
-	for n, o := range filter.Applied(flt, refs, filter.OverlaysOf(s.c, s.rc, refs)) {
+	for n, o := range s.filter.Applied(s.c, refs, filter.OverlaysOf(s.c, s.rc, refs)) {
 		if o.Failed != nil || o.Match {
 			x := out[n]
 			x.failed = o.Failed
@@ -416,6 +415,7 @@ func (s *search) vectors(payload check.Payload) ([]envelope.Item, bool) {
 	if !form {
 		panic(envelope.FailRefs([]string{s.index}, "payload_form"))
 	}
+	checkContext(s.c) // an index with no items has no other check
 	found, skip := s.top(scores)
 	return s.page(found, skip, nil)
 }
@@ -463,6 +463,9 @@ func SemanticSearch(c *ops.Call) envelope.Envelope {
 	}
 	s := &search{c: c, rc: rc, index: index, snapshot: str(desc, "snapshot")}
 	s.units, s.dimensions = c.Env().VectorItems(desc) // the first read of the items of the snapshot
+	if flt, has := c.Request.Get("filter"); has {
+		s.filter = filter.Prepare(flt)
+	}
 	var items []envelope.Item
 	var bounded bool
 	if supplied {

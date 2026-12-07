@@ -116,6 +116,15 @@ A search with the method `aavanam/supplied-vectors/v1` reads the `vectors` paylo
 - The limit does not include the buffers of the database driver. During a load, the driver can hold one more copy of the payload.
 - The searches of one payload at the same time use one load.
 
+A known limit of `semantic_search` is its memory for each call, which is outside this limit:
+
+- With the method `aavanam/supplied-vectors/v1`, a search keeps 8 bytes for the score of each item of the index.
+- In one score, the logical ID gives the order (IDX-SRC-6). Thus a search reads each item of that score. It reads blocks of 1024 items or fewer.
+- The needed candidates are `offset` + `limit` + 1. A search keeps the needed candidates, the same number again or one block (the larger of the two), and the block that it reads. For example, a search of 9000 items with one score and 1026 needed candidates keeps 3074 candidates or fewer at the same time.
+- With no `limit`, a search keeps each candidate that gives an item.
+
+Use a small `offset` and a `limit` to keep this memory small.
+
 `aavanam/signed-bundle/v1` is the signed bundle profile of document 26. The store of the service is a writer store, so it has no root key (SGN-PRF-4). With this profile, it gives `unsupported_role` for `declare_statement_root` and `rotate_statement_keys`, and it gives `trust_root_absent` for an import of a bundle with a statement. The checks of a signed bundle are for a device store.
 
 `aavanam/filter-metadata/v1` is the filter metadata profile of document 27. With this profile, a root of `open_context` or of `activate_set` can have kind `overlay-set` (FMD-ROT-1), and a filtered `export` permits the field `with_filter_metadata` (FMD-EXP-1). If the field is `true`, the bundle also has one OverlaySet with the overlays that give the filter values of the matched units. The export does not write this OverlaySet to the store (FMD-EXP-2). A store that does not declare the profile refuses the root kind and the field (FMD-PRF-1).

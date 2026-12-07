@@ -343,3 +343,46 @@ func TestMismatchReadsNoSnapshot(t *testing.T) {
 		}
 	}
 }
+
+// A search past its deadline gives `deadline_exceeded` also if the index has no items (NET-LIM-2).
+func TestEmptyIndexStopsAtTheDeadline(t *testing.T) {
+	b := newBench(t)
+	snapshot := b.put(nil, object{"kind": "snapshot", "collection": "c", "units": []string{}})[0]
+	index := b.put([][]byte{{}}, object{"kind": "retrieval-index", "snapshot": snapshot, "method": kinds.SuppliedVectors,
+		"parameters": object{"model": object{"name": "sample", "digest": "m1"}, "dimensions": 1, "element": "int8", "similarity": "dot"},
+		"vectors":    object{"digest": jsontext.Digest(nil), "media_type": "application/octet-stream", "size": 0}})[0]
+	request := []byte(`{"context":"` + b.context(index) + `","index":"` + index + `","vector":[1],"model":"m1"}`)
+	if e := b.store.Call(context.Background(), jsontext.S("semantic_search"), request); e.Status != "ok" || len(e.Items) != 0 {
+		t.Errorf("a search before the deadline: %s", e.JSON())
+	}
+	e := b.store.Call(&ending{Context: context.Background(), last: 1}, jsontext.S("semantic_search"), request)
+	if e.Status != "failed" || e.Reasons[0].Code != "deadline_exceeded" {
+		t.Errorf("a search past the deadline: %s", e.JSON())
+	}
+}
+
+// A search with a filter gives `deadline_exceeded` and no items at each of its checks. The filter step has one check or
+// more for each of the 20 candidates, and so has the step before it.
+func TestFilteredSearchStopsAtTheDeadline(t *testing.T) {
+	b := newBench(t)
+	_, index := b.vectorIndex(20, func(n int) []int8 { return []int8{int8(n)} })
+	request := []byte(`{"context":"` + b.context(index) + `","index":"` + index + `","vector":[1],"model":"m1","limit":1,"filter":{"equals":{"tag":"red"}}}`)
+	stops := 0
+	for {
+		ctx := &ending{Context: context.Background(), last: stops + 1}
+		e := b.store.Call(ctx, jsontext.S("semantic_search"), request)
+		if ctx.checks < ctx.last {
+			if got := rows(e); got != "partial, unit-0019 19" {
+				t.Errorf("the search before the deadline: %s", got)
+			}
+			break
+		}
+		stops++
+		if e.Status != "failed" || e.Reasons[0].Code != "deadline_exceeded" || len(e.Items) != 0 || ctx.checks != ctx.last {
+			t.Fatalf("a stop at check %d of %d: %s", ctx.last, ctx.checks, e.JSON())
+		}
+	}
+	if stops < 40 {
+		t.Errorf("a search has %d checks, not 40 or more", stops)
+	}
+}

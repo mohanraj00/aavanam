@@ -3,10 +3,12 @@ package filter
 
 import (
 	"bytes"
+	"math"
 	"math/big"
 	"regexp"
 	"slices"
 	"strconv"
+	"sync"
 
 	"github.com/mohanraj00/aavanam/backend/core/canon"
 	"github.com/mohanraj00/aavanam/backend/core/check"
@@ -209,12 +211,9 @@ func IsFilter(v jsontext.Value) bool {
 	return true
 }
 
-// containsAnyMatches compares the applied value and its immediate list entries (DSC-FLT-10, DAT-TBL-2).
-func containsAnyMatches(applied jsontext.Value, requested []jsontext.Value) bool {
-	forms := make(map[string]struct{}, len(requested))
-	for _, value := range requested {
-		forms[string(canon.Canonical(value))] = struct{}{}
-	}
+// containsAnyMatches compares the applied value and its immediate list entries with the canonical forms of the
+// request (DSC-FLT-10, DAT-TBL-2).
+func containsAnyMatches(applied jsontext.Value, forms map[string]struct{}) bool {
 	for _, entry := range applied.Arr {
 		if _, ok := forms[string(canon.Canonical(entry))]; ok {
 			return true
@@ -224,8 +223,22 @@ func containsAnyMatches(applied jsontext.Value, requested []jsontext.Value) bool
 	return ok
 }
 
+// tiersOf returns a function that gives the first position of each name of `precedence`. It makes the map at the
+// first use, because only overlays with different values need it.
+func tiersOf(precedence jsontext.Value) func() map[string]int {
+	return sync.OnceValue(func() map[string]int {
+		tiers := make(map[string]int, len(precedence.Arr))
+		for n, x := range precedence.Arr {
+			if _, has := tiers[x.Str]; !has && x.Kind == jsontext.String {
+				tiers[x.Str] = n
+			}
+		}
+		return tiers
+	})
+}
+
 // overlayValue applies BND-OVL-3 to the overlays that have the key. False is `overlay_conflict`.
-func overlayValue(candidates []jsontext.Value, key string, precedence jsontext.Value) (jsontext.Value, bool) {
+func overlayValue(candidates []jsontext.Value, key string, tiers func() map[string]int) (jsontext.Value, bool) {
 	valueOf := func(o jsontext.Value) jsontext.Value { return field(field(o, "values"), key) }
 	distinct := func(list []jsontext.Value) int {
 		seen := map[string]struct{}{}
@@ -237,18 +250,16 @@ func overlayValue(candidates []jsontext.Value, key string, precedence jsontext.V
 	if distinct(candidates) == 1 {
 		return valueOf(candidates[0]), true
 	}
+	const noTier = math.MaxInt // after each name of the list
 	tier := func(o jsontext.Value) int {
-		p, ok := o.Get("precedence")
-		if ok {
-			for i, x := range precedence.Arr {
-				if x.Kind == jsontext.String && x.Str == p.Str {
-					return i
-				}
+		if p, ok := o.Get("precedence"); ok {
+			if n, has := tiers()[p.Str]; has {
+				return n
 			}
 		}
-		return len(precedence.Arr)
+		return noTier
 	}
-	least := len(precedence.Arr)
+	least := noTier
 	for _, o := range candidates {
 		if t := tier(o); t < least {
 			least = t
@@ -271,6 +282,7 @@ func overlayValue(candidates []jsontext.Value, key string, precedence jsontext.V
 func Overlays(c *ops.Call, members []string) map[string][]jsontext.Value {
 	about := map[string][]jsontext.Value{}
 	for _, ref := range members {
+		checkContext(c)
 		desc, ok := c.Descriptor(ref)
 		if ok && check.Kind(desc) == "overlay" && field(desc, "values").Kind == jsontext.Object {
 			subject := str(desc, "subject")
@@ -296,6 +308,10 @@ func OverlaysOf(c *ops.Call, rc *ops.ReadContext, subjects []string) map[string]
 // Metadata applies BND-OVL-3 to each key. It returns the values, or the item of a failed check:
 // `no_metadata`, then `overlay_conflict`, with one reason for each affected key.
 func Metadata(about []jsontext.Value, keys []string, precedence jsontext.Value, ref string) ([]jsontext.Member, *envelope.Item) {
+	return metadata(about, keys, tiersOf(precedence), ref)
+}
+
+func metadata(about []jsontext.Value, keys []string, tiers func() map[string]int, ref string) ([]jsontext.Member, *envelope.Item) {
 	found := make([][]jsontext.Value, len(keys))
 	absent := 0
 	for i, key := range keys {
@@ -315,7 +331,7 @@ func Metadata(about []jsontext.Value, keys []string, precedence jsontext.Value, 
 	values := make([]jsontext.Member, len(keys))
 	conflicts := 0
 	for i, key := range keys {
-		value, ok := overlayValue(found[i], key, precedence)
+		value, ok := overlayValue(found[i], key, tiers)
 		if !ok {
 			conflicts++
 		}
@@ -333,15 +349,6 @@ type Outcome struct {
 	Ref    string
 	Match  bool
 	Failed *envelope.Item
-}
-
-func valueOf(values []jsontext.Member, key string) jsontext.Value {
-	for _, mem := range values {
-		if mem.Key == key {
-			return mem.Val
-		}
-	}
-	return jsontext.Value{}
 }
 
 // Keys returns the metadata keys that a filter reads, in the order of the filter: the keys of `equals`
@@ -368,26 +375,73 @@ func Keys(filter jsontext.Value) []string {
 	return keys
 }
 
+// checkContext stops the call with a storage fault if its context is cancelled or past its deadline.
+func checkContext(c *ops.Call) {
+	if err := c.Ctx.Err(); err != nil {
+		ops.Raise(err)
+	}
+}
+
+// Prepared is a filter with the forms of its values. A large filter can have many candidates, so the work on the
+// values of the request occurs one time, not one time for each candidate.
+type Prepared struct {
+	keys        []string       // the result of Keys
+	position    map[string]int // the position of each key in keys
+	equals      []equalsClause
+	containsAny []containsAnyClause
+	ranges      []jsontext.Value
+	tiers       func() map[string]int
+}
+
+type equalsClause struct {
+	key  string
+	form []byte // the canonical form of the value
+}
+
+type containsAnyClause struct {
+	key   string
+	forms map[string]struct{} // the canonical form of each value of the list
+	kinds map[jsontext.Kind]bool
+}
+
+// Prepare returns a filter of the form of IsFilter for Applied.
+func Prepare(filter jsontext.Value) *Prepared {
+	p := &Prepared{keys: Keys(filter), position: map[string]int{}, ranges: field(filter, "ranges").Arr, tiers: tiersOf(field(filter, "precedence"))}
+	for n, key := range p.keys {
+		p.position[key] = n
+	}
+	for _, mem := range field(filter, "equals").Obj {
+		p.equals = append(p.equals, equalsClause{mem.Key, canon.Canonical(mem.Val)})
+	}
+	for _, mem := range field(filter, "contains_any").Obj {
+		clause := containsAnyClause{mem.Key, make(map[string]struct{}, len(mem.Val.Arr)), map[jsontext.Kind]bool{}}
+		for _, value := range mem.Val.Arr {
+			clause.forms[string(canon.Canonical(value))] = struct{}{}
+			clause.kinds[value.Kind] = true
+		}
+		p.containsAny = append(p.containsAny, clause)
+	}
+	return p
+}
+
 // Filtered checks and matches each reference with the overlays of the read context
 // (DSC-FLT-2, DSC-FLT-9, DSC-FLT-10).
 func Filtered(c *ops.Call, filter jsontext.Value, refs, members []string) []Outcome {
-	return Applied(filter, refs, Overlays(c, members))
+	return Prepare(filter).Applied(c, refs, Overlays(c, members))
 }
 
-// Applied is Filtered with the overlays of each reference, for example from OverlaysOf.
-func Applied(filter jsontext.Value, refs []string, about map[string][]jsontext.Value) []Outcome {
-	equals := field(filter, "equals")
-	containsAny := field(filter, "contains_any")
-	ranges := field(filter, "ranges")
-	precedence := field(filter, "precedence")
-	keys := Keys(filter)
+// Applied is Filtered with the overlays of each reference, for example from OverlaysOf. At the end of the context, it
+// stops the call.
+func (p *Prepared) Applied(c *ops.Call, refs []string, about map[string][]jsontext.Value) []Outcome {
 	out := make([]Outcome, 0, len(refs))
 	for _, ref := range refs {
-		values, failed := Metadata(about[ref], keys, precedence, ref)
+		checkContext(c)
+		values, failed := metadata(about[ref], p.keys, p.tiers, ref)
 		if failed != nil {
 			out = append(out, Outcome{Ref: ref, Failed: failed})
 			continue
 		}
+		valueOf := func(key string) jsontext.Value { return values[p.position[key]].Val }
 		missing := 0
 		for _, mem := range values {
 			if mem.Val.Kind == jsontext.Null {
@@ -400,16 +454,15 @@ func Applied(filter jsontext.Value, refs []string, about map[string][]jsontext.V
 			continue
 		}
 		wrong := 0
-		for _, clause := range ranges.Arr {
+		for _, clause := range p.ranges {
 			for _, name := range []string{"lower", "upper"} {
-				if _, ok := Bound(str(clause, "type"), name, valueOf(values, str(clause, name))); !ok {
+				if _, ok := Bound(str(clause, "type"), name, valueOf(str(clause, name))); !ok {
 					wrong++
 				}
 			}
 		}
-		for _, mem := range containsAny.Obj {
-			kind := valueOf(values, mem.Key).Kind
-			if kind != jsontext.Array && !slices.ContainsFunc(mem.Val.Arr, func(v jsontext.Value) bool { return v.Kind == kind }) {
+		for _, clause := range p.containsAny {
+			if kind := valueOf(clause.key).Kind; kind != jsontext.Array && !clause.kinds[kind] {
 				wrong++
 			}
 		}
@@ -419,16 +472,16 @@ func Applied(filter jsontext.Value, refs []string, about map[string][]jsontext.V
 			continue
 		}
 		match := true
-		for _, mem := range equals.Obj {
-			match = match && bytes.Equal(canon.Canonical(valueOf(values, mem.Key)), canon.Canonical(mem.Val))
+		for _, clause := range p.equals {
+			match = match && bytes.Equal(canon.Canonical(valueOf(clause.key)), clause.form)
 		}
-		for _, mem := range containsAny.Obj {
-			match = match && containsAnyMatches(valueOf(values, mem.Key), mem.Val.Arr)
+		for _, clause := range p.containsAny {
+			match = match && containsAnyMatches(valueOf(clause.key), clause.forms)
 		}
-		for _, clause := range ranges.Arr {
+		for _, clause := range p.ranges {
 			kind := str(clause, "type")
-			lower, _ := Bound(kind, "lower", valueOf(values, str(clause, "lower")))
-			upper, _ := Bound(kind, "upper", valueOf(values, str(clause, "upper")))
+			lower, _ := Bound(kind, "lower", valueOf(str(clause, "lower")))
+			upper, _ := Bound(kind, "upper", valueOf(str(clause, "upper")))
 			match = match && RangeMatches(clause, lower, upper)
 		}
 		out = append(out, Outcome{Ref: ref, Match: match})
