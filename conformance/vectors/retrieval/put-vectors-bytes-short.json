@@ -1,0 +1,153 @@
+{
+  "format": "aavanam-vector/v1",
+  "title": "Vectors with a last record that has one byte too few give payload_form",
+  "clauses": [
+    "IDX-VEC-3",
+    "IDX-VEC-4",
+    "KND-OPQ-1",
+    "STS-MAL-3"
+  ],
+  "provenance": {
+    "type": "spec",
+    "note": "The key of the only unit is correct, and its vector has the three bytes 80 ff 00. Only the size check finds the fault."
+  },
+  "profile": "aavanam/semantic-index/v1",
+  "pair": "retrieval/search-vectors-bytes-ok",
+  "payloads": {
+    "v": {
+      "media_type": "application/octet-stream",
+      "base64": "x0MNXolFkB5SAJgQV+DZnGLaLJ3wSQZt+FLSpxa9PveA/wA="
+    }
+  },
+  "steps": [
+    {
+      "operation": "put",
+      "request": {
+        "descriptors": [
+          {
+            "as": "b",
+            "value": {
+              "descriptor_profile": "aavanam/base/v1",
+              "kind": "binding-set",
+              "parameters": {
+                "item": "pump"
+              }
+            }
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      }
+    },
+    {
+      "operation": "put",
+      "request": {
+        "descriptors": [
+          {
+            "as": "u",
+            "value": {
+              "descriptor_profile": "aavanam/base/v1",
+              "kind": "knowledge-unit",
+              "logical_id": "pump",
+              "binding_set": {
+                "$ref": "b"
+              }
+            }
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      }
+    },
+    {
+      "operation": "put",
+      "request": {
+        "descriptors": [
+          {
+            "as": "s",
+            "value": {
+              "descriptor_profile": "aavanam/base/v1",
+              "kind": "snapshot",
+              "collection": "sample-parts",
+              "units": [
+                {
+                  "$ref": "u"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      }
+    },
+    {
+      "operation": "put",
+      "request": {
+        "descriptors": [
+          {
+            "value": {
+              "descriptor_profile": "aavanam/base/v1",
+              "kind": "retrieval-index",
+              "snapshot": {
+                "$ref": "s"
+              },
+              "method": "aavanam/supplied-vectors/v1",
+              "parameters": {
+                "model": {
+                  "name": "sample-model",
+                  "digest": "sample-digest-1"
+                },
+                "dimensions": 4,
+                "element": "int8",
+                "similarity": "dot"
+              },
+              "vectors": {
+                "$payload": "v"
+              }
+            }
+          }
+        ]
+      },
+      "expect": {
+        "status": "failed",
+        "reasons": [
+          "payload_form"
+        ],
+        "items": [
+          {
+            "status": "failed",
+            "reasons": [
+              "payload_form"
+            ]
+          }
+        ],
+        "store_unchanged": true
+      }
+    }
+  ]
+}

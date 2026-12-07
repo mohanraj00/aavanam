@@ -1,0 +1,65 @@
+{
+  "format": "aavanam-vector/v1",
+  "title": "Vectors of 67108865 bytes give field_type before the store looks for the bytes",
+  "clauses": [
+    "IDX-VEC-2",
+    "STS-MAL-3"
+  ],
+  "provenance": {
+    "type": "spec",
+    "note": "The store does not have the bytes. The size check is in step 3 of STS-MAL-3, and the check for the bytes is in step 5."
+  },
+  "profile": "aavanam/semantic-index/v1",
+  "fixture": "part-notes",
+  "pair": "retrieval/put-vectors-ok",
+  "steps": [
+    {
+      "operation": "put",
+      "request": {
+        "descriptors": [
+          {
+            "value": {
+              "descriptor_profile": "aavanam/base/v1",
+              "kind": "retrieval-index",
+              "snapshot": {
+                "$ref": "s1"
+              },
+              "method": "aavanam/supplied-vectors/v1",
+              "parameters": {
+                "model": {
+                  "name": "sample-model",
+                  "digest": "sample-digest-1"
+                },
+                "dimensions": 4,
+                "element": "int8",
+                "similarity": "dot"
+              },
+              "vectors": {
+                "digest": {
+                  "$absent": "large-vectors"
+                },
+                "media_type": "application/octet-stream",
+                "size": 67108865
+              }
+            }
+          }
+        ]
+      },
+      "expect": {
+        "status": "failed",
+        "reasons": [
+          "field_type"
+        ],
+        "items": [
+          {
+            "status": "failed",
+            "reasons": [
+              "field_type"
+            ]
+          }
+        ],
+        "store_unchanged": true
+      }
+    }
+  ]
+}

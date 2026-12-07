@@ -1,0 +1,240 @@
+{
+  "format": "aavanam-vector/v1",
+  "title": "A retrieval index with one supplied vector for each unit of its snapshot is written",
+  "clauses": [
+    "IDX-MTH-6",
+    "IDX-VEC-1",
+    "IDX-VEC-2",
+    "IDX-VEC-3",
+    "IDX-VEC-4",
+    "IDX-DEF-5"
+  ],
+  "provenance": {
+    "type": "spec",
+    "note": "The vectors are pump [1, 2, 0, -1], valve [3, 0, 1, 0], seal [0, -2, 0, 1] and motor [2, 1, -1, 3]. The second put has the same descriptor, so it gives the same object. The third put has different vectors, so it is a different object."
+  },
+  "profile": "aavanam/semantic-index/v1",
+  "fixture": "part-notes",
+  "payloads": {
+    "v": {
+      "media_type": "application/octet-stream",
+      "records": [
+        {
+          "key": {
+            "$ref": "u-pump"
+          },
+          "vector": [
+            1,
+            2,
+            0,
+            -1
+          ]
+        },
+        {
+          "key": {
+            "$ref": "u-valve"
+          },
+          "vector": [
+            3,
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "key": {
+            "$ref": "u-seal"
+          },
+          "vector": [
+            0,
+            -2,
+            0,
+            1
+          ]
+        },
+        {
+          "key": {
+            "$ref": "u-motor"
+          },
+          "vector": [
+            2,
+            1,
+            -1,
+            3
+          ]
+        }
+      ]
+    },
+    "w": {
+      "media_type": "application/octet-stream",
+      "records": [
+        {
+          "key": {
+            "$ref": "u-pump"
+          },
+          "vector": [
+            0,
+            0,
+            0,
+            1
+          ]
+        },
+        {
+          "key": {
+            "$ref": "u-valve"
+          },
+          "vector": [
+            0,
+            0,
+            0,
+            1
+          ]
+        },
+        {
+          "key": {
+            "$ref": "u-seal"
+          },
+          "vector": [
+            0,
+            0,
+            0,
+            1
+          ]
+        },
+        {
+          "key": {
+            "$ref": "u-motor"
+          },
+          "vector": [
+            0,
+            0,
+            0,
+            1
+          ]
+        }
+      ]
+    }
+  },
+  "steps": [
+    {
+      "operation": "put",
+      "request": {
+        "descriptors": [
+          {
+            "as": "i",
+            "value": {
+              "descriptor_profile": "aavanam/base/v1",
+              "kind": "retrieval-index",
+              "snapshot": {
+                "$ref": "s1"
+              },
+              "method": "aavanam/supplied-vectors/v1",
+              "parameters": {
+                "model": {
+                  "name": "sample-model",
+                  "digest": "sample-digest-1"
+                },
+                "dimensions": 4,
+                "element": "int8",
+                "similarity": "dot"
+              },
+              "vectors": {
+                "$payload": "v"
+              }
+            }
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      }
+    },
+    {
+      "operation": "put",
+      "request": {
+        "descriptors": [
+          {
+            "as": "i-again",
+            "value": {
+              "descriptor_profile": "aavanam/base/v1",
+              "kind": "retrieval-index",
+              "snapshot": {
+                "$ref": "s1"
+              },
+              "method": "aavanam/supplied-vectors/v1",
+              "parameters": {
+                "model": {
+                  "name": "sample-model",
+                  "digest": "sample-digest-1"
+                },
+                "dimensions": 4,
+                "element": "int8",
+                "similarity": "dot"
+              },
+              "vectors": {
+                "$payload": "v"
+              }
+            }
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      }
+    },
+    {
+      "operation": "put",
+      "request": {
+        "descriptors": [
+          {
+            "as": "i-other",
+            "value": {
+              "descriptor_profile": "aavanam/base/v1",
+              "kind": "retrieval-index",
+              "snapshot": {
+                "$ref": "s1"
+              },
+              "method": "aavanam/supplied-vectors/v1",
+              "parameters": {
+                "model": {
+                  "name": "sample-model",
+                  "digest": "sample-digest-1"
+                },
+                "dimensions": 4,
+                "element": "int8",
+                "similarity": "dot"
+              },
+              "vectors": {
+                "$payload": "w"
+              }
+            }
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      }
+    }
+  ]
+}

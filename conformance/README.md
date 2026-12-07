@@ -71,6 +71,7 @@ The ID of a vector is its path under `conformance/vectors/`, without `.json`, fo
 | `clauses` | The clause IDs that give the expected outcome. Each ID must be defined and not withdrawn |
 | `provenance` | An object with `type` and `note`. A `spike` vector also has `source` |
 | `profile` | `aavanam/base/v1`. A vector that cites a clause of a profile document has the profile of that document, for example `aavanam/layer/v1` for document 23 |
+| `other_profiles` | Optional. If the vector cites clauses of two or more profile documents, the list of the other profiles, with no unknown name and no name two times. The stores of the vector declare `profile` and each of these profiles |
 | `fixture` | Optional. The name of a folder in `fixtures/`, or a list of two or more different names (see Scenarios) |
 | `release` | Optional. The name of a folder in `fixtures/releases/`, for example `0.6.0` (see Release stores). A vector with `release` has no `fixture`, `acceptance`, `gates` or `sections` of its own |
 | `device_read_only` | Optional. If present, it is `true` and the vector has a release store and either the device layout profile or the signed bundle profile (BUN-RO-1, DEV-RO-1) |
@@ -126,6 +127,7 @@ A reference is the digest of the canonical form of a descriptor (IDN-CAN-2). It 
 | `{"$bundle": "x"}` | The bundle that the envelope of an `ok` step with `"as_bundle": "x"` returned |
 | `{"$bundle": "x", "fault": "drop_payload"}` | That bundle without the payload that has the lowest digest |
 | `{"$bundle": "x", "fault": "drop_withheld"}` | That bundle without its `withheld` field; the bytes stay absent |
+| `{"$repeat": v, "count": n}` | A list with the value `v`, `n` times |
 | `{"$bundle": "x", "fault": "withheld_size"}` | That bundle with the size of its root payload plus 1; the payload is withheld |
 | `{"$bundle": "x", "fault": "withheld_excerpt_range"}` | That bundle with the end of the last range of its root excerpt plus 1; the excerpt payload is withheld |
 | `{"$bundle": "x", "fault": "format"}` | That bundle with a different `format` |
@@ -169,7 +171,7 @@ A step can have `advance_clock`, an integer of 1 or more. Before the call of the
 
 An `execution_inputs` or `build_inputs` step can have `lock_store`. This is the store that keeps the lock, for example the output store of a device consumer. The default is the store of the step. The lock checks read the lock in this store (LCK-EXE-4, LCK-BLD-3). A step on `device` writes its lock to `output` (BUN-IMP-7), so it has `"lock_store": "output"`.
 
-A payload declaration has `media_type` and one of `text` or `base64`. The bytes are the UTF-8 encoding of `text`, or the bytes that the base64 text (RFC 4648 section 4) gives. Use `base64` for bytes that are not valid UTF-8. If the declaration has `"stored": false`, the runner does not send the bytes.
+A payload declaration has `media_type` and one of `text`, `base64` or `records`. The bytes are the UTF-8 encoding of `text`, or the bytes that the base64 text (RFC 4648 section 4) gives. Use `base64` for bytes that are not valid UTF-8. `records` gives the vectors of a `retrieval-index` (IDX-VEC-3). It is a list of objects with `key`, a `$ref` handle, and `vector`, a list of integers from -128 to 127. The runner sorts the records by the reference. If the declaration has `"order": "descending"`, the runner sorts them in the opposite order. If the declaration has `"stored": false`, the runner does not send the bytes.
 
 ## Release stores
 
@@ -246,7 +248,7 @@ The adapter interface is in `adapter.py`. It has these methods:
 - `fingerprint(store)` returns a text that changes if the content of the store changes.
 - `accept(policy, validate)` registers an acceptance policy. `validate(candidate, receipt, activation)` returns true if it accepts the receipt reference for the candidate identity (PUB-RCP-2). `activation` is the activation reference of the request, or None. It raises `TimeoutError` if the validator does not answer before its deadline (PUB-RCP-4).
 - `gate(collection)` declares the collection as gated in each of the three stores (PUB-GAT-1). A step with `fresh_store` makes new stores, and a new store has no gate.
-- `declare(profiles)` makes each of the three stores declare the given profiles (LYR-PRF-1, IDX-PRF-1). After `reset()`, a store declares no profile. The runner calls `declare` after each `reset()` of a vector whose `profile` is not `aavanam/base/v1`. Thus a base vector runs on a store of the base profile only. An adapter of an implementation without the profile raises an error or has no such method, and the vector fails.
+- `declare(profiles)` makes each of the three stores declare the given profiles (LYR-PRF-1, IDX-PRF-1). After `reset()`, a store declares no profile. The runner calls `declare` after each `reset()` of a vector whose `profile` is not `aavanam/base/v1`, with `profile` and `other_profiles`. Thus a base vector runs on a store of the base profile only. An adapter of an implementation without the profile raises an error or has no such method, and the vector fails.
 
 The request of a `put` step is a list of descriptor entries. Each entry has `value` (a JSON descriptor) or `raw` (the descriptor text, for malformed JSON). It can also have `as`, a handle name. The runner sends this request to the adapter:
 

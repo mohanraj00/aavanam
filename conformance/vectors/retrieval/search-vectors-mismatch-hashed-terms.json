@@ -1,0 +1,91 @@
+{
+  "format": "aavanam-vector/v1",
+  "title": "A query vector through an index of hashed terms gives index_query_mismatch",
+  "clauses": [
+    "IDX-SRC-9",
+    "IDX-PRF-3"
+  ],
+  "provenance": {
+    "type": "spec",
+    "note": "Derived from the cited clauses and the definition of the fixture part-notes."
+  },
+  "profile": "aavanam/semantic-index/v1",
+  "fixture": "part-notes",
+  "pair": "retrieval/search-vectors-ok",
+  "steps": [
+    {
+      "operation": "open_context",
+      "request": {
+        "roots": [
+          {
+            "$ref": "s1"
+          },
+          {
+            "$ref": "i1"
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "s1"
+              }
+            }
+          },
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "i1"
+              }
+            }
+          }
+        ]
+      },
+      "as_context": "c"
+    },
+    {
+      "operation": "semantic_search",
+      "request": {
+        "context": {
+          "$context": "c"
+        },
+        "index": {
+          "$ref": "i1"
+        },
+        "vector": [
+          1,
+          2,
+          1,
+          0
+        ],
+        "model": "sample-digest-1"
+      },
+      "expect": {
+        "status": "incompatible",
+        "reasons": [
+          "index_query_mismatch"
+        ],
+        "items": [],
+        "store_unchanged": true,
+        "reason_details": [
+          {
+            "code": "index_query_mismatch",
+            "refs": [
+              {
+                "$ref": "i1"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

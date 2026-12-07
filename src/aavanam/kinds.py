@@ -14,7 +14,8 @@ SIGNED_PROFILE = 'aavanam/signed-bundle/v1'  # document 26
 FILTER_METADATA_PROFILE = 'aavanam/filter-metadata/v1'  # document 27
 # The profiles that a store can declare (LYR-PRF-1, IDX-PRF-1, SGN-PRF-1)
 PROFILES = (LAYER_PROFILE, INDEX_PROFILE, SIGNED_PROFILE, FILTER_METADATA_PROFILE)
-HASHED_TERMS = 'aavanam/hashed-terms/v1'  # the method of the retrieval index profile (IDX-MTH-1)
+HASHED_TERMS = 'aavanam/hashed-terms/v1'  # the methods of the retrieval index profile (IDX-MTH-6)
+SUPPLIED_VECTORS = 'aavanam/supplied-vectors/v1'
 REF_TYPES = ('ref', 'ref-map')
 SETS = ('0..n', '1..n')  # sets of KND-SCH-5; a count with 'list' keeps its order
 
@@ -189,6 +190,7 @@ KINDS = {
         'snapshot': ('ref', '1', ('snapshot',)),
         'method': ('string', '1', ()),
         'parameters': ('json', '1', ()),
+        'vectors': ('payload', '0..1', ()),  # only with the method supplied-vectors (IDX-VEC-2)
     },
 }
 

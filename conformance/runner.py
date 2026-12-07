@@ -172,7 +172,10 @@ class Expander:
         if name not in self.payloads:
             raise VectorError(f'{self.vid}: unknown payload {name}')
         decl = self.payloads[name]
-        data = decl['text'].encode() if 'text' in decl else base64.b64decode(decl['base64'], validate=True)
+        if 'records' in decl:
+            data = self.records(decl)
+        else:
+            data = decl['text'].encode() if 'text' in decl else base64.b64decode(decl['base64'], validate=True)
         value = {'digest': digest(data), 'media_type': decl['media_type'], 'size': len(data)}
         if fault == 'digest':
             value['digest'] = digest(data + b' fault')
@@ -183,6 +186,16 @@ class Expander:
         if decl.get('stored', True):
             sent[value['digest']] = base64.b64encode(data).decode()
         return value
+
+    def records(self, decl: dict) -> bytes:
+        """Return the bytes of a payload of vector records: the digest bytes of the reference, then one byte for each
+        element (IDX-VEC-3). The runner makes them from the clause, with no call of an implementation. The records
+        are in ascending order of the reference. With the order `descending`, they are in the opposite order."""
+        found = []
+        for record in decl['records']:
+            key, vector = self.value(record['key'], {}), self.value(record['vector'], {})
+            found.append(bytes.fromhex(key.removeprefix('sha256:')) + bytes(x & 0xff for x in vector))
+        return b''.join(sorted(found, reverse=decl.get('order') == 'descending'))
 
     def bundle(self, name: str, fault: str | None, form: str | None = None, encoder: str | None = None,
                statement: dict | None = None, other: str | None = None, repeat: int | None = None):
@@ -327,6 +340,8 @@ class Expander:
                 return signed(body, v['key'], v.get('fault'))
             except VectorError as e:
                 raise VectorError(f'{self.vid}: {e}') from None
+        if '$repeat' in v:  # a list with one value many times, for example a vector with the largest dimensions
+            return [v['$repeat']] * v['count']
         if '$absent' in v:
             return digest(f'aavanam-vector absent {v["$absent"]}'.encode())
         if '$payload' in v:
@@ -812,10 +827,10 @@ def render_problems(operation: str, request: dict, actual: dict) -> list[str]:
     return problems
 
 
-def complete_operations(profile: str = BASE_PROFILE) -> set[str]:
+def complete_operations(*profiles: str) -> set[str]:
     """Return the operations whose row in the operation table does not permit `partial` (STS-ENV-4), for a store
-    that declares `profile` (IDX-PRF-4)."""
-    return {op for op, statuses in check_spec.operations(profile).items() if 'partial' not in statuses}
+    that declares `profiles` (IDX-PRF-4)."""
+    return {op for op, statuses in check_spec.operations(*profiles).items() if 'partial' not in statuses}
 
 
 def complete_problems(operation: str, actual: dict, complete: set[str]) -> list[str]:
@@ -980,13 +995,13 @@ def validator_problems(operation: str, request: dict, expect: dict, calls: list)
 
 
 def declare_problem(adapter, profiles: list[str]) -> str | None:
-    """Make the new stores of the adapter declare the profile of the vector (LYR-PRF-1). A base vector declares none."""
+    """Make the new stores of the adapter declare the profiles of the vector (LYR-PRF-1). A base vector declares none."""
     if not profiles:
         return None
     try:
         adapter.declare(profiles)
     except Exception as e:  # noqa: BLE001  an implementation without the profile fails this vector only
-        return f'the adapter did not declare the profile {profiles[0]}: {e!r}'
+        return f'the adapter did not declare the profile {', '.join(profiles)}: {e!r}'
     return None
 
 
@@ -1026,7 +1041,9 @@ def run_vector(adapter, vid: str, vector: dict) -> list[str]:
         raise VectorError(f'{vid}: {e}') from None
     adapter.reset()
     profile = vector.get('profile', BASE_PROFILE)
-    declared = [profile] if profile not in (BASE_PROFILE, check_spec.DEVICE_LAYOUT) else []
+    if problem := check_spec.other_profiles_problem(vector):
+        raise VectorError(f'{vid}: {problem}')
+    declared = [p for p in (profile, *vector.get('other_profiles', [])) if p not in (BASE_PROFILE, check_spec.DEVICE_LAYOUT)]
     if problem := declare_problem(adapter, declared):
         return [problem]
     # The stores that the adapter made from a stored form of the release (MIG-VER-1). A restored store is a new
@@ -1044,7 +1061,7 @@ def run_vector(adapter, vid: str, vector: dict) -> list[str]:
             return [f'the adapter did not open the stores of release {release}: {e!r} (MIG-VER-1)']
     expander = Expander(vid, vector)
     profiles = check_spec.reserved()
-    complete = complete_operations(vector.get('profile', BASE_PROFILE))
+    complete = complete_operations(profile, *vector.get('other_profiles', []))
     calls = []  # the validator calls of the current step (PUB-RCP-2)
     if 'acceptance' in vector:
         register(adapter, expander, vector['acceptance'], calls)

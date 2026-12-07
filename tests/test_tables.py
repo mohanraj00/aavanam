@@ -43,7 +43,7 @@ class TablesTest(unittest.TestCase):
                     'FMD': 'aavanam/filter-metadata/v1'}
         for name, vector in vectors.items():
             declared = {profiles[c[:3]] for c in vector['clauses'] if c[:3] in profiles}
-            self.assertEqual(declared or {check_spec.BASE_PROFILE}, {vector['profile']}, name)
+            self.assertEqual(declared or {check_spec.BASE_PROFILE}, {vector['profile'], *vector.get('other_profiles', [])}, name)
 
     def test_a_vector_with_a_different_profile_is_a_problem(self):
         source = json.loads((check_spec.VECTORS / 'layers/open-ok.json').read_text())
@@ -53,6 +53,17 @@ class TablesTest(unittest.TestCase):
                 problems = check_spec.check(Path(folder))
             self.assertEqual(len(problems), 1, problems)
             self.assertIn('profile is not', problems[0])
+
+    def test_a_vector_of_two_profile_documents_names_the_two_profiles(self):
+        layer, index = 'aavanam/layer/v1', 'aavanam/semantic-index/v1'
+        source = json.loads((check_spec.VECTORS / 'layers/index-empty-ok.json').read_text())
+        for others, clauses, count in (([index], source['clauses'], 0), ([], source['clauses'], 2), ([layer], source['clauses'], 2),
+                                       ([index, index], source['clauses'], 2), ([index, 'sample/other/v1'], source['clauses'], 2),
+                                       (index, source['clauses'], 2), ([index], ['LYR-OPN-2'], 1)):
+            with tempfile.TemporaryDirectory() as folder:
+                (Path(folder) / 'one.json').write_text(json.dumps({**source, 'other_profiles': others, 'clauses': clauses}))
+                problems = check_spec.check(Path(folder))
+            self.assertEqual(len(problems), count, problems)
 
     def test_operation_and_capability_tables_of_a_profile(self):  # IDX-PRF-4, RSV-LST-4
         index = 'aavanam/semantic-index/v1'

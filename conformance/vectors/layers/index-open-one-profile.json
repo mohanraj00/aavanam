@@ -1,0 +1,42 @@
+{
+  "format": "aavanam-vector/v1",
+  "title": "A store with no retrieval index profile gives unknown_field for indexes",
+  "clauses": [
+    "LYR-PRF-1",
+    "CTX-OPN-5"
+  ],
+  "provenance": {
+    "type": "spec",
+    "note": "The store declares only the layer profile. The field indexes needs the layer profile and the retrieval index profile."
+  },
+  "profile": "aavanam/layer/v1",
+  "fixture": "site-handbook",
+  "pair": "layers/open-ok",
+  "steps": [
+    {
+      "operation": "open_context",
+      "request": {
+        "roots": [
+          {
+            "$ref": "base"
+          }
+        ],
+        "layer": {
+          "ref": {
+            "$ref": "layer-north"
+          },
+          "scope": "site-north"
+        },
+        "indexes": []
+      },
+      "expect": {
+        "status": "failed",
+        "reasons": [
+          "unknown_field"
+        ],
+        "items": [],
+        "store_unchanged": true
+      }
+    }
+  ]
+}

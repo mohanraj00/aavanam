@@ -2,7 +2,7 @@
   "format": "aavanam-vector/v1",
   "title": "A device store with the bundle of an index gives the same items and the same lock",
   "clauses": [
-    "IDX-SRC-7",
+    "IDX-SRC-11",
     "IDX-DEF-3",
     "IDX-LCK-3",
     "BUN-EXP-2",

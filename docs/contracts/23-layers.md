@@ -88,7 +88,7 @@ A member without a `logical_id` replaces no member, and no member replaces it. T
 2. Each kept member and each layer member.
 3. Each object that a reference path (KND-DEP-1) from a kept member or a layer member reaches, if the path has no replaced member.
 
-Thus a replaced member is not a member of the context, also if a kept record names it as its subject. An object that only a replaced member reaches is not a member. An object that a replaced member and a different member reach is a member.
+Thus a replaced member is not a member of the context, also if a kept record names it as its subject. An object that only a replaced member reaches is not a member. An object that a replaced member and a different member reach is a member. If the request has `indexes`, the indexes of IDX-LAY-3 are also members.
 
 **LYR-PRE-3.** The store does not select one revision among the layer members (IDN-LOG-3). Two layer members can have one kind and one `logical_id`. Each of them is then a member of the context. Each of them replaces each base member with that kind and that `logical_id` (DSC-LOC-2).
 
@@ -108,7 +108,7 @@ Thus a replaced member is not a member of the context, also if a kept record nam
 
 **LYR-OPN-1.** The request of `open_context` can have the field `layer`. Its value is an object with the fields `ref` and `scope`, and no other field. `ref` is a reference. `scope` is a string with one or more characters. A value of a different form gives `field_type` in step 2 of CTX-OPN-5. If the request has `layer`, the fields `roots` and `heads` together MUST have exactly one value. If not, the request gives `field_count` in step 3 of CTX-OPN-5.
 
-**LYR-OPN-2.** If the request has `layer`, the result has two items. The first item is the item of the root or of the head (CTX-OPN-1, CTX-VIW-2). The second item is the item of the layer. The store checks the layer in these steps, in this order. It stops at the first check that fails, and the layer item has the reason of that check only. The `refs` of the reason name the `ref` of `layer`.
+**LYR-OPN-2.** If the request has `layer`, the result has two items. If the request also has `indexes`, the items of IDX-LAY-2 come after these two items. The first item is the item of the root or of the head (CTX-OPN-1, CTX-VIW-2). The second item is the item of the layer. The store checks the layer in these steps, in this order. It stops at the first check that fails, and the layer item has the reason of that check only. The `refs` of the reason name the `ref` of `layer`.
 
 1. Reference: if `ref` is not in the store, the item has status `not_found` and reason `unknown_ref`.
 2. Kind: if the object is not a `layer`, the item has status `unsupported` and reason `unsupported_target_kind`.

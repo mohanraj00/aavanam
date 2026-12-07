@@ -2,7 +2,7 @@
   "format": "aavanam-vector/v1",
   "title": "A search with a snapshot in the field index gives unsupported_target_kind",
   "clauses": [
-    "IDX-SRC-2"
+    "IDX-SRC-9"
   ],
   "provenance": {
     "type": "spec",

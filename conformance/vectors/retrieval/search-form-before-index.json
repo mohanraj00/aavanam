@@ -2,8 +2,8 @@
   "format": "aavanam-vector/v1",
   "title": "The store checks the request form before the index",
   "clauses": [
-    "IDX-SRC-1",
-    "IDX-SRC-2"
+    "IDX-SRC-8",
+    "IDX-SRC-9"
   ],
   "provenance": {
     "type": "spec",

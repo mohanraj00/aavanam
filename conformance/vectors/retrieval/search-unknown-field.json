@@ -2,7 +2,7 @@
   "format": "aavanam-vector/v1",
   "title": "A search request with a field that the clause does not have gives unknown_field",
   "clauses": [
-    "IDX-SRC-1"
+    "IDX-SRC-8"
   ],
   "provenance": {
     "type": "spec",

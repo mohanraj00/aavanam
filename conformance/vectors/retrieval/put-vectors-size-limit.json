@@ -1,0 +1,65 @@
+{
+  "format": "aavanam-vector/v1",
+  "title": "Vectors of 67108864 bytes pass the size check, and absent bytes give payload_missing",
+  "clauses": [
+    "IDX-VEC-2",
+    "STS-MAL-3"
+  ],
+  "provenance": {
+    "type": "spec",
+    "note": "The size is the largest permitted size, so step 3 of STS-MAL-3 passes. Step 5 gives payload_missing."
+  },
+  "profile": "aavanam/semantic-index/v1",
+  "fixture": "part-notes",
+  "pair": "retrieval/put-vectors-ok",
+  "steps": [
+    {
+      "operation": "put",
+      "request": {
+        "descriptors": [
+          {
+            "value": {
+              "descriptor_profile": "aavanam/base/v1",
+              "kind": "retrieval-index",
+              "snapshot": {
+                "$ref": "s1"
+              },
+              "method": "aavanam/supplied-vectors/v1",
+              "parameters": {
+                "model": {
+                  "name": "sample-model",
+                  "digest": "sample-digest-1"
+                },
+                "dimensions": 4,
+                "element": "int8",
+                "similarity": "dot"
+              },
+              "vectors": {
+                "digest": {
+                  "$absent": "large-vectors"
+                },
+                "media_type": "application/octet-stream",
+                "size": 67108864
+              }
+            }
+          }
+        ]
+      },
+      "expect": {
+        "status": "not_found",
+        "reasons": [
+          "payload_missing"
+        ],
+        "items": [
+          {
+            "status": "not_found",
+            "reasons": [
+              "payload_missing"
+            ]
+          }
+        ],
+        "store_unchanged": true
+      }
+    }
+  ]
+}
