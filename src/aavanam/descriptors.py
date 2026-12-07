@@ -86,8 +86,9 @@ def is_dimensions(value) -> bool:
 
 
 def is_model_text(value) -> bool:
-    """A name or a digest of a model: a string of 1 to 256 Unicode scalar values (IDX-VEC-1, IDX-SRC-8)."""
-    return isinstance(value, str) and valid_string(value) and 1 <= len(value) <= 256
+    """A name or a digest of a model: a string of 1 to 256 Unicode scalar values (IDX-VEC-1, IDX-SRC-8). A request
+    can have a noncharacter. The JSON form step refuses it in a descriptor (STS-MAL-3)."""
+    return isinstance(value, str) and 1 <= len(value) <= 256 and not any(0xD800 <= ord(c) <= 0xDFFF for c in value)
 
 
 def is_vector_parameters(value) -> bool:

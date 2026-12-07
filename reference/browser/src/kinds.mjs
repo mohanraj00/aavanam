@@ -183,6 +183,7 @@ export const KINDS = {
     snapshot: ['ref', '1', ['snapshot']],
     method: ['string', '1', []],
     parameters: ['json', '1', []],
+    vectors: ['payload', '0..1', []],
   },
 };
 
