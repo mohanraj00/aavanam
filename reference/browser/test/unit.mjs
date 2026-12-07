@@ -10,10 +10,10 @@ import { DatabaseSync } from 'node:sqlite';
 import crypto from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { sha256 } from '../src/sha.mjs';
-import { canonical, isIjson, parse } from '../src/jsontext.mjs';
+import { sha256, sha256Chunks } from '../src/sha.mjs';
+import { canonical, digest, isIjson, parse, revision } from '../src/jsontext.mjs';
 import { failList } from '../src/common.mjs';
-import { COMMON, KINDS } from '../src/kinds.mjs';
+import { BASE_PROFILE, COMMON, HASHED_TERMS, INDEX_PROFILE, KINDS, LAYER_PROFILE, SIGNED_PROFILE, SUPPLIED_VECTORS } from '../src/kinds.mjs';
 import { cpCompare } from '../src/descriptors.mjs';
 import { Unchecked, validPublicKey, verify } from '../src/ed25519.mjs';
 import { isPublicKey, signaturePasses } from '../src/signed.mjs';
@@ -22,10 +22,13 @@ import { NodeConnection } from '../src/db.mjs';
 import { Store } from '../src/index.mjs';
 import { indexText } from '../src/reads.mjs';
 import { stepPayloads } from '../src/store.mjs';
+import { rawForm } from '../src/imports.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 let failed = 0;
+let checks = 0;
 const check = (name, good) => {
+  checks++;
   if (!good) {
     failed++;
     console.log(`FAIL ${name}`);
@@ -43,7 +46,9 @@ for (const [text, want] of known) check(`sha256 of "${text.slice(0, 8)}"`, hex(s
 
 for (const n of [0, 1, 55, 56, 63, 64, 111, 112, 127, 128, 129, 1000, 70000]) {
   const data = crypto.randomBytes(n);
-  check(`sha256 of ${n} bytes`, hex(sha256(data)) === crypto.createHash('sha256').update(data).digest('hex'));
+  const expected = crypto.createHash('sha256').update(data).digest('hex');
+  check(`sha256 of ${n} bytes`, hex(sha256(data)) === expected);
+  check(`sha256 of ${n} bytes in chunks`, hex(sha256Chunks([data.subarray(0, 17), data.subarray(17, 65), data.subarray(65)])) === expected);
 }
 
 const codes = (text) => {
@@ -169,5 +174,528 @@ check('contextOf keeps the members of a context', first.has(abcKey) && ctxStore.
 ctxStore.transaction(() => ctxStore.endContexts(['ctx:a']));
 check('an ended context gives context_expired', refusedWith(() => ctxStore.contextOf({ context: 'ctx:a' })) !== null && !ctxStore.contexts.has('ctx:a'));
 
-console.log(failed ? `${failed} failed` : 'all unit tests passed');
+// IDX-VEC-1 to IDX-VEC-6. The vectors have two signed elements. The keys are the fixture references.
+const newStore = (...profiles) => new Store(new NodeConnection(new DatabaseSync(':memory:')), { profiles });
+const value = (kind, fields = {}) => ({ __proto__: null, descriptor_profile: BASE_PROFILE, kind, ...fields });
+const binding = value('binding-set');
+const makeUnit = (id, fields) => value('knowledge-unit', { binding_set: revision(binding), logical_id: id, ...fields });
+const a = makeUnit('a');
+const b = makeUnit('b');
+const c = makeUnit('c');
+const z = makeUnit('z');
+const byRef = new Map([[revision(a), [-128, 127]], [revision(b), [-128, 127]], [revision(c), [127, -128]], [revision(z), [0, 0]]]);
+const keys = [...byRef.keys()].sort();
+const snapshot = value('snapshot', { collection: 'notes', units: keys });
+const base = revision(snapshot);
+const supports = [binding, a, b, c, z, snapshot];
+const record = (key, vector = byRef.get(key)) => Buffer.concat([Buffer.from(key.slice(7), 'hex'), Buffer.from(vector)]);
+const records = keys.map((key) => record(key));
+const good = Buffer.concat(records);
+const payload = (data) => ({ digest: digest(data), size: data.length, media_type: 'application/octet-stream' });
+const model = { name: 'synthetic', digest: ' V1-é ' };
+const parameters = { model, dimensions: 2, element: 'int8', similarity: 'dot' };
+const vectorIndex = (data, fields) => value('retrieval-index', {
+  snapshot: base, method: SUPPLIED_VECTORS, parameters, vectors: payload(data), ...fields,
+});
+const bundleFor = (descriptors, roots, data = [], extra) => ({
+  format: 'aavanam-bundle/v1', roots, descriptors: descriptors.map((v) => JSON.stringify(v)),
+  payloads: Object.fromEntries(data.map((bytes) => [digest(bytes), bytes.toString('base64')])), ...extra,
+});
+const withIndex = (index, data = [], extra) => bundleFor([...supports, index], [base], data, extra);
+const importBundle = (s, bundle) => s.call('import', { bundle });
+function gives(result, status, ...reasons) {
+  return result.status === status && JSON.stringify(result.reasons.map((r) => r.code)) === JSON.stringify(reasons);
+}
+async function pairedImport(name, bad, valid, code, run = importBundle, store = newStore(INDEX_PROFILE)) {
+  const before = store.fingerprint();
+  const imports = store.db.get('SELECT count(*) FROM imports')[0];
+  const result = await run(store, bad);
+  check(name + ' refuses the import', gives(result, 'failed', code) && result.items.length === 0);
+  check(name + ' writes nothing', store.fingerprint() === before && store.db.get('SELECT count(*) FROM imports')[0] === imports);
+  check(name + ' accepts the valid pair', gives(await run(store, valid), 'ok'));
+  store.close();
+}
+
+const goodIndex = vectorIndex(good);
+const goodBundle = withIndex(goodIndex, [good]);
+const foreign = record(loose, [1, 2]);
+const badForms = [
+  ['short by one byte', good.subarray(0, -1)],
+  ['extra byte', Buffer.concat([good, Buffer.from([0])])],
+  ['missing record', Buffer.concat(records.slice(1))],
+  ['extra record', Buffer.concat([good, foreign])],
+  ['duplicate key', Buffer.concat([records[0], records[0], ...records.slice(2)])],
+  ['foreign key', Buffer.concat([foreign, ...records.slice(1)])],
+  ['wrong key order', Buffer.concat([records[1], records[0], ...records.slice(2)])],
+];
+for (const [name, data] of badForms) {
+  await pairedImport(name, withIndex(vectorIndex(data), [data]), goodBundle, 'payload_form');
+}
+const wrongOrder = badForms.at(-1)[1];
+const badIndex = vectorIndex(wrongOrder);
+await pairedImport('raw vector form', withIndex(badIndex, [wrongOrder]), goodBundle, 'payload_form',
+  (store, bundle) => store.call('import', rawForm(bundle)));
+const deltaStore = newStore(INDEX_PROFILE);
+check('the base for a vector delta imports', gives(importBundle(deltaStore, bundleFor(supports, [base])), 'ok'));
+await pairedImport('vector delta form',
+  bundleFor([badIndex], [revision(badIndex)], [wrongOrder], { base: [base] }),
+  bundleFor([goodIndex], [revision(goodIndex)], [good], { base: [base] }),
+  'payload_form', importBundle, deltaStore);
+
+const signedStore = newStore(INDEX_PROFILE, SIGNED_PROFILE);
+const signer = crypto.generateKeyPairSync('ed25519');
+const publicKey = signer.publicKey.export({ format: 'der', type: 'spki' }).subarray(12).toString('base64');
+const sign = (document) => ({
+  ...document, signature: crypto.sign(null, Buffer.from(document.format + '\n' + canonical(document)), signer.privateKey).toString('base64'),
+});
+check('the root key for the vector bundle is accepted', gives(signedStore.call('declare_statement_root', { root_key: publicKey }), 'ok'));
+const keySet = sign({
+  format: 'aavanam-statement-keys/v1', version: 1, keys: [{ key_id: 'key', public_key: publicKey }],
+});
+check('the key set for the vector bundle is accepted', gives(await signedStore.callChecked('rotate_statement_keys', { key_set: keySet }), 'ok'));
+const signedImport = (store, bundle) => store.callChecked('import', { bundle: {
+  ...bundle, statement: sign({ format: 'aavanam-root-statement/v1', roots: bundle.roots, time: '2026-01-01T00:00:00Z', key_id: 'key' }),
+} });
+await pairedImport('signed vector form',
+  bundleFor([...supports, badIndex], [revision(badIndex)], [wrongOrder]),
+  bundleFor([...supports, goodIndex], [revision(goodIndex)], [good]), 'payload_form', signedImport, signedStore);
+
+const { vectors: omittedVectors, parameters: omittedParameters, ...indexFields } = goodIndex;
+const { digest: omittedDigest, ...vectorFields } = omittedVectors;
+for (const [name, desc, code] of [
+  ['missing vectors', { ...indexFields, parameters }, 'field_count'],
+  ['vectors with hashed terms', { ...goodIndex, method: HASHED_TERMS, parameters: { dimensions: 2 } }, 'field_count'],
+  ['vectors with an external method', { ...goodIndex, method: 'test/external/v1', parameters: null }, 'field_count'],
+  ['vectors without a digest', { ...goodIndex, vectors: vectorFields }, 'field_type'],
+  ['wrong media type', { ...goodIndex, vectors: { ...omittedVectors, media_type: 'text/plain' } }, 'field_type'],
+  ['size over the limit', { ...goodIndex, vectors: { ...omittedVectors, size: 67108865 } }, 'field_type'],
+  ['size at the limit without its bytes', { ...goodIndex, vectors: { ...omittedVectors, size: 67108864 } }, 'bundle_incomplete'],
+  ['missing parameters', { ...indexFields, vectors: omittedVectors }, 'field_count'],
+  ['extra parameter', vectorIndex(good, { parameters: { ...parameters, extra: 1 } }), 'field_type'],
+  ['dimensions below the limit', vectorIndex(good, { parameters: { ...parameters, dimensions: 0 } }), 'field_type'],
+  ['dimensions above the limit', vectorIndex(good, { parameters: { ...parameters, dimensions: 4097 } }), 'field_type'],
+  ['wrong element type', vectorIndex(good, { parameters: { ...parameters, element: 'uint8' } }), 'field_type'],
+  ['wrong similarity', vectorIndex(good, { parameters: { ...parameters, similarity: 'cosine' } }), 'field_type'],
+  ['model is a string', vectorIndex(good, { parameters: { ...parameters, model: 'v1' } }), 'field_type'],
+  ['model has an extra field', vectorIndex(good, { parameters: { ...parameters, model: { ...model, extra: 0 } } }), 'field_type'],
+  ['model name is empty', vectorIndex(good, { parameters: { ...parameters, model: { ...model, name: '' } } }), 'field_type'],
+  ['model digest is too long', vectorIndex(good, { parameters: { ...parameters, model: { ...model, digest: 'x'.repeat(257) } } }), 'field_type'],
+  ['descriptor lone surrogate', vectorIndex(good, { parameters: { ...parameters, model: { ...model, name: '\ud800' } } }), 'non_ijson_value'],
+  ['descriptor noncharacter', vectorIndex(good, { parameters: { ...parameters, model: { ...model, digest: '\ufdd0' } } }), 'non_ijson_value'],
+  ['hashed dimensions too large', { ...indexFields, method: HASHED_TERMS, parameters: { dimensions: 65537 } }, 'field_type'],
+]) {
+  await pairedImport(name, withIndex(desc), goodBundle, code);
+}
+await pairedImport('digest takes precedence over size and form', withIndex(vectorIndex(wrongOrder, {
+  vectors: { ...payload(wrongOrder), size: 1, digest: digest(good) },
+}), [], { payloads: { [digest(good)]: wrongOrder.toString('base64') } }), goodBundle, 'digest_mismatch');
+await pairedImport('size takes precedence over form', withIndex(vectorIndex(wrongOrder, {
+  vectors: { ...payload(wrongOrder), size: 1 },
+}), [wrongOrder]), goodBundle, 'size_mismatch');
+
+const openIndex = (store, index) => store.call('open_context', { roots: [revision(index)] }).context;
+const search = (store, context, index, options) => store.call('semantic_search', parse(JSON.stringify({
+  context, index: revision(index), vector: [-128, 127], model: model.digest, ...options,
+}), { lenient: true }));
+for (const [label, data, index, expectedStatus, codes] of [
+  ['valid', good, goodIndex, 'ok', []],
+  ['invalid', wrongOrder, badIndex, 'failed', ['payload_form']],
+]) {
+  const store = newStore(INDEX_PROFILE);
+  const carrier = value('artifact', { artifact_type: 'test', payload: payload(data) });
+  const carried = bundleFor([carrier], [revision(carrier)], [data]);
+  const withheld = withIndex(index, [], { withheld: [digest(data)] });
+  check(label + ' withheld vectors import', gives(importBundle(store, withheld), 'ok'));
+  const context = openIndex(store, index);
+  check(label + ' search without bytes', gives(search(store, context, index), 'not_found', 'payload_missing'));
+  check(label + ' query mismatch precedes absent bytes',
+    gives(search(store, context, index, { model: 'different' }), 'incompatible', 'index_query_mismatch'));
+  check(label + ' bytes can arrive through a different descriptor', gives(importBundle(store, carried), 'ok'));
+  const result = search(store, context, index);
+  check(label + ' form is checked in the open context', gives(result, expectedStatus, ...codes));
+  check(label + ' reimport checks the bytes already in the store', gives(importBundle(store, withheld), expectedStatus, ...codes));
+  store.close();
+}
+
+const scoringStore = newStore(INDEX_PROFILE);
+check('import the vectors for scoring', gives(importBundle(scoringStore, goodBundle), 'ok'));
+const vectorContext = openIndex(scoringStore, goodIndex);
+const pairs = (result) => JSON.stringify(result.items.map((i) => [i.logical_id, i.score]));
+const expectedScores = JSON.stringify([['a', 32513], ['b', 32513], ['z', 0], ['c', -32512]]);
+const beforeSearch = scoringStore.fingerprint();
+const scores = search(scoringStore, vectorContext, goodIndex);
+check('signed extremes, zero, a negative score, and equal scores', gives(scores, 'ok') && pairs(scores) === expectedScores);
+check('search items have no prototype', scores.items.every((i) => Object.getPrototypeOf(i) === null));
+// IDX-SRC-10 and IDX-SRC-11.
+check('search gives the location and score of each candidate', scores.items.length === 4
+  && scores.items.every((item, i) => gives(item, 'ok') && item.ref === revision([a, b, z, c][i])
+    && item.kind === 'knowledge-unit' && item.snapshot === base && item.index === revision(goodIndex)
+    && Object.keys(item).sort().join() === 'index,kind,logical_id,reasons,ref,score,snapshot,status'));
+const page = search(scoringStore, vectorContext, goodIndex, { offset: 1, limit: 2 });
+check('a page stops at its bound', gives(page, 'partial', 'bounds_reached') && pairs(page) === JSON.stringify([['b', 32513], ['z', 0]]));
+for (const [name, options, want] of [
+  ['offset without a limit', { offset: 2 }, [['z', 0], ['c', -32512]]],
+  ['limit at the end of the result', { offset: 2, limit: 2 }, [['z', 0], ['c', -32512]]],
+  ['offset at the end of the result', { offset: 4 }, []],
+]) {
+  const result = search(scoringStore, vectorContext, goodIndex, options);
+  check(name, gives(result, 'ok') && pairs(result) === JSON.stringify(want));
+}
+check('a repeated search gives the same items and leaves the store unchanged',
+  JSON.stringify(search(scoringStore, vectorContext, goodIndex).items) === JSON.stringify(scores.items)
+  && scoringStore.fingerprint() === beforeSearch);
+
+// IDX-SRC-8 and IDX-SRC-9. The defaults give a valid request to the vector index.
+for (const [name, options, code, status = 'failed'] of [
+  ['no context', { context: undefined }, 'field_count'],
+  ['no index', { index: undefined }, 'field_count'],
+  ['no query', { vector: undefined, model: undefined }, 'field_count'],
+  ['vector with no model', { model: undefined }, 'field_count'],
+  ['model with no vector', { vector: undefined }, 'field_count'],
+  ['query with model', { vector: undefined, query: 'river' }, 'field_count'],
+  ['query with vector and model', { query: 'river' }, 'field_count'],
+  ['context is not a string', { context: false }, 'field_type'],
+  ['index is not a reference', { index: 'index' }, 'field_type'],
+  ['vector is not a list', { vector: 1 }, 'field_type'],
+  ['vector has a boolean element', { vector: [true, 1] }, 'field_type'],
+  ['vector has a fractional element', { vector: [1.5, 1] }, 'field_type'],
+  ['vector element above 127', { vector: [128, 1] }, 'field_type'],
+  ['vector element below -128', { vector: [-129, 1] }, 'field_type'],
+  ['empty vector', { vector: [] }, 'field_type'],
+  ['vector above 4096 elements', { vector: Array(4097).fill(0) }, 'field_type'],
+  ['model is not a string', { model: 1 }, 'field_type'],
+  ['negative offset', { offset: -1 }, 'field_type'],
+  ['fractional offset', { offset: 1.5 }, 'field_type'],
+  ['zero limit', { limit: 0 }, 'field_type'],
+  ['boolean limit', { limit: true }, 'field_type'],
+  ['filter with an unknown field', { filter: { extra: true } }, 'field_type'],
+  ['vector shorter than the index dimensions', { vector: [1] }, 'index_query_mismatch', 'incompatible'],
+  ['vector longer than the index dimensions', { vector: [1, 1, 1] }, 'index_query_mismatch', 'incompatible'],
+  ['text query on the vector index', { vector: undefined, model: undefined, query: 'river' }, 'index_query_mismatch', 'incompatible'],
+]) {
+  const result = search(scoringStore, vectorContext, goodIndex, options);
+  check(name, gives(result, status, code) && result.items.length === 0
+    && (status === 'failed' || result.reasons[0].refs.join() === revision(goodIndex)));
+}
+for (const text of [' v1-é ', ' V1-e\u0301 ', 'V1-é', '\ufdd0', '\u{10ffff}', '\ufffd']) {
+  check('an exact model comparison ' + JSON.stringify(text),
+    gives(search(scoringStore, vectorContext, goodIndex, { model: text }), 'incompatible', 'index_query_mismatch'));
+}
+for (const text of ['', '\ud800', '\udc00', 'x'.repeat(257)]) {
+  check('invalid request model ' + JSON.stringify(text), gives(search(scoringStore, vectorContext, goodIndex, { model: text }), 'failed', 'field_type'));
+}
+const astral = 'x'.repeat(255) + '\u{1f642}';
+const astralIndex = vectorIndex(good, { parameters: { ...parameters, model: { name: astral, digest: astral } } });
+check('an astral scalar at position 256 in a descriptor', gives(importBundle(scoringStore, withIndex(astralIndex, [good])), 'ok'));
+const astralContext = openIndex(scoringStore, astralIndex);
+check('an astral scalar at position 256 in a request', gives(search(scoringStore, astralContext, astralIndex, { model: astral }), 'ok'));
+check('an astral scalar at position 257 in a request',
+  gives(search(scoringStore, astralContext, astralIndex, { model: astral + 'x' }), 'failed', 'field_type'));
+
+// IDX-SRC-8 and IDX-SRC-9. Each request has a later check that could also fail.
+const external = value('retrieval-index', { snapshot: base, method: 'test/external/v1', parameters: null });
+const later = value('snapshot', { collection: 'notes', ext: { note: 'later' } });
+check('import an external index and a later snapshot', gives(importBundle(scoringStore,
+  bundleFor([external, later], [revision(external), revision(later)])), 'ok'));
+const staleView = scoringStore.call('open_context', { roots: [revision(later), revision(external)] }).context;
+const staleVectors = scoringStore.call('open_context', { roots: [revision(later), revision(goodIndex)] }).context;
+const noCapability = scoringStore.call('open_context', { roots: [revision(goodIndex)], capabilities: [] }).context;
+const projected = scoringStore.call('open_context', { roots: [revision(goodIndex)], capabilities: [INDEX_PROFILE] }).context;
+const permitted = search(scoringStore, projected, goodIndex);
+check('the index capability alone permits search', gives(permitted, 'ok') && pairs(permitted) === expectedScores);
+for (const [name, result, status, code, refs, capabilities = []] of [
+  ['unknown field precedes query form', search(scoringStore, 'expired', goodIndex, { query: 'x', extra: true }),
+    'failed', 'unknown_field', []],
+  ['query type precedes expiration', search(scoringStore, 'expired', goodIndex, { model: '\ud800' }),
+    'failed', 'field_type', []],
+  ['query form precedes an unknown index', search(scoringStore, vectorContext, goodIndex, { index: loose, model: undefined }),
+    'failed', 'field_count', []],
+  ['expiration precedes membership', search(scoringStore, 'expired', external),
+    'failed', 'context_expired', []],
+  ['capability precedes membership', search(scoringStore, noCapability, external),
+    'unsupported', 'capability_unavailable', [], [INDEX_PROFILE]],
+  ['membership precedes method', search(scoringStore, vectorContext, external),
+    'not_found', 'not_in_context', [revision(external)]],
+  ['unknown index', search(scoringStore, vectorContext, goodIndex, { index: loose }),
+    'not_found', 'unknown_ref', [loose]],
+  ['wrong kind', scoringStore.call('semantic_search', { context: vectorContext, index: revision(a), query: 'x' }),
+    'unsupported', 'unsupported_target_kind', [revision(a)]],
+  ['stale precedes method', search(scoringStore, staleView, external),
+    'incompatible', 'index_stale', [revision(external), revision(later)]],
+  ['stale vector index precedes model mismatch', search(scoringStore, staleVectors, goodIndex, { model: 'other' }),
+    'incompatible', 'index_stale', [revision(goodIndex), revision(later)]],
+  ['method precedes query mismatch', search(scoringStore, openIndex(scoringStore, external), external),
+    'unsupported', 'unsupported_profile', [revision(external)], [external.method]],
+]) {
+  check(name, gives(result, status, code) && !result.items.length && result.reasons[0].refs.join() === refs.join()
+    && result.reasons[0].capabilities.join() === capabilities.join());
+}
+
+// IDX-DEF-3, IDX-VEC-3, IDX-VEC-6 and IDX-SRC-6. The later snapshot has no units.
+const emptyIndex = vectorIndex(Buffer.alloc(0), { snapshot: revision(later) });
+const otherModel = { name: 'synthetic', digest: 'v2' };
+const oneDimension = Buffer.concat(keys.map((ref) => record(ref, [-1])));
+const otherIndex = vectorIndex(oneDimension, { parameters: { ...parameters, dimensions: 1, model: otherModel } });
+check('import an empty index and a second model', gives(importBundle(scoringStore, bundleFor(
+  [emptyIndex, otherIndex], [revision(emptyIndex), revision(otherIndex)], [Buffer.alloc(0), oneDimension],
+)), 'ok'));
+const emptyResult = search(scoringStore, openIndex(scoringStore, emptyIndex), emptyIndex);
+check('an index with no units gives no items', gives(emptyResult, 'ok') && emptyResult.items.length === 0);
+const twoModels = scoringStore.call('open_context', { roots: [revision(goodIndex), revision(otherIndex)] }).context;
+const firstModel = search(scoringStore, twoModels, goodIndex);
+const secondModel = search(scoringStore, twoModels, otherIndex, { model: otherModel.digest, vector: [1] });
+check('two indexes of one snapshot use their own model and dimensions',
+  gives(firstModel, 'ok') && pairs(firstModel) === expectedScores && gives(secondModel, 'ok')
+  && pairs(secondModel) === JSON.stringify([['a', -1], ['b', -1], ['c', -1], ['z', -1]]));
+check('one model cannot query the other index at matching dimensions',
+  gives(search(scoringStore, twoModels, otherIndex, { vector: [1] }), 'incompatible', 'index_query_mismatch'));
+
+// IDX-VEC-6 and IDX-SRC-6. Each score is 4096 times (-128) squared.
+const unnamed = ['one', 'two'].map((note) => value('knowledge-unit', { binding_set: revision(binding), ext: { note } }));
+const unnamedRefs = unnamed.map((unit) => revision(unit)).sort();
+const otherSnapshot = value('snapshot', { collection: 'other', units: [revision(a), ...unnamedRefs].sort() });
+const extreme = Array(4096).fill(-128);
+const extremeData = Buffer.concat(otherSnapshot.units.map((ref) => record(ref, extreme)));
+const extremeIndex = vectorIndex(extremeData, {
+  snapshot: revision(otherSnapshot), parameters: { ...parameters, dimensions: 4096 },
+});
+check('import the index with 4096 dimensions', gives(importBundle(scoringStore, bundleFor(
+  [...unnamed, otherSnapshot, extremeIndex], [revision(extremeIndex)], [extremeData],
+)), 'ok'));
+const twoCollections = scoringStore.call('open_context', {
+  roots: [base, revision(goodIndex), revision(otherSnapshot), revision(extremeIndex)],
+}).context;
+const extremeResult = search(scoringStore, twoCollections, extremeIndex, { vector: extreme });
+const firstCollection = search(scoringStore, twoCollections, goodIndex);
+check('a search uses only its index in a context with two collections',
+  gives(extremeResult, 'ok') && extremeResult.items.map((i) => i.ref).join() === [revision(a), ...unnamedRefs].join()
+  && gives(firstCollection, 'ok') && pairs(firstCollection) === expectedScores);
+check('4096 extreme elements give exact scores, with missing IDs last and tied by reference',
+  pairs(extremeResult) === JSON.stringify([['a', 67108864], [null, 67108864], [null, 67108864]]));
+scoringStore.close();
+
+// IDX-LAY-1 to IDX-LAY-4 and CTX-LIF-6. The layer replaces a and adds y.
+const layeredStore = newStore(INDEX_PROFILE, LAYER_PROFILE);
+const replacement = makeUnit('a', { ext: { note: 'layer' } });
+const added = makeUnit('y');
+const overlay = value('overlay', { subject: revision(b), origin: 'layer', values: { color: 'blue' } });
+const overlays = value('overlay-set', { members: [revision(overlay)] });
+const layer = value('layer', { base: 'notes', scope: 'test', units: [revision(replacement), revision(added)].sort(),
+  overlay_sets: [revision(overlays)] });
+const hashedIndex = value('retrieval-index', { snapshot: base, method: HASHED_TERMS, parameters: { dimensions: 1 } });
+check('import the layer and indexes', gives(importBundle(layeredStore, bundleFor(
+  [...supports, goodIndex, hashedIndex, replacement, added, overlay, overlays, layer], [base, revision(layer), revision(goodIndex)], [good],
+)), 'ok'));
+const layerRequest = { roots: [base], layer: { ref: revision(layer), scope: 'test' }, indexes: [revision(goodIndex)] };
+const view = layeredStore.call('open_context', layerRequest);
+check('the layer and named index follow the base item', gives(view, 'ok') && view.items.map((i) => i.ref).join() === [base, revision(layer), revision(goodIndex)].join());
+check('only kept base units score in the layer', pairs(search(layeredStore, view.context, goodIndex)) === JSON.stringify([['b', 32513], ['z', 0], ['c', -32512]]));
+check('an unnamed index is absent in the view',
+  gives(search(layeredStore, view.context, hashedIndex, { query: 'river', vector: undefined, model: undefined }), 'not_found', 'unknown_ref'));
+const filtered = search(layeredStore, view.context, goodIndex, { filter: { equals: { color: 'blue' } } });
+check('layer overlay applies to search, and failed filters stay in score order',
+  gives(filtered, 'partial', 'items_not_ok') && filtered.items.length === 3 && filtered.items[0].ref === revision(b)
+  && filtered.items.slice(1).every((item, i) => gives(item, 'unresolved', 'no_metadata')
+    && item.reasons[0].refs[0] === revision([z, c][i]) && Object.keys(item).sort().join() === 'reasons,status'));
+// IDX-SRC-5, IDX-SRC-6 and STS-ENV-3.
+const blue = { equals: { color: 'blue' } };
+const boundedFilter = search(layeredStore, view.context, goodIndex, { filter: blue, limit: 1 });
+check('a filter failure after the limit only contributes to the bound',
+  gives(boundedFilter, 'partial', 'bounds_reached') && pairs(boundedFilter) === JSON.stringify([['b', 32513]]));
+const mixedFilter = search(layeredStore, view.context, goodIndex, { filter: blue, limit: 2 });
+check('a filter failure inside the limit adds items_not_ok',
+  gives(mixedFilter, 'partial', 'bounds_reached', 'items_not_ok') && mixedFilter.items.length === 2
+  && mixedFilter.items[0].ref === revision(b) && gives(mixedFilter.items[1], 'unresolved', 'no_metadata'));
+const failedFilter = search(layeredStore, view.context, goodIndex, { filter: blue, offset: 1, limit: 1 });
+check('a bounded page with no ok item gives incomplete_result',
+  gives(failedFilter, 'failed', 'incomplete_result') && failedFilter.items.length === 0);
+
+const laterOverlays = [z, c].map((unit) => value('overlay', { ...overlay, subject: revision(unit), values: { color: 'green' } }));
+const fullOverlays = value('overlay-set', { members: [overlay, ...laterOverlays].map((o) => revision(o)).sort() });
+const fullLayer = value('layer', { ...layer, overlay_sets: [revision(fullOverlays)] });
+check('import a layer with metadata for each candidate', gives(importBundle(layeredStore,
+  bundleFor([...laterOverlays, fullOverlays, fullLayer, later, emptyIndex], [revision(fullLayer), revision(emptyIndex)], [Buffer.alloc(0)])), 'ok'));
+const fullView = layeredStore.call('open_context', { ...layerRequest, layer: { ref: revision(fullLayer), scope: 'test' } });
+const lowScores = search(layeredStore, fullView.context, goodIndex, { filter: { equals: { color: 'green' } }, limit: 2 });
+check('a filter removes nonmatching candidates before the limit and keeps their scores',
+  gives(lowScores, 'ok') && pairs(lowScores) === JSON.stringify([['z', 0], ['c', -32512]]));
+layeredStore.call('close_context', { context: fullView.context });
+
+check('duplicate indexes fail the count check',
+  gives(layeredStore.call('open_context', { ...layerRequest, indexes: [revision(goodIndex), revision(goodIndex)] }), 'failed', 'field_count'));
+check('index type is checked before missing layer',
+  gives(layeredStore.call('open_context', { roots: [base], indexes: [3] }), 'failed', 'field_type'));
+check('layer with no roots or heads gives one field_count',
+  gives(layeredStore.call('open_context', { ...layerRequest, roots: [] }), 'failed', 'field_count'));
+// IDX-LAY-1 and IDX-LAY-2.
+for (const [name, request, code] of [
+  ['indexes without a layer', { roots: [base], indexes: [revision(goodIndex)] }, 'field_count'],
+  ['indexes is not a list', { ...layerRequest, indexes: revision(goodIndex) }, 'field_type'],
+]) {
+  const result = layeredStore.call('open_context', request);
+  check(name, gives(result, 'failed', code) && result.items.length === 0);
+}
+for (const [name, ref, status, code, refs] of [
+  ['wrong kind in indexes', base, 'unsupported', 'unsupported_target_kind', [base]],
+  ['unknown reference in indexes', loose, 'not_found', 'unknown_ref', [loose]],
+  ['index from a different snapshot', revision(emptyIndex), 'incompatible', 'index_stale', [revision(emptyIndex), base]],
+]) {
+  const result = layeredStore.call('open_context', { ...layerRequest, indexes: [ref] });
+  check(name, gives(result, status, code) && result.context === null && result.items.length === 3
+    && result.items[0].ref === base && result.items[1].ref === revision(layer)
+    && gives(result.items[2], status, code) && result.items[2].reasons[0].refs.join() === refs.join());
+}
+const noIndexes = layeredStore.call('open_context', { ...layerRequest, indexes: [] });
+check('empty indexes adds no item or member', gives(noIndexes, 'ok') && noIndexes.items.length === 2
+  && gives(search(layeredStore, noIndexes.context, goodIndex), 'not_found', 'unknown_ref'));
+layeredStore.call('close_context', { context: noIndexes.context });
+const twoIndexes = layeredStore.call('open_context', { ...layerRequest, indexes: [revision(hashedIndex), revision(goodIndex)] });
+check('two index items follow the layer in request order', gives(twoIndexes, 'ok')
+  && twoIndexes.items.map((item) => item.ref).join() === [base, revision(layer), revision(hashedIndex), revision(goodIndex)].join());
+layeredStore.call('close_context', { context: twoIndexes.context });
+const missingBase = layeredStore.call('open_context', { ...layerRequest, roots: [loose], indexes: [revision(emptyIndex)] });
+check('the index snapshot check needs an ok base item', gives(missingBase, 'not_found', 'unknown_ref')
+  && missingBase.items.length === 3 && gives(missingBase.items[2], 'ok') && missingBase.items[2].ref === revision(emptyIndex));
+
+check('gc_collect keeps the index and its vector bytes while the view is open',
+  gives(layeredStore.call('gc_collect', { roots: [] }), 'ok')
+  && pairs(search(layeredStore, view.context, goodIndex)) === JSON.stringify([['b', 32513], ['z', 0], ['c', -32512]]));
+check('gc_collect does not add replaced or layer-only units to search',
+  gives(layeredStore.call('get', { context: view.context, refs: [revision(a)] }), 'not_found', 'unknown_ref'));
+layeredStore.call('close_context', { context: view.context });
+const afterView = layeredStore.call('gc_collect', { roots: [] });
+check('an ended view gives no retained index or vector bytes', gives(afterView, 'ok')
+  && afterView.items.some((i) => i.ref === revision(goodIndex)) && afterView.payloads.includes(digest(good)));
+layeredStore.close();
+
+for (const [profile, request] of [
+  [LAYER_PROFILE, layerRequest],
+  [INDEX_PROFILE, { roots: [base], indexes: layerRequest.indexes }],
+]) {
+  const store = newStore(profile);
+  const result = store.call('open_context', request);
+  check('indexes needs both profiles, with only ' + profile, gives(result, 'failed', 'unknown_field')
+    && result.reasons.length === 1 && result.items.length === 0);
+  if (profile === LAYER_PROFILE) {
+    const reserved = search(store, 'unused', goodIndex);
+    check('semantic_search without the index profile is reserved', gives(reserved, 'unsupported', 'reserved_profile')
+      && reserved.reasons[0].capabilities.join() === INDEX_PROFILE && reserved.reasons[0].refs.length === 0);
+  }
+  store.close();
+}
+
+// IDX-MTH-3 to IDX-MTH-5 and IDX-SRC-4. The two query buckets are distinct at dimensions 65536.
+const text = Buffer.from('RIVER river Élan');
+const withheldText = Buffer.from('river');
+const narrative = (data) => value('artifact', {
+  artifact_type: 'note', payload: { ...payload(data), media_type: 'Text/Plain; charset=utf-8' },
+});
+const note = narrative(text);
+const absentNote = narrative(withheldText);
+const textUnit = makeUnit('text', { narratives: [revision(note)] });
+const absentUnit = makeUnit('absent', { narratives: [revision(note), revision(absentNote)].sort() });
+const textSnapshot = value('snapshot', { collection: 'terms', units: [revision(textUnit), revision(absentUnit)].sort() });
+const termsIndex = value('retrieval-index', { snapshot: revision(textSnapshot), method: HASHED_TERMS, parameters: { dimensions: 65536 } });
+const termsStore = newStore(INDEX_PROFILE, LAYER_PROFILE);
+check('import the text index with a withheld text', gives(importBundle(termsStore, bundleFor(
+  [binding, note, absentNote, textUnit, absentUnit, textSnapshot, termsIndex], [revision(termsIndex)], [text],
+  { withheld: [digest(withheldText)] },
+)), 'ok'));
+const termContext = openIndex(termsStore, termsIndex);
+const termResult = search(termsStore, termContext, termsIndex, { query: 'river Élan', vector: undefined, model: undefined });
+check('hashed search folds ASCII, hashes the original UTF-8, and reports missing texts after scores',
+  gives(termResult, 'partial', 'items_not_ok') && termResult.items.length === 2
+  && termResult.items[0].score === 2 && termResult.items[0].ref === revision(textUnit)
+  && gives(termResult.items[1], 'not_found', 'payload_missing') && termResult.items[1].reasons[0].refs[0] === revision(absentUnit));
+for (const [name, query] of [
+  ['query is not a string', 1],
+  ['empty text query', ''],
+  ['text query with no word', '?!'],
+  ['text query with 33 words', Array(33).fill('river').join(' ')],
+  ['text query with 1025 scalars', '\u{1f642}'.repeat(1025)],
+  ['text query with a lone surrogate', 'river\ud800'],
+]) {
+  const result = search(termsStore, termContext, termsIndex, { query, vector: undefined, model: undefined });
+  check(name, gives(result, 'failed', 'field_type') && result.items.length === 0);
+}
+const vectorOnTerms = search(termsStore, termContext, termsIndex);
+check('a query vector on a hashed index gives index_query_mismatch',
+  gives(vectorOnTerms, 'incompatible', 'index_query_mismatch') && vectorOnTerms.items.length === 0
+  && vectorOnTerms.reasons[0].refs.join() === revision(termsIndex));
+
+// IDX-MTH-3 to IDX-MTH-5 and IDX-LAY-4. The link reaches "year" through its binding set
+// and "bearing" through the overlay subject. The layer replaces that subject.
+const bearingBytes = Buffer.from('BEARING');
+const yearBytes = Buffer.from('year');
+const binaryBytes = Buffer.from('unused');
+const bearing = narrative(bearingBytes);
+const year = narrative(yearBytes);
+const binary = value('artifact', { artifact_type: 'note', payload: payload(binaryBytes) });
+const source = makeUnit('source', { narratives: [revision(bearing)] });
+const sourceOverlay = value('overlay', { subject: revision(source), origin: 'test', values: { color: 'red' } });
+const sourceOverlays = value('overlay-set', { members: [revision(sourceOverlay)] });
+const textBinding = value('binding-set', { bindings: { note: revision(year) } });
+const link = makeUnit('link', {
+  binding_set: revision(textBinding), narratives: [revision(binary)], overlay_sets: [revision(sourceOverlays)],
+});
+const linkOverlay = value('overlay', { subject: revision(link), origin: 'test', values: { color: 'blue' } });
+const linkOverlays = value('overlay-set', { members: [revision(linkOverlay)] });
+const laterTerms = value('snapshot', {
+  collection: 'terms', units: [revision(link), revision(source)].sort(), overlay_sets: [revision(linkOverlays)],
+});
+const laterTermsIndex = value('retrieval-index', { ...termsIndex, snapshot: revision(laterTerms) });
+const oneBucketIndex = value('retrieval-index', { ...laterTermsIndex, parameters: { dimensions: 1 } });
+const newSource = makeUnit('source', { ext: { note: 'layer' } });
+const textLayer = value('layer', { base: 'terms', scope: 'test', units: [revision(newSource)] });
+check('import a later text snapshot with a binding, a binary artifact and a layer', gives(importBundle(termsStore, bundleFor(
+  [bearing, year, binary, source, sourceOverlay, sourceOverlays, textBinding, link, linkOverlay, linkOverlays,
+    laterTerms, laterTermsIndex, oneBucketIndex, newSource, textLayer],
+  [revision(laterTermsIndex), revision(oneBucketIndex), revision(textLayer)], [bearingBytes, yearBytes, binaryBytes],
+)), 'ok'));
+const laterTermContext = termsStore.call('open_context', { roots: [revision(laterTerms), revision(laterTermsIndex)] }).context;
+const termSearch = (context, index, query, options) =>
+  search(termsStore, context, index, { vector: undefined, model: undefined, query, ...options });
+for (const [name, context, index, query, options, status, reasons, want] of [
+  ['the later text index folds ASCII and scores a text in the binding closure', laterTermContext, laterTermsIndex, 'bearing YEAR', {},
+    'ok', [], [['link', 2], ['source', 1]]],
+  ['text with 32 words is accepted', laterTermContext, laterTermsIndex, Array(32).fill('year').join(' '), {},
+    'ok', [], [['link', 1]]],
+  ['text with 1024 scalars is accepted', laterTermContext, laterTermsIndex, 'year' + ' '.repeat(1019) + '\u{1f642}', {},
+    'ok', [], [['link', 1]]],
+  ['a nontext artifact supplies no terms', laterTermContext, laterTermsIndex, 'unused', {},
+    'ok', [], []],
+  ['one bucket gives score one to each matching unit', openIndex(termsStore, oneBucketIndex), oneBucketIndex, 'bearing year', {},
+    'ok', [], [['link', 1], ['source', 1]]],
+  ['a hashed search filter preserves the score', laterTermContext, laterTermsIndex, 'bearing year',
+    { filter: { equals: { color: 'blue' } } }, 'ok', [], [['link', 2]]],
+  ['a hashed search limit gives bounds_reached', laterTermContext, laterTermsIndex, 'bearing year', { limit: 1 },
+    'partial', ['bounds_reached'], [['link', 2]]],
+  ['a hashed search offset selects the last item', laterTermContext, laterTermsIndex, 'bearing year', { offset: 1, limit: 1 },
+    'ok', [], [['source', 1]]],
+]) {
+  const result = termSearch(context, index, query, options);
+  check(name, gives(result, status, ...reasons) && pairs(result) === JSON.stringify(want));
+}
+const termFilterFailure = termSearch(laterTermContext, laterTermsIndex, 'bearing year', { filter: { equals: { color: 'red' } } });
+const noTermMetadata = termSearch(laterTermContext, laterTermsIndex, 'bearing year', { filter: { equals: { area: 'north' } } });
+check('a hashed search with missing metadata gives one failure at each candidate position',
+  gives(noTermMetadata, 'unresolved', 'no_metadata', 'no_metadata') && noTermMetadata.items.length === 2
+  && noTermMetadata.items.every((item, i) => gives(item, 'unresolved', 'no_metadata')
+    && item.reasons[0].refs.join() === revision([link, source][i])));
+check('a hashed search can keep a lower score after the filter', gives(termFilterFailure, 'ok')
+  && pairs(termFilterFailure) === JSON.stringify([['source', 1]]));
+const staleTerms = termsStore.call('open_context', { roots: [revision(laterTerms), revision(termsIndex)] }).context;
+const staleTermResult = termSearch(staleTerms, termsIndex, 'river');
+check('a later snapshot root makes the earlier hashed index stale',
+  gives(staleTermResult, 'incompatible', 'index_stale') && staleTermResult.items.length === 0
+  && staleTermResult.reasons[0].refs.join() === [revision(termsIndex), revision(laterTerms)].join());
+const layeredTerms = termsStore.call('open_context', {
+  roots: [revision(laterTerms)], layer: { ref: revision(textLayer), scope: 'test' }, indexes: [revision(laterTermsIndex)],
+});
+const layeredTermsResult = termSearch(layeredTerms.context, laterTermsIndex, 'bearing year');
+check('a text that only a replaced unit reaches supplies no terms in the layer',
+  gives(layeredTermsResult, 'ok') && pairs(layeredTermsResult) === JSON.stringify([['link', 1]]));
+termsStore.close();
+
+console.log(`${checks - failed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

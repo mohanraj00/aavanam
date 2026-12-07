@@ -15,7 +15,8 @@ export const REASON_STATUS = {
   descriptor_profile_mismatch: 'incompatible', runtime_profile_mismatch: 'incompatible',
   role_schema_mismatch: 'incompatible', schema_mismatch: 'incompatible', value_type: 'incompatible',
   unmatched_dependency: 'incompatible', binding_skew: 'incompatible', layer_scope_mismatch: 'incompatible',
-  layer_base_mismatch: 'incompatible', index_stale: 'incompatible', root_mismatch: 'incompatible',
+  layer_base_mismatch: 'incompatible', index_stale: 'incompatible', index_query_mismatch: 'incompatible',
+  root_mismatch: 'incompatible',
   key_set_version: 'incompatible', requirement_missing: 'incompatible', head_moved: 'incompatible',
   check_outside_snapshot: 'incompatible', receipt_rejected: 'incompatible', activation_required: 'incompatible',
   activation_mismatch: 'incompatible', lock_has_snapshot: 'incompatible', lock_outside_snapshot: 'incompatible',
@@ -80,7 +81,7 @@ export class Unparsed {
 }
 
 export function reason(code, refs = [], capabilities = []) {
-  return { code, refs: [...refs], capabilities: [...capabilities] };
+  return { __proto__: null, code, refs: [...refs], capabilities: [...capabilities] };
 }
 
 export function fail(...codes) {
@@ -97,7 +98,7 @@ export function failRefs(codes, refs) {
 }
 
 export function item(status = 'ok', reasons = [], fields = {}) {
-  return { status, reasons: [...reasons], ...fields };
+  return { __proto__: null, status, reasons: [...reasons], ...fields };
 }
 
 export const ok = (fields) => item('ok', [], fields);
@@ -121,7 +122,7 @@ export function summary(items, operation) {
 }
 
 export function envelope(operation, status, reasons, items = null, context = null, fields = {}) {
-  const out = { status, reasons, operation, operation_profile: BASE_PROFILE, context, ...fields };
+  const out = { __proto__: null, status, reasons, operation, operation_profile: BASE_PROFILE, context, ...fields };
   if (items !== null) out.items = items;
   return out;
 }
@@ -172,7 +173,10 @@ export function strict(request, fields, sets = [], many = []) {
 
 // CRD-TXT-3 rule 1: a word is a maximal sequence of word bytes. The folded form folds only A to Z.
 export function words(bytes) {
-  const out = [];
+  return [...scanWords(bytes)];
+}
+
+export function* scanWords(bytes) {
   let i = 0;
   const n = bytes.length;
   while (i < n) {
@@ -187,9 +191,14 @@ export function words(bytes) {
       folded += String.fromCharCode(b >= 0x41 && b <= 0x5a ? b + 32 : b);
       i++;
     }
-    out.push([start, i, folded]); // the folded form is one char for each byte (latin1), for comparison only
+    yield [start, i, folded]; // the folded form has one char for each byte (latin1)
   }
-  return out;
+}
+
+export function wordBytes(folded) {
+  const bytes = new Uint8Array(folded.length);
+  for (let i = 0; i < folded.length; i++) bytes[i] = folded.charCodeAt(i);
+  return bytes;
 }
 
 function isWordByte(b) {
@@ -201,14 +210,14 @@ export const encodeUtf8 = (s) => utf8.encode(s);
 
 // A query of CRD-TXT-8: 1 to 1024 Unicode scalar values, with 1 to 32 words.
 export function isQuery(value) {
-  if (typeof value !== 'string') return false;
+  if (typeof value !== 'string' || value.length > 2048) return false;
   const n = length(value);
   if (n < 1 || n > 1024 || !validSurrogates(value)) return false;
   const count = words(utf8.encode(value)).length;
   return count >= 1 && count <= 32;
 }
 
-function validSurrogates(s) {
+export function validSurrogates(s) {
   for (let i = 0; i < s.length; i++) {
     const c = s.charCodeAt(i);
     if (c >= 0xd800 && c <= 0xdbff) {
@@ -236,14 +245,34 @@ export function isReadSelector(value) {
   return isSelector(value);
 }
 
-const B64 = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
+// The decoded size of strict base64 text, or -1. No decoded bytes are allocated.
+export function base64Size(text) {
+  if (typeof text !== 'string' || text.length % 4 !== 0) return -1;
+  const padding = text.endsWith('==') ? 2 : text.endsWith('=') ? 1 : 0;
+  if (/[^A-Za-z0-9+/]/.test(text.slice(0, text.length - padding))) return -1;
+  return text.length / 4 * 3 - padding;
+}
+
+// Check the text with base64Size before decoding it. Each slice ends on a base64 group.
+export function* base64Chunks(text) {
+  for (let i = 0; i < text.length; i += 32768) {
+    const decoded = atob(text.slice(i, i + 32768));
+    const out = new Uint8Array(decoded.length);
+    for (let j = 0; j < decoded.length; j++) out[j] = decoded.charCodeAt(j);
+    yield out;
+  }
+}
 
 // The bytes of strict base64 text (RFC 4648 section 4), or null.
 export function fromB64(text) {
-  if (typeof text !== 'string' || !B64.test(text)) return null;
-  const s = atob(text);
-  const out = new Uint8Array(s.length);
-  for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i);
+  const size = base64Size(text);
+  if (size < 0) return null;
+  const out = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of base64Chunks(text)) {
+    out.set(chunk, offset);
+    offset += chunk.length;
+  }
   return out;
 }
 

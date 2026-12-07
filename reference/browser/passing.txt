@@ -64,6 +64,9 @@ filters/export-filter-two-roots-ok
 filters/export-no-bound-device-ok
 filters/import-filter-malformed
 layers/device-other-layer
+layers/index-delta-base-absent
+layers/index-delta-ok
+layers/index-device-ok
 migration/bundle-import-ok
 migration/bundle-major-refused
 migration/device-active-set-ok
@@ -91,6 +94,13 @@ redistribution/import-complete-ok
 redistribution/import-withheld-dropped-refused
 redistribution/import-withheld-ok
 removal/remove-device-refused
+retrieval/device-vectors-delta-ok
+retrieval/device-vectors-ok
+retrieval/device-vectors-one-of-two-ok
+retrieval/device-vectors-one-of-two-other
+retrieval/device-vectors-raw-ok
+retrieval/device-vectors-withheld
+retrieval/device-withheld
 statements/activate-set-gc-removes-requirements-ok
 statements/activate-set-no-requires-ok
 statements/activate-set-repeated-roots-ok

@@ -1,11 +1,14 @@
 // The reads of a read context (documents 09 and 20).
 
 import { canonical, FormError, hex, isDigest, isIjson, isObject, LossyNumber, obj, parseBytes } from './jsontext.mjs';
-import { BYTES, cpCompare, has, keysAre, NFC_TEXT, sortedCp } from './descriptors.mjs';
-import { registered } from './kinds.mjs';
 import {
-  compareTyped, encodeUtf8, Failure, form, isCount, isFilter, isQuery, isRangeClause, isReadSelector, isRefs, isStr,
-  isTextMedia, ok, reason, refused, ROW, strict, toB64, typed, words,
+  BYTES, cpCompare, has, isInt, isModelText, keysAre, MAX_DIMENSIONS, NFC_TEXT, sortedCp, VECTOR_KEY_BYTES, vectorForm,
+} from './descriptors.mjs';
+import { HASHED_TERMS, registered, SUPPLIED_VECTORS } from './kinds.mjs';
+import { sha256 } from './sha.mjs';
+import {
+  compareTyped, encodeUtf8, fail, failRefs, Failure, form, isCount, isFilter, isQuery, isRangeClause, isReadSelector,
+  isRefs, isStr, isTextMedia, ok, reason, refused, ROW, scanWords, strict, toB64, typed, wordBytes, words,
 } from './common.mjs';
 import { operations } from './store.mjs';
 
@@ -306,9 +309,7 @@ operations.query_data = function queryData(request) {
 // tokenizer keeps each of these tokens as one token. Two words with one token only add a candidate.
 function token(folded) {
   if (!/[^\x00-\x7f]/.test(folded)) return folded;
-  const bytes = new Uint8Array(folded.length);
-  for (let i = 0; i < folded.length; i++) bytes[i] = folded.charCodeAt(i); // the folded form has one char for each byte
-  return 'x' + hex(bytes);
+  return 'x' + hex(wordBytes(folded));
 }
 
 // Add the words of a text payload to the candidate filter of search_text. The caller gives the checked bytes of
@@ -339,7 +340,7 @@ operations.search_text = function searchText(request) {
     filter: [false, isFilter],
   }); // CRD-TXT-8 steps 1 to 3
   const [context, members] = this.members(request, 'search_text'); // steps 4 and 5
-  const roots = JSON.parse(this.db.get('SELECT roots FROM contexts WHERE id = ?', [context])[0]);
+  const roots = this.contextRoots(context);
   const closures = sortedCp(new Set(roots)).filter((s) => this.kind(s) === 'snapshot').map((s) => [s, this.closure([s])]); // CRD-TXT-6 rule 2
   const query = words(encodeUtf8(request.query)).map((w) => w[2]);
   const n = query.length;
@@ -368,6 +369,140 @@ operations.search_text = function searchText(request) {
   if (has(request, 'filter')) items = filterTextMatches(this, request.filter, items, members);
   const [out, bounded] = page(request, items); // CRD-ORD-2
   return this.result('search_text', out, context, bounded);
+};
+
+// Retrieval index search (document 24).
+
+function isVector(value) {
+  if (!Array.isArray(value) || value.length < 1 || value.length > MAX_DIMENSIONS) return false;
+  for (const x of value) if (!isInt(x) || x < -128 || x > 127) return false;
+  return true;
+}
+
+function bucket(folded, dimensions) {
+  const hash = sha256(wordBytes(folded)); // IDX-MTH-4: hash folded bytes, including bytes above 127.
+  return new DataView(hash.buffer).getUint32(0) % dimensions;
+}
+
+function termScorer(store, query, dimensions, members) {
+  const wanted = new Map(); // At most 32 query buckets. One bit of a mask represents each bucket.
+  for (const [, , word] of scanWords(encodeUtf8(query))) {
+    const key = bucket(word, dimensions);
+    if (!wanted.has(key)) wanted.set(key, 1 << wanted.size);
+  }
+  const memo = new Map(); // reference to its mask, or null if a text in its closure has no bytes
+  const artifacts = new Map(); // digest to its mask, after the descriptor's own byte check
+  const maskOf = (ref) => {
+    const desc = members.has(ref) ? store.descriptor(ref) : null; // IDX-SRC-10
+    if (desc?.kind !== 'artifact' || !isTextMedia(desc.payload.media_type)) return 0;
+    const data = store.blob(desc.payload.digest, ref);
+    if (data === null) return null;
+    if (!artifacts.has(desc.payload.digest)) {
+      let mask = 0;
+      for (const [, , word] of scanWords(data)) mask |= wanted.get(bucket(word, dimensions)) ?? 0;
+      artifacts.set(desc.payload.digest, mask);
+    }
+    return artifacts.get(desc.payload.digest);
+  };
+  return (unit) => {
+    // IDX-MTH-3 and IDX-SRC-4: walk the closure once, from the leaves to the unit.
+    const todo = [[unit, null]];
+    while (todo.length) {
+      const [ref, targets] = todo.pop();
+      if (memo.has(ref)) continue;
+      if (targets === null) {
+        const edges = store.targets(ref);
+        todo.push([ref, edges]);
+        for (const target of edges) if (!memo.has(target)) todo.push([target, null]);
+        continue;
+      }
+      let mask = maskOf(ref);
+      for (const target of targets) {
+        const part = memo.get(target);
+        mask = mask === null || part === null ? null : mask | part;
+      }
+      memo.set(ref, mask);
+    }
+    let mask = memo.get(unit);
+    if (mask === null) return null;
+    let score = 0;
+    for (; mask !== 0; mask &= mask - 1) score++; // IDX-MTH-5
+    return score;
+  };
+}
+
+function vectorScorer(store, ref, desc, units, query) {
+  const data = store.blob(desc.vectors.digest, ref);
+  if (data === null) throw failRefs(['payload_missing'], [ref]); // IDX-SRC-9 step 6
+  if (!vectorForm(data, units, query.length)) throw failRefs(['payload_form'], [ref]); // step 7
+  const signed = new Int8Array(data.buffer, data.byteOffset, data.byteLength);
+  const stride = VECTOR_KEY_BYTES + query.length;
+  return (_, i) => {
+    const offset = i * stride + VECTOR_KEY_BYTES;
+    let score = 0;
+    for (let j = 0; j < query.length; j++) score += signed[offset + j] * query[j]; // IDX-VEC-6
+    return score;
+  };
+}
+
+const SEMANTIC_FIELDS = {
+  __proto__: null,
+  context: [true, isStr], index: [true, isDigest], query: [false, isQuery], vector: [false, isVector],
+  model: [false, isModelText], offset: [false, isCount], limit: [false, isLimit], filter: [false, isFilter],
+};
+
+operations.semantic_search = function semanticSearch(request) {
+  if (Object.keys(request).some((key) => !has(SEMANTIC_FIELDS, key))) throw fail('unknown_field');
+  const supplied = has(request, 'vector');
+  if (supplied !== has(request, 'model') || supplied === has(request, 'query')) throw fail('field_count');
+  strict(request, SEMANTIC_FIELDS); // IDX-SRC-8 steps 1 to 3
+  const [context, members] = this.members(request, 'semantic_search'); // steps 4 and 5
+
+  const index = request.index;
+  const code = this.locate(index, members);
+  if (code) throw failRefs([code], [index]); // IDX-SRC-9 step 1
+  const desc = this.descriptor(index);
+  if (desc.kind !== 'retrieval-index') throw failRefs(['unsupported_target_kind'], [index]); // step 2
+  const { method, parameters, snapshot } = desc;
+  const base = this.descriptor(snapshot);
+  const stale = this.contextRoots(context).find((r) => r !== snapshot
+    && this.kind(r) === 'snapshot' && this.descriptor(r).collection === base.collection);
+  if (stale) throw failRefs(['index_stale'], [index, stale]); // step 3, IDX-STL-1
+  if (method !== HASHED_TERMS && method !== SUPPLIED_VECTORS) {
+    throw new Failure('unsupported', [reason('unsupported_profile', [index], [method])]); // step 4
+  }
+  if (supplied !== (method === SUPPLIED_VECTORS) || (supplied
+      && (request.vector.length !== parameters.dimensions || request.model !== parameters.model.digest))) {
+    throw failRefs(['index_query_mismatch'], [index]); // step 5
+  }
+  const units = base.units ?? [];
+  const scoreOf = supplied ? vectorScorer(this, index, desc, units, request.vector)
+    : termScorer(this, request.query, parameters.dimensions, members);
+  const scored = [];
+  const absent = [];
+  for (let i = 0; i < units.length; i++) {
+    const unit = units[i];
+    if (!members.has(unit)) continue; // IDX-SRC-10, IDX-LAY-4
+    const score = scoreOf(unit, i);
+    if (score === null) absent.push(unit); // IDX-SRC-4
+    else if (supplied || score > 0) {
+      const id = this.descriptor(unit).logical_id;
+      scored.push([id === undefined, id ?? '', unit, score]);
+    }
+  }
+  scored.sort((a, b) => b[3] - a[3] || unitOrder(a, b)); // IDX-SRC-6
+  const outcomes = has(request, 'filter') ? filtered(this, request.filter, scored.map((s) => s[2]), members) : null;
+  const entries = [];
+  for (let i = 0; i < scored.length; i++) {
+    const [none, id, ref, score] = scored[i];
+    const outcome = outcomes ? outcomes[i][1] : true;
+    if (outcome === false) continue;
+    entries.push(outcome === true
+      ? ok({ __proto__: null, ref, kind: 'knowledge-unit', logical_id: none ? null : id, snapshot, index, score }) : outcome);
+  }
+  for (const unit of absent) entries.push(refused(['payload_missing'], [unit])); // units are in reference order
+  const [items, bounded] = page(request, entries);
+  return this.result('semantic_search', items, context, bounded);
 };
 
 // The start objects and each object that their references reach, that are not in `seen`. The walk adds them to

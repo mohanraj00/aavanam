@@ -1,7 +1,7 @@
 // The descriptor checks that need no store: STS-MAL-3 steps 2 and 3, and the normal form (IDN-CAN-1).
 
 import { canonical, isDigest, isIjson, isObject, obj, validString } from './jsontext.mjs';
-import { HASHED_TERMS, PROFILES, REF_TYPES, SETS, registered, schema } from './kinds.mjs';
+import { HASHED_TERMS, PROFILES, REF_TYPES, SETS, SUPPLIED_VECTORS, registered, schema } from './kinds.mjs';
 
 export const BYTES = 'aavanam/bytes/v1';
 export const NFC_TEXT = 'aavanam/nfc-text/v1'; // ADP-SEL-4
@@ -82,6 +82,44 @@ function isDimensions(value) {
   return isInt(n) && n >= 1 && n <= 65536;
 }
 
+export const MAX_DIMENSIONS = 4096;
+const MAX_VECTOR_BYTES = 67108864;
+
+// IDX-VEC-1: a request permits noncharacters. The descriptor JSON form check is stricter.
+export function isModelText(value) {
+  if (typeof value !== 'string' || value.length === 0 || value.length > 512) return false;
+  let count = 0;
+  for (const scalar of value) {
+    const cp = scalar.codePointAt(0);
+    if ((cp >= 0xd800 && cp <= 0xdfff) || ++count > 256) return false;
+  }
+  return true;
+}
+
+function isVectorParameters(value) {
+  return keysAre(value, ['model', 'dimensions', 'element', 'similarity'])
+    && keysAre(value.model, ['name', 'digest']) && isModelText(value.model.name) && isModelText(value.model.digest)
+    && isInt(value.dimensions) && value.dimensions >= 1 && value.dimensions <= MAX_DIMENSIONS
+    && value.element === 'int8' && value.similarity === 'dot';
+}
+
+export const VECTOR_KEY_BYTES = 32;
+
+// IDX-VEC-3 and IDX-VEC-4: units is a set in ascending reference order (KND-SCH-5).
+export function vectorForm(data, units, dimensions) {
+  const step = VECTOR_KEY_BYTES + dimensions;
+  if (data.length !== units.length * step) return false;
+  const digit = (c) => c <= 57 ? c - 48 : c - 87; // references already passed isDigest
+  for (let i = 0; i < units.length; i++) {
+    const ref = units[i];
+    for (let j = 0; j < VECTOR_KEY_BYTES; j++) {
+      const k = 7 + 2 * j; // skip the sha256: prefix
+      if (data[i * step + j] !== 16 * digit(ref.charCodeAt(k)) + digit(ref.charCodeAt(k + 1))) return false;
+    }
+  }
+  return true;
+}
+
 // The normal form of a descriptor value, or a Refusal (STS-MAL-3 steps 2 and 3).
 export function check(value, profiles = PROFILES) {
   if (!isObject(value)) throw new Refusal(['field_type']);
@@ -122,8 +160,18 @@ export function check(value, profiles = PROFILES) {
   const selectors = normal.operand_selectors;
   if (kind === 'derivation' && selectors !== undefined && Array.isArray(normal.operands)
       && selectors.length !== normal.operands.length) counts.push('operand_selectors');
-  if (kind === 'retrieval-index' && normal.method === HASHED_TERMS && !types.includes('parameters')
-      && has(normal, 'parameters') && !isDimensions(normal.parameters)) types.push('parameters');
+  if (kind === 'retrieval-index') {
+    const supplied = normal.method === SUPPLIED_VECTORS;
+    if (supplied !== has(normal, 'vectors')) counts.push('vectors'); // IDX-VEC-2
+    if (has(normal, 'parameters') && !types.includes('parameters')) {
+      if (supplied && !isVectorParameters(normal.parameters)) types.push('parameters'); // IDX-VEC-1
+      if (normal.method === HASHED_TERMS && !isDimensions(normal.parameters)) types.push('parameters'); // IDX-MTH-6
+    }
+    if (supplied && has(normal, 'vectors') && !types.includes('vectors')
+        && (normal.vectors.media_type !== 'application/octet-stream' || normal.vectors.size > MAX_VECTOR_BYTES)) {
+      types.push('vectors'); // IDX-VEC-2
+    }
+  }
   if (counts.length) throw new Refusal(Array(counts.length).fill('field_count'));
   if (types.length) throw new Refusal(Array(types.length).fill('field_type'));
   return normal;
