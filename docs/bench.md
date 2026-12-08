@@ -126,7 +126,7 @@ The bench also records these values:
 - `index_bundle_bytes`: the size of the bundle with the index as its root;
 - `index_import`: the time to import this bundle into an empty device store.
 
-The design has no target for these measures. Thus they have no pass rule for the time, and `make check-bench` only prints the times. A failed call or a wrong result fails the job. The runs that this document records came before these measures, so they have no value for them.
+The design has no target for these measures. Thus they have no pass rule for the time, and `make check-bench` only prints the times. A failed call or a wrong result fails the job. The first run, the second run and the release run came before these measures, so they have no value for them.
 
 ## Shape S2
 
@@ -150,7 +150,7 @@ The first base publication sets the initial units. Each later base publication c
 
 Each overlay keeps one base unit, replaces one base unit and adds at least one unit. A metadata overlay for each unit gives the filter key `band` (DSC-FLT-8 and DSC-FLT-9). The bound artifacts and tables have no logical IDs that can give binding skew (CTX-SKW-1 to CTX-SKW-4).
 
-The declared counts cover the history before the write measures. Each of the 72 464 unit revisions has one 256-byte text artifact, one binding set, one knowledge unit and one metadata overlay. Each publication has a snapshot, an overlay set and a receipt. An overlay publication adds a layer, a build lock and an activation. The history also has 1 001 tables of 167 bytes each, one schema and two shared receipts. The payload byte count includes the publication receipts. These dimensions limit the work for a runner with 4 CPUs, 16 GB of memory and 14 GB of disk. The runtime and PostgreSQL size require a run.
+The declared counts cover the history before the write measures. Each of the 72 464 unit revisions has one 256-byte text artifact, one binding set, one knowledge unit and one metadata overlay. Each publication has a snapshot, an overlay set and a receipt. An overlay publication adds a layer, a build lock and an activation. The history also has 1 001 tables of 167 bytes each, one schema and two shared receipts. The payload byte count includes the publication receipts. These dimensions limit the work for a runner with 4 CPUs, 16 GB of memory and 14 GB of disk. "The hosted run, with `S2`" gives the runtime and the PostgreSQL size of one run.
 
 ### S2 measures
 
@@ -486,6 +486,152 @@ The PostgreSQL relations of `S1` took from 2 191 810 560 to 2 191 843 328 bytes,
 
 An earlier set of 3 runs in the container, on the commit of #128 (`31982de`), had one run that was more than the limit. In that run, the p95 of `search_text` with 16 clients was 255 ms against the limit of 200 ms. That run started at a load of 1.99, and the load was 12.5 at its end. In that run, the p95 of `open_context`, `read_row` and `read_artifact_64k` was 3 to 9 times the value of the other two runs, and the p95 of `search_text` was about 2 times. The other two runs were not more than the limit. No call failed. This record does not include the result files of that attempt. The release run above replaces it.
 
+## The hosted run, with `S2`
+
+The hosted run was on 2026-12-08 (UTC), with `-seed 1`, on the commit of #310 (`10a7c72`). This commit is after release 1.2.0. Each job ran on one standard GitHub runner with 4 CPUs and 16 GB of memory. The bench clients, the server and PostgreSQL 17.12 used the same 4 CPUs. Thus a step with many clients also measures the CPU time of the clients. Each read measure had a time limit of 120 s.
+
+Hosted runners have different processors. Thus one job ran the commits that this record compares, one after the other, each with its own empty database. The jobs used a temporary copy of [`bench.yml`](../.github/workflows/bench.yml) that accepts a list of commits. It built `./bench` of each commit and ran it with the options of that workflow.
+
+| Job | Processor | Commits, in the order of the runs |
+|---|---|---|
+| `S0` | AMD EPYC 9V74 80-Core Processor | 0.5.0, `10a7c72`, 0.5.0, `10a7c72` |
+| `S1` | INTEL(R) XEON(R) PLATINUM 8573C | 0.5.0, `10a7c72`, 0.5.0, `10a7c72` |
+| `S2` | AMD EPYC 9V45 96-Core Processor | `fc62d7b` (before #308), `10a7c72` (after #308) |
+
+Release 0.5.0 is the commit `6c3df6e`. It has no `S2` shape. The result files are:
+
+- `S0` on 0.5.0: [`docs/bench/285-s0-050-1.json`](bench/285-s0-050-1.json) and [`docs/bench/285-s0-050-2.json`](bench/285-s0-050-2.json);
+- `S0` on `10a7c72`: [`docs/bench/285-s0-new-1.json`](bench/285-s0-new-1.json) and [`docs/bench/285-s0-new-2.json`](bench/285-s0-new-2.json);
+- `S1` on 0.5.0: [`docs/bench/285-s1-050-1.json`](bench/285-s1-050-1.json) and [`docs/bench/285-s1-050-2.json`](bench/285-s1-050-2.json);
+- `S1` on `10a7c72`: [`docs/bench/285-s1-new-1.json`](bench/285-s1-new-1.json) and [`docs/bench/285-s1-new-2.json`](bench/285-s1-new-2.json);
+- `S2`: [`docs/bench/285-s2-before-308.json`](bench/285-s2-before-308.json) and [`docs/bench/285-s2-after-308.json`](bench/285-s2-after-308.json).
+
+Each number in this section is for the runner of its job only. Do not compare the values of two jobs. A time is in ms, and each cell is p50 / p95. Each read measure made 1 000 calls, unless the cell gives a different count. No call failed, unless the cell gives a count of failed calls.
+
+### `S0`, one client
+
+| Measure | Target p95 | 0.5.0, run 1 | 0.5.0, run 2 | `10a7c72`, run 1 | `10a7c72`, run 2 |
+|---|---|---|---|---|---|
+| `open_context` | 25 | 0.98 / 7.57 | 1.01 / 6.97 | 1.47 / 2.78 | 1.49 / 4.28 |
+| `read_row` | 5 | 0.88 / 0.94 | 0.89 / 0.95 | 0.99 / 1.06 | 0.99 / 1.09 |
+| `read_artifact_64k` | 5 | 1.15 / 1.73 | 1.16 / 1.72 | 1.27 / 1.83 | 1.27 / 1.76 |
+| `search_text` | 100 | 24.3 / 26.4 | 24.9 / 27.0 | 25.1 / 27.9 | 24.5 / 26.9 |
+| `query_data_where` | none | 21.1 / 25.8 | 21.4 / 26.3 | 21.1 / 26.3 | 21.2 / 26.3 |
+
+### `S0`, 16 clients
+
+| Measure | 0.5.0, run 1 | 0.5.0, run 2 | `10a7c72`, run 1 | `10a7c72`, run 2 |
+|---|---|---|---|---|
+| `open_context` | 5.76 / 85.2 | 6.08 / 43.7 | 9.37 / 37.6 | 9.09 / 115 |
+| `read_row` | 4.37 / 5.18 | 4.45 / 5.57 | 5.14 / 5.97 | 5.14 / 6.01 |
+| `read_artifact_64k` | 8.65 / 12.6 | 9.34 / 14.1 | 9.56 / 13.7 | 9.59 / 13.7 |
+| `search_text` | 185 / 235 | 191 / 241 | 194 / 237 | 188 / 237 |
+| `query_data_where` | 195 / 258 | 196 / 255 | 197 / 262 | 195 / 257 |
+
+### `S0`, the publication of 1 000 descriptors and the size
+
+Each publication step made 5 calls.
+
+| Measure | 0.5.0, run 1 | 0.5.0, run 2 | `10a7c72`, run 1 | `10a7c72`, run 2 |
+|---|---|---|---|---|
+| The `put` calls | 905 / 998 | 939 / 1 007 | 826 / 894 | 852 / 1 273 |
+| `create_snapshot` | 554 / 766 | 559 / 776 | 559 / 776 | 547 / 830 |
+| `create_candidate` | 13.5 / 26.2 | 11.6 / 19.1 | 12.6 / 16.1 | 12.5 / 71.5 |
+| `publish` | 1.90 / 7.98 | 1.71 / 2.79 | 2.08 / 2.56 | 2.32 / 140 |
+| The build of the store | 38 s | 35 s | 34 s | 34 s |
+| The PostgreSQL relations, in bytes | 216 195 072 | 216 195 072 | 216 227 840 | 216 227 840 |
+
+The size target is 355 532 800 bytes.
+
+### `S1`, one client
+
+| Measure | Target p95 | 0.5.0, run 1 | 0.5.0, run 2 | `10a7c72`, run 1 | `10a7c72`, run 2 |
+|---|---|---|---|---|---|
+| `open_context` | 25 | 1.23 / 1.36 | 1.23 / 1.34 | 1.65 / 1.80 | 1.64 / 1.81 |
+| `read_row` | 10 | 0.79 / 0.98 | 0.86 / 0.97 | 0.98 / 1.13 | 0.99 / 1.13 |
+| `read_artifact_64k` | 10 | 1.20 / 1.62 | 1.18 / 1.72 | 1.35 / 1.74 | 1.32 / 1.81 |
+| `search_text` | 100 | 24.7 / 31.0 | 23.9 / 29.6 | 24.8 / 30.7 | 24.7 / 30.7 |
+| `query_data_where` | none | 206 / 222 (577 calls) | 204 / 220 (582 calls) | 206 / 219 (579 calls) | 205 / 223 (579 calls) |
+
+### `S1`, 16 clients
+
+| Measure | 0.5.0, run 1 | 0.5.0, run 2 | `10a7c72`, run 1 | `10a7c72`, run 2 |
+|---|---|---|---|---|
+| `open_context` | 5.18 / 6.33 | 5.22 / 6.22 | 8.34 / 11.3 | 8.27 / 10.3 |
+| `read_row` | 3.58 / 4.85 | 3.50 / 4.43 | 4.17 / 4.78 | 4.14 / 4.82 |
+| `read_artifact_64k` | 7.82 / 12.8 | 7.47 / 13.6 | 8.35 / 14.7 | 8.27 / 14.8 |
+| `search_text` | 198 / 248 | 199 / 247 | 198 / 246 | 199 / 243 |
+| `query_data_where` | 1 664 / 1 962 | 1 652 / 1 973 | 1 657 / 2 003 | 1 670 / 2 032 |
+
+### `S1`, the publication of 1 000 descriptors and the size
+
+Each publication step made 5 calls.
+
+| Measure | 0.5.0, run 1 | 0.5.0, run 2 | `10a7c72`, run 1 | `10a7c72`, run 2 |
+|---|---|---|---|---|
+| The `put` calls | 903 / 928 | 894 / 939 | 810 / 850 | 840 / 922 |
+| `create_snapshot` | 2 384 / 2 604 | 2 305 / 2 485 | 2 406 / 2 578 | 2 411 / 2 549 |
+| `create_candidate` | 59.0 / 63.2 | 59.7 / 66.5 | 59.8 / 75.8 | 57.6 / 70.3 |
+| `publish` | 1.99 / 3.00 | 1.74 / 2.49 | 2.29 / 3.48 | 1.91 / 2.83 |
+| The build of the store | 362 s | 356 s | 341 s | 342 s |
+| The PostgreSQL relations, in bytes | 2 191 859 712 | 2 191 802 368 | 2 191 835 136 | 2 191 843 328 |
+
+The size target is 3 630 825 472 bytes.
+
+### `S0`, the vector search
+
+Release 0.5.0 does not have these measures. They have no target.
+
+| Measure, one client | `10a7c72`, run 1 | `10a7c72`, run 2 |
+|---|---|---|
+| `semantic_search_first` | 5.04 / 6.63 (20 calls) | 4.71 / 5.66 (20 calls) |
+| `semantic_search` | 1.95 / 2.34 | 1.91 / 2.19 |
+| `semantic_search_filter` | 3.04 / 6.87 | 3.02 / 6.88 |
+| `index_build` | 3.5 s | 3.4 s |
+
+### `S2`, the client steps
+
+The two runs have the declared shape of `S2` (`full_s2` is true) and the same build requests (`request_digest`). `S2` has no time targets.
+
+Before #308 (`fc62d7b`):
+
+| Measure | 1 client | 16 clients | 100 clients | 1 000 clients |
+|---|---|---|---|---|
+| `heads/open_context` | 2.06 / 2.83 | 11.8 / 21.6 | 77.7 / 99.7 | 443 / 771 |
+| `heads/search_text` | 27.7 / 35.9 | 172 / 202 | 1 263 / 1 414 | 5 184 / 9 842 |
+| `heads/query_data` | 2.77 / 3.20 | 16.3 / 22.5 | 60.5 / 88.6 | 288 / 508 |
+| `heads/read` | 0.51 / 0.59 | 3.08 / 3.51 | 21.8 / 24.7 | 109 / 195 |
+| `layer/open_context` | 1.11 / 1.21 | 8.20 / 16.3 | 46.7 / 50.8 | 268 / 504 |
+| `layer/search_text` | 101 / 180 | 535 / 1 144 | 2 870 / 5 995 | 18 288 / 30 009 (**233 failed**) |
+| `layer/query_data` | 77.3 / 142 | 519 / 980 | 2 977 / 5 286 | 15 627 / 28 054 |
+| `layer/read` | 0.55 / 124 | 230 / 927 | 21.7 / 28.0 | 107 / 181 |
+
+After #308 (`10a7c72`):
+
+| Measure | 1 client | 16 clients | 100 clients | 1 000 clients |
+|---|---|---|---|---|
+| `heads/open_context` | 3.02 / 4.08 | 11.5 / 14.8 | 76.2 / 100 | 602 / 956 |
+| `heads/search_text` | 29.1 / 34.6 | 159 / 179 | 1 244 / 1 319 | 5 212 / 9 780 |
+| `heads/query_data` | 2.66 / 3.10 | 7.91 / 11.2 | 53.8 / 75.3 | 252 / 489 |
+| `heads/read` | 0.53 / 0.59 | 3.16 / 3.60 | 20.6 / 23.7 | 107 / 185 |
+| `layer/open_context` | 1.16 / 1.25 | 7.26 / 8.17 | 45.3 / 59.1 | 249 / 439 |
+| `layer/search_text` | 25.7 / 29.3 | 164 / 190 | 1 217 / 1 315 | 5 108 / 9 698 |
+| `layer/query_data` | 1.89 / 2.11 | 13.1 / 16.0 | 74.1 / 102 | 383 / 680 |
+| `layer/read` | 0.55 / 1.56 | 4.23 / 10.8 | 29.7 / 52.7 | 208 / 332 |
+
+Before #308, the first step with a failed call is 1 000 clients. Each failed call has the reason `deadline_exceeded`, after the 30 s deadline of the read binding. Thus a p95 of about 30 000 ms is a lower bound. After #308, no step has a failed call.
+
+An earlier job ran `fc62d7b` on a runner with a slower processor (AMD EPYC 7763 64-Core Processor). Its first step with a failed call is also 1 000 clients. `layer/search_text` had 474, `layer/query_data` had 464 and `layer/read` had 42 failed calls of 1 000. The `heads` measures had no failed call. The result file is [`docs/bench/285-s2-before-308-first.json`](bench/285-s2-before-308-first.json). This record has no run after #308 on that processor.
+
+### `S2`, the other measures
+
+| Measure | Before #308 | After #308 |
+|---|---|---|
+| `publish_gated_overlay`, one call | 23.1 ms | 21.3 ms |
+| `layer/export`, one call | 93.1 ms | 11.1 ms |
+| The build of the full history | 814 s | 746 s |
+| The PostgreSQL relations after the full history, with all indexes | 671 662 080 bytes | 671 670 272 bytes |
+
 ## Findings of the first run
 
 - `open_context`, the row read and `search_text` miss their targets on each storage. On PostgreSQL, the time grows with the store: from `S0` to `S1`, the p95 of `open_context` grows from 1.6 s to 11.4 s and the p95 of `search_text` from 2.0 s to 6.5 s. #128 is the issue for the read indexes of the design.
@@ -509,3 +655,16 @@ An earlier set of 3 runs in the container, on the commit of #128 (`31982de`), ha
 - On `S1` with 16 clients, in the container, each measure is not more than 2 times its target in each of the 3 runs, and no call failed. The highest p95 of `search_text` is 118 ms against the limit of 200 ms.
 - The record has no run through the port forward. The second run shows that the result through the port forward of this host is not stable.
 - An earlier attempt had one run of 3 that was more than the limit, at a high load of the host. Thus the limit for 16 clients depends on a quiet host.
+
+## Findings of the hosted run
+
+- On `S0` and `S1` with one client, each read measure meets its target in each run, on 0.5.0 and on `10a7c72`. The PostgreSQL size also meets its target.
+- `open_context` is slower than on 0.5.0. With one client, its p50 grows from about 1.0 to 1.5 ms on `S0` and from 1.2 to 1.6 ms on `S1`. With 16 clients, it grows from about 5.9 to 9.2 ms on `S0` and from 5.2 to 8.3 ms on `S1`. The cause is not known from this record. #311 is the issue for it.
+- The p50 of `read_row` and `read_artifact_64k` is also higher than on 0.5.0 in each comparison. The p50 of `search_text` and `query_data_where` is about the same.
+- The design gives no target for 16 clients. The second run used a limit of 2 times the target of one client. On these runners, the p95 of `search_text` with 16 clients is more than that limit of 200 ms in each run, on 0.5.0 and on `10a7c72`. On `S0`, the p95 of `open_context` is more than its limit of 50 ms in one run of two on each version. Thus this record does not show that limit on a hosted runner.
+- After #308, `S2` has no failed call with 1 000 clients on this runner. The first read in a layered context now reads the sources of the objects in one batch. With 1 000 clients, the p50 of `layer/query_data` goes from 15.6 s to 0.38 s.
+- With 1 000 clients, `search_text` has a p95 of 9.8 s with `heads` and 9.7 s with `layer` after #308. The deadline is 30 s. A slower machine has a smaller margin.
+- `layer/read` is slower after #308 with 100 clients (p50 from 21.7 to 29.7 ms) and with 1 000 clients (from 107 to 208 ms). With 16 clients, it is faster (from 230 to 4.23 ms). The cause is not known from this record. #311 is also the issue for it.
+- `S2` has one run on each commit in this job. Some `heads` measures also differ between the two runs, for example the p50 of `heads/open_context` with 1 000 clients (443 and 602 ms). Thus the record does not separate a small change from the variation between runs.
+- `S2` has no retrieval index. The record does not measure a layered context with many indexes.
+- The hosted run has no device store and no storage in memory.
