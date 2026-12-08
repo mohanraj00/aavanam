@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"maps"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -314,6 +315,16 @@ type view struct {
 	pending map[string]tableHead
 	// work has the other state of an update, or nil for a read with no update.
 	work *work
+	// walked has the last walk of a call, or nil for an update and for a check of the file.
+	walked *walked
+}
+
+// walked is the closure of the context roots with no closure rows. A call can ask for the members many times, for
+// example one time for each block of a search. Thus a session keeps the closure until the call ends. The closure of a
+// stored root does not change (BUN-IMP-2).
+type walked struct {
+	roots   []string
+	closure map[string]struct{}
 }
 
 // work is the state of one update that is not in the transaction.
@@ -578,6 +589,18 @@ const members = `SELECT DISTINCT c.member FROM main.contexts x, json_each(x.root
 const uncachedRoots = `SELECT r.value FROM main.contexts x, json_each(x.roots) r WHERE x.id = ?1
 	AND NOT EXISTS (SELECT 1 FROM main.closures c WHERE c.root = unhex(substr(r.value, 8)))`
 
+// walk returns the closure of the roots that uncachedRoots gives. The caller does not change it. Each step of the walk
+// is a query with the context of the call, so the walk stops at the end of that context. Then the call keeps nothing.
+func (v view) walk(roots []string) map[string]struct{} {
+	if v.walked == nil {
+		return ops.ClosureIn(v, roots)
+	}
+	if !slices.Equal(v.walked.roots, roots) {
+		*v.walked = walked{roots, ops.ClosureIn(v, roots)}
+	}
+	return v.walked.closure
+}
+
 func (v view) IsMember(context, ref string) bool {
 	// An empty string means a cache hit. Check the hit and the missing roots in
 	// one query so a concurrent cache fill cannot hide a member.
@@ -588,7 +611,7 @@ func (v view) IsMember(context, ref string) bool {
 	if slices.Contains(roots, "") {
 		return true
 	}
-	_, found := ops.ClosureIn(v, roots)[ref]
+	_, found := v.walk(roots)[ref]
 	return found
 }
 
@@ -600,7 +623,7 @@ func (v view) Members(context string) []string {
 	if len(roots) == 0 {
 		return out
 	}
-	all := ops.ClosureIn(v, roots)
+	all := maps.Clone(v.walk(roots))
 	for _, ref := range out {
 		all[ref] = struct{}{}
 	}
@@ -701,7 +724,7 @@ func (v view) MembersOf(context string, refs []string) map[string]bool {
 		out[ref] = true
 	}
 	if len(roots) > 0 {
-		all := ops.ClosureIn(v, roots)
+		all := v.walk(roots)
 		for _, ref := range refs {
 			if _, found := all[ref]; found {
 				out[ref] = true
@@ -916,7 +939,7 @@ func (v view) textOne(query string, dst any, args ...any) bool {
 
 // Session returns the store for one call. The context gives the deadline of each query.
 func (s *Store) Session(ctx context.Context) ops.Session {
-	return session{view{s: s, ctx: ctx, q: s.db}, &seen{}}
+	return session{view{s: s, ctx: ctx, q: s.db, walked: &walked{}}, &seen{}}
 }
 
 type session struct {
