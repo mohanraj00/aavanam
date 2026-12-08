@@ -35,6 +35,7 @@ const (
 const (
 	DefaultMaxBodyBytes = 16 << 20
 	DefaultDeadline     = 30 * time.Second
+	DefaultMaxCalls     = 64
 )
 
 const (
@@ -50,6 +51,8 @@ type Config struct {
 	MaxBodyBytes int64
 	// Deadline is the deadline of one call (NET-LIM-2). Zero is DefaultDeadline.
 	Deadline time.Duration
+	// MaxCalls limits concurrent calls for the read handler only. A value below 1 uses DefaultMaxCalls.
+	MaxCalls int
 }
 
 func (c Config) limits() Config {
@@ -59,11 +62,17 @@ func (c Config) limits() Config {
 	if c.Deadline <= 0 {
 		c.Deadline = DefaultDeadline
 	}
+	if c.MaxCalls <= 0 {
+		c.MaxCalls = DefaultMaxCalls
+	}
 	return c
 }
 
 // Read returns the handler of the network read binding (NET-TRN-1 to NET-VER-1).
-func Read(config Config) http.Handler { return &handler{Config: config.limits(), read: true} }
+func Read(config Config) http.Handler {
+	config = config.limits()
+	return &handler{Config: config, readCalls: make(chan struct{}, config.MaxCalls)}
+}
 
 // Write returns the handler of the listener for each operation of the operation table. It has the paths
 // and the responses of the read binding, but for `GET /v1/about`. A call runs to its end or to the deadline
@@ -73,7 +82,7 @@ func Write(config Config) http.Handler { return &handler{Config: config.limits()
 
 type handler struct {
 	Config
-	read bool
+	readCalls chan struct{}
 }
 
 // refuse gives a response with no envelope (NET-TRN-4).
@@ -105,7 +114,8 @@ func operationOf(u *url.URL) (string, bool) {
 }
 
 func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if h.read && r.URL.EscapedPath() == aboutPath {
+	read := h.readCalls != nil
+	if read && r.URL.EscapedPath() == aboutPath {
 		if r.Method != http.MethodGet {
 			refuse(w, http.StatusMethodNotAllowed, http.MethodGet)
 			return
@@ -130,7 +140,7 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		send(w, store.Call(r.Context(), jsontext.S(name), nil).JSON())
 		return
 	}
-	if h.read && !ops.InReadBinding(name) { // NET-SCP-3: the server does not run the operation
+	if read && !ops.InReadBinding(name) { // NET-SCP-3: the server does not run the operation
 		refuse(w, http.StatusNotFound, "")
 		return
 	}
@@ -150,22 +160,41 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), h.Deadline)
 	defer cancel()
-	if !h.read {
+	if !read || !store.Handles(name) {
 		send(w, store.Call(ctx, jsontext.S(name), body).JSON())
 		return
+	}
+	result, complete := h.callRead(ctx, store, name, body)
+	if complete {
+		send(w, result.JSON())
+	} else if r.Context().Err() == nil {
+		send(w, store.Stopped(name, body, "deadline_exceeded").JSON())
+	}
+}
+
+func (h *handler) callRead(ctx context.Context, store *ops.Store, name string, body []byte) (envelope.Envelope, bool) {
+	// NET-LIM-2: the wait for a place counts in the deadline.
+	select {
+	case h.readCalls <- struct{}{}:
+	case <-ctx.Done():
+		return envelope.Envelope{}, false
 	}
 	// NET-LIM-2: the response has the complete result or `deadline_exceeded`, never a part of the items.
 	// An operation of the binding writes no content, so a call that the deadline stopped changes none.
 	done := make(chan envelope.Envelope, 1)
-	go func() { done <- store.Call(ctx, jsontext.S(name), body) }()
+	go func() {
+		// The operation keeps its place after the handler returns.
+		defer func() { <-h.readCalls }()
+		// The context can end when a place becomes free or before this goroutine runs.
+		if ctx.Err() == nil {
+			done <- store.Call(ctx, jsontext.S(name), body)
+		}
+	}()
 	select {
 	case result := <-done:
-		send(w, result.JSON())
+		return result, true
 	case <-ctx.Done():
-		if r.Context().Err() != nil {
-			return // the client closed the connection
-		}
-		send(w, store.Stopped(name, body, "deadline_exceeded").JSON())
+		return envelope.Envelope{}, false
 	}
 }
 

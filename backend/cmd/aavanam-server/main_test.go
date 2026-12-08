@@ -291,6 +291,20 @@ func TestConfigurationThatIsNotCorrect(t *testing.T) {
 	}
 }
 
+func TestMaxCallsOption(t *testing.T) {
+	if o, err := parse(nil, io.Discard); err != nil || o.maxCalls != 64 {
+		t.Errorf("want a default of 64, got %+v %v", o, err)
+	}
+	if o, err := parse([]string{"--max-calls", "3"}, io.Discard); err != nil || o.maxCalls != 3 {
+		t.Errorf("want a limit of 3, got %+v %v", o, err)
+	}
+	for _, value := range []string{"0", "-1"} {
+		if _, err := parse([]string{"--max-calls", value}, io.Discard); err == nil || err.Error() != "--max-calls must be at least 1" {
+			t.Errorf("want an error for --max-calls %s, got %v", value, err)
+		}
+	}
+}
+
 // contexts is a storage that records the configuration and the removals of its read contexts.
 type contexts struct {
 	*memstore.Store
