@@ -18,7 +18,7 @@ Aavanam puts the document, the table and the evidence that links them into one i
 
 ## Try it
 
-You need Python 3.14 or later, because the CI tests only Python 3.14. There are no other dependencies: the store uses the SQLite module that ships with Python. This README describes release 1.2.0.
+You need Python 3.14 or later, because the CI tests only Python 3.14. There are no other dependencies: the store uses the SQLite module that ships with Python. This README describes release 1.3.0.
 
 ```bash
 git clone https://github.com/mohanraj00/aavanam && cd aavanam
@@ -128,7 +128,7 @@ A changed byte is a new object, so a new table means a new snapshot. A context t
 
 ## Where it stands
 
-Version 1.2.0 is the current version. Version 1.0.0 is the first stable release. In version 1.2.0, all 27 contract documents are normative. Version 1.1.0 adds document 26, the signed root statement of a bundle, and document 27, the filter metadata profile. [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md) tells which contracts are stable.
+Version 1.3.0 is the current version. Version 1.0.0 is the first stable release. In version 1.3.0, all 27 contract documents are normative. Version 1.1.0 adds document 26, the signed root statement of a bundle, and document 27, the filter metadata profile. [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md) tells which contracts are stable.
 
 | Fact | Value |
 |---|---|
