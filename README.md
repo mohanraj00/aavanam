@@ -155,7 +155,7 @@ The repository has three implementations of the spec. Each implementation passes
 - The device store has the layout `aavanam/device-sqlite/v1` (document 21). A device imports a bundle with `import`, and a second `import` adds only the new content.
 - The backend and the device store share one Go core. The Python reference is separate code, so the vectors compare two independent implementations.
 - Access control is out of scope. The read listener binds to the loopback address by default. A deployment puts access control in front of it.
-- This repository has no measured size or time numbers for the backend or the device store. Do not use it as evidence of speed.
+- [docs/bench.md](docs/bench.md) gives the measured size and time numbers of the budget bench. Each number is for the machine of its run only. Do not use it as evidence of speed on a different machine.
 
 [docs/STATUS.md](docs/STATUS.md) gives the vector result of each implementation and the command that runs it.
 
