@@ -365,10 +365,36 @@ func (v view) MembersOf(context string, refs []string) map[string]bool {
 // SourcesOf returns the objects of one kind that refer to each reference of a list, in one statement
 // (ops.SelectiveReader).
 func (v view) SourcesOf(kind string, refs []string) map[string][]string {
-	out := map[string][]string{}
 	if len(refs) == 0 {
-		return out
+		return map[string][]string{}
 	}
+	return v.sourcePairs(`SELECT e.dst, e.src FROM edges e JOIN objects o ON o.ref = e.src
+		WHERE e.dst = ANY($1::bytea[]) AND o.kind = $2 ORDER BY e.dst, e.src`, keys(refs), kind)
+}
+
+// sourceContext selects the edges whose source is in the closure of a context root.
+const sourceContext = `SELECT e.dst, e.src FROM edges e WHERE e.dst = ANY($2::bytea[]) AND EXISTS (
+	SELECT 1 FROM contexts x CROSS JOIN LATERAL unnest(x.roots) AS r(root)
+	JOIN closures c ON c.root = r.root WHERE x.id = $1 AND c.member = e.src`
+
+func (v view) MemberSources(context string, refs []string) map[string][]string {
+	if len(refs) == 0 {
+		return nil
+	}
+	return v.sourcePairs(sourceContext+` AND (x.gone IS NULL OR c.member <> ALL(x.gone))) ORDER BY e.dst, e.src`,
+		[]byte(context), keys(refs))
+}
+
+func (v view) RemovalSources(context string, refs []string) map[string][]string {
+	if len(refs) == 0 {
+		return nil
+	}
+	return v.sourcePairs(sourceContext+`) AND EXISTS (SELECT 1 FROM removals r WHERE r.ref = e.src) ORDER BY e.dst, e.src`,
+		[]byte(context), keys(refs))
+}
+
+func (v view) sourcePairs(query string, args ...any) map[string][]string {
+	out := map[string][]string{}
 	v.each(func(rows pgx.Rows) error {
 		var target, source []byte
 		if err := rows.Scan(&target, &source); err != nil {
@@ -376,8 +402,7 @@ func (v view) SourcesOf(kind string, refs []string) map[string][]string {
 		}
 		out[name(target)] = append(out[name(target)], name(source))
 		return nil
-	}, `SELECT e.dst, e.src FROM edges e JOIN objects o ON o.ref = e.src
-		WHERE e.dst = ANY($1::bytea[]) AND o.kind = $2 ORDER BY e.dst, e.src`, keys(refs), kind)
+	}, query, args...)
 	return out
 }
 
@@ -620,6 +645,7 @@ func (v view) ProducerEntries(producer, log string) []ops.Entry {
 
 // The session of a call has the lists of a producer (PRD-LST-1, PRD-LST-2).
 var _ ops.ProducerListing = session{}
+var _ ops.ContextSourceReader = session{}
 
 func (v view) ProducerKeys(producer string) []ops.ProducerObject {
 	var out []ops.ProducerObject

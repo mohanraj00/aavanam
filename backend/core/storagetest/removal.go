@@ -3,6 +3,7 @@ package storagetest
 import (
 	"context"
 	"errors"
+	"fmt"
 	"reflect"
 	"testing"
 
@@ -46,6 +47,79 @@ func Removal(t *testing.T, open Open, writer, catalog bool) {
 	t.Run("Collection", func(t *testing.T) { collection(t, open(t), catalog) })
 	t.Run("ContextLife", func(t *testing.T) { contextLife(t, open(t)) })
 	t.Run("RemovalIsAtomic", func(t *testing.T) { removalIsAtomic(t, open(t)) })
+	t.Run("ContextSources", func(t *testing.T) { contextSources(t, open(t), writer) })
+	if writer {
+		t.Run("LayeredSourcePaths", func(t *testing.T) { layeredSourcePaths(t, open) })
+	}
+}
+
+// LYR-PRE-2, REL-RMV-8 and REL-RMV-13. A source can belong to both contexts, to only
+// one context, or to the closure of a root with no member for that source.
+func contextSources(t *testing.T, s Backing, writer bool) {
+	fill(s)
+	other := ops.Object{Ref: refLayer, Kind: "binding-set", Targets: []string{refArt},
+		Text: []byte(`{"bindings":{"b":"` + refArt + `"},"descriptor_profile":"aavanam/base/v1","kind":"binding-set"}`)}
+	update(s, func(tx ops.Tx) {
+		tx.PutObject(other)
+		tx.PutContext("first", ops.ContextRecord{Roots: []string{refSnap, refUnit}})
+		tx.PutContext("other", ops.ContextRecord{Roots: []string{refSnap, other.Ref}})
+	})
+	reader, ok := s.Session(t.Context()).(ops.ContextSourceReader)
+	if !ok {
+		return
+	}
+	var refs []string
+	for n := range 33_000 {
+		refs = append(refs, fmt.Sprintf("sha256:%064x", n))
+	}
+	refs = append(refs, refArt, refSet, refArt)
+	check := func(name string, got, want map[string][]string) {
+		t.Helper()
+		if len(got) == 0 && len(want) == 0 {
+			return
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: got %v, want %v", name, got, want)
+		}
+	}
+	check("no member targets", reader.MemberSources("first", nil), nil)
+	check("no removal targets", reader.RemovalSources("first", nil), nil)
+	check("unknown context", reader.MemberSources("unknown", refs[:1]), nil)
+	check("unknown reference", reader.MemberSources("first", refs[:1]), nil)
+	check("first context", reader.MemberSources("first", refs), map[string][]string{refArt: {refSet}, refSet: {refUnit}})
+	check("other context", reader.MemberSources("other", []string{refArt}), map[string][]string{refArt: {refSet, other.Ref}})
+	check("no removal record", reader.RemovalSources("first", []string{refArt}), nil)
+	if !writer {
+		update(s, func(tx ops.Tx) {
+			lock(tx)
+			tx.DeleteContexts(tx.ContextsWith(other.Ref))
+			tx.DeleteEdges([]string{other.Ref})
+			tx.DeleteObjects([]string{other.Ref})
+		})
+		check("deleted device source", reader.MemberSources("other", []string{refArt}), nil)
+		check("no device removal record", reader.RemovalSources("other", []string{refArt}), nil)
+		return
+	}
+	update(s, func(tx ops.Tx) {
+		lock(tx)
+		for n, source := range []string{refSet, other.Ref} {
+			tx.DeleteContexts(tx.ContextsWith(source))
+			tx.DeleteObjects([]string{source})
+			tx.PutRemoval(ops.RemovalRecord{Sequence: int64(n + 1), Ref: source, Kind: "binding-set",
+				Time: "2026-01-02T03:04:05Z", Reason: "sample"})
+		}
+		tx.PutContext("after", ops.ContextRecord{Roots: []string{refSnap}})
+	})
+	check("removed member source", reader.MemberSources("after", []string{refArt}), nil)
+	want := map[string][]string{refArt: {refSet}}
+	check("removed source in the closure", reader.RemovalSources("after", refs), want)
+	update(s, func(tx ops.Tx) {
+		tx.PutObject(objectSet)
+		tx.PutContext("later", ops.ContextRecord{Roots: []string{refSnap}})
+	})
+	check("open context after a second write", reader.MemberSources("after", []string{refArt}), nil)
+	check("new context after a second write", reader.MemberSources("later", []string{refArt}), want)
+	check("removal record after a second write", reader.RemovalSources("later", []string{refArt}), want)
 }
 
 // lock takes the removal lock of a storage whose updates run at the same time (ops.RemovalGate).

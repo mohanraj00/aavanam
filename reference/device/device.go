@@ -737,16 +737,56 @@ func (v view) MembersOf(context string, refs []string) map[string]bool {
 // SourcesOf returns the objects of one kind that refer to each reference of a list (ops.SelectiveReader). An
 // object and its references are in the same file.
 func (v view) SourcesOf(kind string, refs []string) map[string][]string {
-	out := map[string][]string{}
 	if len(refs) == 0 {
-		return out
+		return map[string][]string{}
 	}
 	parts := make([]string, len(v.s.schemas))
 	for n, schema := range v.s.schemas {
 		parts[n] = in(`SELECT e.dst AS d, e.src AS s FROM {s}.edges e JOIN {s}.objects o ON o.ref = e.src
 			WHERE e.dst IN (SELECT unhex(value) FROM json_each(?1)) AND o.kind = ?2`, schema)
 	}
-	rows, err := v.q.QueryContext(v.ctx, `SELECT d, s FROM (`+strings.Join(parts, " UNION ")+`) ORDER BY d, s`, hexList(refs), []byte(kind))
+	out, _ := v.sourcePairs(`SELECT d, s FROM (`+strings.Join(parts, " UNION ")+`) ORDER BY d, s`, hexList(refs), []byte(kind))
+	return out
+}
+
+var _ ops.ContextSourceReader = session{}
+
+func (v view) MemberSources(context string, refs []string) map[string][]string {
+	if len(refs) == 0 {
+		return nil
+	}
+	parts := make([]string, len(v.s.schemas))
+	for n, schema := range v.s.schemas {
+		parts[n] = in(`SELECT dst AS d, src AS s FROM {s}.edges
+			WHERE dst IN (SELECT unhex(value) FROM json_each(?2))`, schema)
+	}
+	edges := `SELECT DISTINCT d, s FROM (` + strings.Join(parts, " UNION ") + `) WHERE s IN `
+	list := hexList(refs)
+	// Read the matching sources and the missing roots in one statement, as IsMember does.
+	out, roots := v.sourcePairs(edges+`(`+members+`) UNION ALL
+		SELECT unhex(substr(value, 8)), NULL FROM (`+uncachedRoots+`)`, context, list)
+	if len(roots) > 0 {
+		walked, _ := v.sourcePairs(edges+`(SELECT unhex(value) FROM json_each(?1))`,
+			hexList(ops.Sorted(v.walk(roots))), list)
+		for ref, sources := range walked {
+			out[ref] = append(out[ref], sources...)
+		}
+	}
+	for ref, sources := range out {
+		slices.Sort(sources)
+		out[ref] = slices.Compact(sources)
+	}
+	return out
+}
+
+// RemovalSources is empty for a device store and its output store (REL-RMV-1).
+func (v view) RemovalSources(string, []string) map[string][]string { return nil }
+
+// sourcePairs reads edges and any roots that have no stored closure. A NULL source marks a root.
+func (v view) sourcePairs(query string, args ...any) (map[string][]string, []string) {
+	out := map[string][]string{}
+	var roots []string
+	rows, err := v.q.QueryContext(v.ctx, query, args...)
 	if err != nil {
 		ops.Raise(err)
 	}
@@ -756,12 +796,16 @@ func (v view) SourcesOf(kind string, refs []string) map[string][]string {
 		if err := rows.Scan(&target, &source); err != nil {
 			ops.Raise(err)
 		}
-		out[refOf(target)] = append(out[refOf(target)], refOf(source))
+		if source == nil {
+			roots = append(roots, refOf(target))
+		} else {
+			out[refOf(target)] = append(out[refOf(target)], refOf(source))
+		}
 	}
 	if err := rows.Err(); err != nil {
 		ops.Raise(err)
 	}
-	return out
+	return out, roots
 }
 
 // TextIndexed tells if the device file has the tokens of a digest (DEV-FTS-2, DEV-OUT-3).

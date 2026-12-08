@@ -149,11 +149,17 @@ type Validator func(ctx context.Context, candidate, receipt, activation string) 
 // cacheLimit is the number of parsed descriptors that a store keeps.
 const cacheLimit = 1 << 16
 
-// memoLimit is the number of references that the values of ReadContext.Memo keep, for all contexts.
+// memoLimit is the maximum total cost of the values in ReadContext.Memo across all contexts.
+// Each value that the store keeps has a cost of at least 1.
 const memoLimit = 1 << 19
 
 // memoKey names one value of ReadContext.Memo.
 type memoKey struct{ context, name string }
+
+type memoValue struct {
+	value any
+	cost  int
+}
 
 // Store is one store with one role and its operations.
 type Store struct {
@@ -182,7 +188,7 @@ type Store struct {
 	mu       sync.RWMutex
 	policies map[string]Validator
 	cache    map[string]jsontext.Value // descriptors do not change (IDN-CAN-1)
-	memo     map[memoKey]any           // the content of a context does not change (CTX-OPN-2)
+	memo     map[memoKey]memoValue     // the content of a context does not change (CTX-OPN-2)
 	memoCost int
 	epoch    int64 // the removal epoch of the storage at the last call, if the storage has one
 	vectors  *vectorsCache
@@ -191,7 +197,7 @@ type Store struct {
 // New returns a store. The registry does not change after this call.
 func New(role Role, storage Storage, registry *Registry) *Store {
 	return &Store{Role: role, Storage: storage, registry: registry, policies: map[string]Validator{},
-		cache: map[string]jsontext.Value{}, memo: map[memoKey]any{}, vectors: newVectorsCache()}
+		cache: map[string]jsontext.Value{}, memo: map[memoKey]memoValue{}, vectors: newVectorsCache()}
 }
 
 // ReadOnly reports whether the backing store opened in read-only mode (BUN-RO-1).
@@ -243,7 +249,7 @@ func (s *Store) Forget(refs []string) {
 
 // flush drops each parsed descriptor and each value of ReadContext.Memo.
 func (s *Store) flush() {
-	s.cache, s.memo, s.memoCost = map[string]jsontext.Value{}, map[memoKey]any{}, 0
+	s.cache, s.memo, s.memoCost = map[string]jsontext.Value{}, map[memoKey]memoValue{}, 0
 }
 
 // sync reads the removal epoch of a storage that has one (RemovalEpoch), and returns it. If the epoch
