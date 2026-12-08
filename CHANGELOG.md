@@ -34,7 +34,7 @@ Known limits:
 - The limit for concurrent calls does not include the connections or the bodies of the calls that wait. The default of 64 does not come from a measurement. The write listener has no such limit.
 - The result size limit does not include the working memory of a call. The write listener has no result size limit.
 - The two retrieval index methods have no measured retrieval quality, and `semantic_search` has no time target. With `aavanam/hashed-terms/v1`, it reads each text of the snapshot for each call. With `aavanam/supplied-vectors/v1`, it calculates a score for each vector of the index for each call.
-- Before 1.3.0, an application could use the name `aavanam/supplied-vectors/v1` for an external method (IDX-MTH-2). An index of that name with no `vectors` does not import on 1.3.0. If a store file already has one, a `semantic_search` with `vector` can raise `KeyError` in the Python reference store.
+- Before 1.3.0, an application could use the name `aavanam/supplied-vectors/v1` for an external method (IDX-MTH-2). An index of that name with no `vectors` does not import on 1.3.0. If a store file already has one, a `semantic_search` with `vector` can raise `KeyError` in the Python reference store (#314).
 - The activation mapping example does not make the store check `requires`. Do not change the active candidates between `resolve` and `publish`.
 - `producer_keys` and `producer_logs` have no bound on the number of items in a result, as `producer_read` and `producer_removals` have none.
 - The storage in memory of `aavanam-server` has no context life and no stored form. Do not use it for data that you must keep.

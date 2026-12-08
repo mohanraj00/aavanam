@@ -336,10 +336,9 @@ The adapter `conformance/store_adapter.py` runs each vector through these entry 
 - `aavanam.store.raw_form(bundle)` (BUN-RAW-3).
 - The exception `aavanam.store.UnsupportedStore`, with its attribute `reason` (MIG-STG-7).
 
-Each other part of the Python API is experimental, for example the arguments `debug` and `device` of `Store`, the attribute `clock` and each other module.
+Each other part of the Python API is experimental, for example the arguments `debug` and `device` of `Store`, the attribute `clock` and each other module. The SQLite layout of the store file is experimental too. A 1.x minor release can change these parts, and CHANGELOG.md names each such change. A later 1.x release opens a store file of an earlier 1.x release (MIG-VER-1).
 
 The module `aavanam.client` is new in release 1.3.0. It is a client of the write socket of `aavanam-server`, and it is experimental. No conformance vector checks it. `tests/test_client.py` checks its faults and refusals. CI also runs the groundgate store vectors through it (`make check-client-mem`, `make check-client-pg`).
- The SQLite layout of the store file is experimental too. A 1.x minor release can change these parts, and CHANGELOG.md names each such change. A later 1.x release opens a store file of an earlier 1.x release (MIG-VER-1).
 
 ## Support period
 
