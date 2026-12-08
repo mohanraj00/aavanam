@@ -1,0 +1,163 @@
+{
+  "format": "aavanam-bench/v1",
+  "date": "2026-12-08T12:18:08Z",
+  "note": "Each value is for the machine of this run only. It is not a claim for a different machine.",
+  "machine": {
+    "cpu": "INTEL(R) XEON(R) PLATINUM 8573C",
+    "cpus": 4,
+    "memory_bytes": 16759279616,
+    "os": "Linux 7.0.0-1020-azure amd64",
+    "go": "go1.27.2",
+    "postgresql": "17.12 (Debian 17.12-1.pgdg13+1)"
+  },
+  "shape": "S1",
+  "calls": 1000,
+  "check_factor": 3,
+  "time_limit_s": 120,
+  "runs": [
+    {
+      "storage": "pg",
+      "store": {
+        "shape": "S1",
+        "seed": 1,
+        "collections": 50,
+        "descriptors": 200000,
+        "payload_bytes": 2147483648,
+        "main_context_members": 19991,
+        "main_context_text_artifacts": 2000,
+        "table_rows": 100000,
+        "table_bytes": 20971520,
+        "search_matches": 20,
+        "query_data_rows": 1000,
+        "filtered_units": 218,
+        "band_units": 500,
+        "request_digest": "547576f26b19bd4192c8688306bc512c34f2315475e1393d62f57990cebd7dc0"
+      },
+      "measures": [
+        {
+          "name": "open_context",
+          "clients": 1,
+          "count": 1000,
+          "p50_ms": 1.228,
+          "p95_ms": 1.358,
+          "max_ms": 1.667,
+          "target_ms": 25
+        },
+        {
+          "name": "read_row",
+          "clients": 1,
+          "count": 1000,
+          "p50_ms": 0.789,
+          "p95_ms": 0.981,
+          "max_ms": 756.769,
+          "target_ms": 10
+        },
+        {
+          "name": "read_artifact_64k",
+          "clients": 1,
+          "count": 1000,
+          "p50_ms": 1.2,
+          "p95_ms": 1.62,
+          "max_ms": 6.252,
+          "target_ms": 10
+        },
+        {
+          "name": "search_text",
+          "clients": 1,
+          "count": 1000,
+          "p50_ms": 24.688,
+          "p95_ms": 30.956,
+          "max_ms": 175.739,
+          "target_ms": 100
+        },
+        {
+          "name": "query_data_where",
+          "clients": 1,
+          "count": 577,
+          "p50_ms": 205.776,
+          "p95_ms": 222.072,
+          "max_ms": 238.605
+        },
+        {
+          "name": "open_context",
+          "clients": 16,
+          "count": 1000,
+          "p50_ms": 5.181,
+          "p95_ms": 6.333,
+          "max_ms": 14.24
+        },
+        {
+          "name": "read_row",
+          "clients": 16,
+          "count": 1000,
+          "p50_ms": 3.577,
+          "p95_ms": 4.848,
+          "max_ms": 12.633
+        },
+        {
+          "name": "read_artifact_64k",
+          "clients": 16,
+          "count": 1000,
+          "p50_ms": 7.816,
+          "p95_ms": 12.814,
+          "max_ms": 17.053
+        },
+        {
+          "name": "search_text",
+          "clients": 16,
+          "count": 1000,
+          "p50_ms": 198.168,
+          "p95_ms": 248.385,
+          "max_ms": 357.478
+        },
+        {
+          "name": "query_data_where",
+          "clients": 16,
+          "count": 1000,
+          "p50_ms": 1663.631,
+          "p95_ms": 1961.894,
+          "max_ms": 2384.131
+        },
+        {
+          "name": "publish_1000:put",
+          "clients": 1,
+          "count": 5,
+          "p50_ms": 902.665,
+          "p95_ms": 927.782,
+          "max_ms": 927.782
+        },
+        {
+          "name": "publish_1000:create_snapshot",
+          "clients": 1,
+          "count": 5,
+          "p50_ms": 2384.455,
+          "p95_ms": 2604.194,
+          "max_ms": 2604.194
+        },
+        {
+          "name": "publish_1000:create_candidate",
+          "clients": 1,
+          "count": 5,
+          "p50_ms": 59.043,
+          "p95_ms": 63.188,
+          "max_ms": 63.188
+        },
+        {
+          "name": "publish_1000:publish",
+          "clients": 1,
+          "count": 5,
+          "p50_ms": 1.99,
+          "p95_ms": 2.999,
+          "max_ms": 2.999
+        }
+      ],
+      "values": {
+        "pg_relations_bytes": 2191859712,
+        "pg_relations_target_bytes": 3630825472
+      },
+      "times_ms": {
+        "build": 362036.267
+      }
+    }
+  ]
+}

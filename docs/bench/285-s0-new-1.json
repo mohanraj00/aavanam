@@ -1,0 +1,195 @@
+{
+  "format": "aavanam-bench/v1",
+  "date": "2026-12-08T12:20:35Z",
+  "note": "Each value is for the machine of this run only. It is not a claim for a different machine.",
+  "machine": {
+    "cpu": "AMD EPYC 9V74 80-Core Processor",
+    "cpus": 4,
+    "memory_bytes": 16760315904,
+    "os": "Linux 7.0.0-1020-azure amd64",
+    "go": "go1.27.2",
+    "postgresql": "17.12 (Debian 17.12-1.pgdg13+1)"
+  },
+  "shape": "S0",
+  "calls": 1000,
+  "check_factor": 3,
+  "time_limit_s": 120,
+  "runs": [
+    {
+      "storage": "pg",
+      "store": {
+        "shape": "S0",
+        "seed": 1,
+        "collections": 10,
+        "descriptors": 20000,
+        "payload_bytes": 209715200,
+        "main_context_members": 2304,
+        "main_context_text_artifacts": 2000,
+        "table_rows": 10000,
+        "table_bytes": 2097152,
+        "search_matches": 20,
+        "query_data_rows": 100,
+        "filtered_units": 25,
+        "band_units": 500,
+        "request_digest": "87b7a25eba79ec082f8eb76f1358bbe25a5a554b846cb614ebdb4428fb2cf62d"
+      },
+      "index": {
+        "items": 2000,
+        "dimensions": 384,
+        "vectors_bytes": 832000,
+        "descriptors": 6003,
+        "request_digest": "4499d6ba54076066d8a617c6ee2797390b821b8cc89f13c9e72703381e19f2e6"
+      },
+      "measures": [
+        {
+          "name": "open_context",
+          "clients": 1,
+          "count": 1000,
+          "p50_ms": 1.473,
+          "p95_ms": 2.777,
+          "max_ms": 71.462,
+          "target_ms": 25
+        },
+        {
+          "name": "read_row",
+          "clients": 1,
+          "count": 1000,
+          "p50_ms": 0.991,
+          "p95_ms": 1.065,
+          "max_ms": 77.668,
+          "target_ms": 5
+        },
+        {
+          "name": "read_artifact_64k",
+          "clients": 1,
+          "count": 1000,
+          "p50_ms": 1.27,
+          "p95_ms": 1.833,
+          "max_ms": 5.305,
+          "target_ms": 5
+        },
+        {
+          "name": "search_text",
+          "clients": 1,
+          "count": 1000,
+          "p50_ms": 25.106,
+          "p95_ms": 27.887,
+          "max_ms": 40.226,
+          "target_ms": 100
+        },
+        {
+          "name": "query_data_where",
+          "clients": 1,
+          "count": 1000,
+          "p50_ms": 21.115,
+          "p95_ms": 26.259,
+          "max_ms": 35.67
+        },
+        {
+          "name": "open_context",
+          "clients": 16,
+          "count": 1000,
+          "p50_ms": 9.367,
+          "p95_ms": 37.552,
+          "max_ms": 237.899
+        },
+        {
+          "name": "read_row",
+          "clients": 16,
+          "count": 1000,
+          "p50_ms": 5.14,
+          "p95_ms": 5.969,
+          "max_ms": 10.959
+        },
+        {
+          "name": "read_artifact_64k",
+          "clients": 16,
+          "count": 1000,
+          "p50_ms": 9.565,
+          "p95_ms": 13.722,
+          "max_ms": 19.62
+        },
+        {
+          "name": "search_text",
+          "clients": 16,
+          "count": 1000,
+          "p50_ms": 193.739,
+          "p95_ms": 236.908,
+          "max_ms": 280.561
+        },
+        {
+          "name": "query_data_where",
+          "clients": 16,
+          "count": 1000,
+          "p50_ms": 197.258,
+          "p95_ms": 261.595,
+          "max_ms": 349.104
+        },
+        {
+          "name": "publish_1000:put",
+          "clients": 1,
+          "count": 5,
+          "p50_ms": 826.065,
+          "p95_ms": 893.95,
+          "max_ms": 893.95
+        },
+        {
+          "name": "publish_1000:create_snapshot",
+          "clients": 1,
+          "count": 5,
+          "p50_ms": 558.937,
+          "p95_ms": 775.639,
+          "max_ms": 775.639
+        },
+        {
+          "name": "publish_1000:create_candidate",
+          "clients": 1,
+          "count": 5,
+          "p50_ms": 12.636,
+          "p95_ms": 16.059,
+          "max_ms": 16.059
+        },
+        {
+          "name": "publish_1000:publish",
+          "clients": 1,
+          "count": 5,
+          "p50_ms": 2.081,
+          "p95_ms": 2.559,
+          "max_ms": 2.559
+        },
+        {
+          "name": "semantic_search_first",
+          "clients": 1,
+          "count": 20,
+          "p50_ms": 5.035,
+          "p95_ms": 6.627,
+          "max_ms": 9.242
+        },
+        {
+          "name": "semantic_search",
+          "clients": 1,
+          "count": 1000,
+          "p50_ms": 1.952,
+          "p95_ms": 2.341,
+          "max_ms": 7.212
+        },
+        {
+          "name": "semantic_search_filter",
+          "clients": 1,
+          "count": 1000,
+          "p50_ms": 3.045,
+          "p95_ms": 6.866,
+          "max_ms": 10.195
+        }
+      ],
+      "values": {
+        "pg_relations_bytes": 216227840,
+        "pg_relations_target_bytes": 355532800
+      },
+      "times_ms": {
+        "build": 34213.531,
+        "index_build": 3522.913
+      }
+    }
+  ]
+}
