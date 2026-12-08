@@ -211,6 +211,17 @@ func TestStorageContract(t *testing.T) {
 	storagetest.Removal(t, func(*testing.T) storagetest.Backing { return New() }, true, true)
 }
 
+// The reads and the export with a filter give the result of a full evaluation.
+func TestFilterPaths(t *testing.T) {
+	store := ops.New(ops.Writer, New(), storagetest.FilterRegistry())
+	storagetest.FilterPaths(t, store, storagetest.PutFilterContent(t, store, 18))
+}
+
+// A filter makes the reasons of a failed check only for the items of the result.
+func TestFilterAllocations(t *testing.T) {
+	storagetest.FilterAllocations(t, ops.New(ops.Writer, New(), storagetest.FilterRegistry()))
+}
+
 // SGN-IMP-1: the session of a device store, and the session of its local output store, read the trust state
 // that an update wrote (ops.TrustState). The import checks read the trust state through the session.
 func TestSessionReadsTheTrustState(t *testing.T) {

@@ -154,7 +154,7 @@ type scored struct {
 	noID   bool
 	id     string
 	ref    string
-	failed *envelope.Item // the item of a failed check of the filter (IDX-SRC-5)
+	failed filter.Failure // a failed check of the filter (IDX-SRC-5)
 }
 
 // order compares two candidates in the order of IDX-SRC-6.
@@ -238,7 +238,7 @@ func (s *search) eligible(block []score) []scored {
 	}
 	matched := out[:0]
 	for n, o := range s.filter.Applied(s.c, refs, filter.OverlaysOf(s.c, s.rc, refs)) {
-		if o.Failed != nil || o.Match {
+		if o.Failed.Code != "" || o.Match {
 			x := out[n]
 			x.failed = o.Failed
 			matched = append(matched, x)
@@ -300,14 +300,20 @@ func (s *search) page(found []scored, skip int64, absent []string) ([]envelope.I
 	if bounded {
 		count = int(limit)
 	}
+	if bounded && !slices.ContainsFunc(found[:min(count, len(found))], func(x scored) bool { return x.failed.Code == "" }) {
+		for range count {
+			checkContext(s.c)
+		}
+		return nil, true // STS-ENV-3 rule 3
+	}
 	items := make([]envelope.Item, 0, count)
 	for n := range count {
 		checkContext(s.c)
 		switch {
 		case n >= len(found):
 			items = append(items, envelope.Refused([]string{"payload_missing"}, absent[n-len(found)]))
-		case found[n].failed != nil:
-			items = append(items, *found[n].failed)
+		case found[n].failed.Code != "":
+			items = append(items, found[n].failed.Item(found[n].ref))
 		default:
 			x := found[n]
 			items = append(items, item(m("ref", jsontext.S(x.ref)), m("kind", jsontext.S("knowledge-unit")), m("logical_id", nullableID(x)),
