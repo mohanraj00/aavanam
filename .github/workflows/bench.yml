@@ -1,0 +1,78 @@
+name: Bench
+# The backend bench on PostgreSQL (docs/bench.md), on a hosted runner. It starts only by hand, so no PR waits for it.
+# Select the branch or the tag to measure as the ref of the run. The numbers are for the runner of the run only.
+on:
+  workflow_dispatch:
+    inputs:
+      shape:
+        description: The store shape (S0, S1 or S2)
+        required: true
+        default: S1
+        type: string
+      clients:
+        description: For S0 and S1 only, the concurrent clients of the second run of each read measure (0 for one client only). S2 uses its own client steps (1, 16, 100 and 1000 by default)
+        required: true
+        default: "16"
+        type: string
+      max_time:
+        description: The time limit of each read measure
+        required: true
+        default: 120s
+        type: string
+permissions: {}
+jobs:
+  bench:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    permissions:
+      contents: read
+    services:
+      postgres:
+        image: postgres:17@sha256:b60e90042aa6b8dbecd58e224b3e36114dbf8ad754465264c2476ad58a86e45c
+        env:
+          POSTGRES_USER: aavanam
+          # The password is for the container of this job only. It protects nothing.
+          POSTGRES_PASSWORD: ci-only
+          POSTGRES_DB: aavanam
+        ports:
+          - 5432:5432
+        # A parallel query on a large store can use more shared memory than the 64 MB of a container.
+        options: >-
+          --shm-size 1g
+          --health-cmd "pg_isready -U aavanam -d aavanam"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      AAVANAM_PG_DSN: postgres://aavanam:ci-only@127.0.0.1:5432/aavanam?sslmode=disable
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: 1.27.2
+          cache-dependency-path: backend/go.sum
+      - name: Record the commit and the machine
+        run: |
+          echo "commit $GITHUB_SHA"
+          lscpu | grep -E '^(Model name|CPU\(s\))'
+          free -h
+          df -h /
+      # The bench refuses an unknown shape and a bad number. The inputs come from the environment, not from the script text.
+      - name: Run the bench on PostgreSQL
+        working-directory: backend
+        env:
+          SHAPE: ${{ inputs.shape }}
+          CLIENTS: ${{ inputs.clients }}
+          MAX_TIME: ${{ inputs.max_time }}
+        run: |
+          go run ./bench -shape "$SHAPE" -storage pg -clients "$CLIENTS" -max-time "$MAX_TIME" \
+            -out "$RUNNER_TEMP/bench-pg.json"
+      - name: Keep the result file
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bench-pg
+          path: ${{ runner.temp }}/bench-pg.json
+          if-no-files-found: error
+          retention-days: 90
