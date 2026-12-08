@@ -14,7 +14,7 @@ This document adds no operation, no status and no reason. Each result is the res
 |---|---|
 | `TRN` | The transport, the request and the response |
 | `SCP` | The operations in the binding |
-| `LIM` | The size limit and the deadline |
+| `LIM` | The size limits and the deadline |
 | `VER` | The version rule |
 | `CMP` | The compatibility statement |
 
@@ -34,7 +34,7 @@ This document adds no operation, no status and no reason. Each result is the res
 
 ### Operations
 
-**NET-SCP-1.** The binding has these operations, which do not write or remove content: `open_context`, `close_context`, `get`, `query_data`, `search`, `context_bundle`, `evidence`, `coverage`, `observations`, `render`, `compare`, `impact`, `stale_inputs`, `list_items`, `read`, `search_text`, `snapshot_changes`, `item_history`, `publications` and `export`. `open_context` adds a read context to the store, and `close_context` ends one (CTX-LIF-3). A read context is not content (CTX-OPN-2). The binding has `close_context` from `api_minor` 1 (NET-VER-2). It has `stale_inputs` (CHG-STL-1) from `api_minor` 2. For a store that declares the profile of document 24, the binding also has `semantic_search` (IDX-PRF-4), from `api_minor` 3. Each operation gives the same status, reasons and items as a direct call of the store with the same request.
+**NET-SCP-1.** The binding has these operations, which do not write or remove content: `open_context`, `close_context`, `get`, `query_data`, `search`, `context_bundle`, `evidence`, `coverage`, `observations`, `render`, `compare`, `impact`, `stale_inputs`, `list_items`, `read`, `search_text`, `snapshot_changes`, `item_history`, `publications` and `export`. `open_context` adds a read context to the store, and `close_context` ends one (CTX-LIF-3). A read context is not content (CTX-OPN-2). The binding has `close_context` from `api_minor` 1 (NET-VER-2). It has `stale_inputs` (CHG-STL-1) from `api_minor` 2. For a store that declares the profile of document 24, the binding also has `semantic_search` (IDX-PRF-4), from `api_minor` 3. Each operation gives the same status, reasons and items as a direct call of the store with the same request, unless the deadline of NET-LIM-2 or the limit of NET-LIM-3 stops the call.
 
 **NET-SCP-2.** If `<operation>` has no row in the operation table, the response has the HTTP status 200 and the envelope of STS-MAL-5, with status `unsupported` and reason `unsupported_operation`. If its row gives only `unsupported`, the envelope has reason `reserved_profile`. The server does not check the body in these two cases.
 
@@ -45,6 +45,16 @@ This document adds no operation, no status and no reason. Each result is the res
 **NET-LIM-1.** The server declares a limit for the size of a request body, in bytes. If a body is larger than the limit, the response has the HTTP status 413 and no envelope. The server does not run the operation.
 
 **NET-LIM-2.** The server declares a deadline for one call, in milliseconds. If an operation does not complete before the deadline, the response has the HTTP status 200 and an envelope with status `failed` and reason `deadline_exceeded`, with no items (STS-ENV-3 rule 1). The result MUST NOT have a part of the items.
+
+**NET-LIM-3.** The server can declare a limit for the size of a result, in bytes. The size of a result is the number of bytes of its envelope in the form of NET-TRN-3. If a result is larger than the limit, a declared bound stopped the operation. The response then has the HTTP status 200 and an envelope with status `failed` and reason `incomplete_result`, with no items (STS-ENV-3 rule 3). It MUST NOT have a part of the items. A server MUST NOT declare this limit unless its operator sets it. A server that does not declare the limit gives each result of NET-SCP-1 with no limit of its size.
+
+**NET-LIM-4.** The limit of NET-LIM-3 does not apply to these results:
+
+- a result of `open_context` or of `close_context`, because these operations change the read contexts of the store;
+- a result of `export` with status `ok`, because a device needs the complete bundle;
+- the envelope that NET-LIM-2 or NET-LIM-3 gives.
+
+A server can stop an operation before the result is complete, if the complete result is larger than the limit. If the operation also has a different outcome of STS-ENV-3 rule 1, for example `storage_error`, the server can give that outcome or the envelope of NET-LIM-3.
 
 ### Version rule
 
@@ -59,6 +69,7 @@ This document adds no operation, no status and no reason. Each result is the res
 | `operations` | The operation names of NET-SCP-1 that the server has, in ascending string order |
 | `max_body_bytes` | The limit of NET-LIM-1, an integer |
 | `deadline_ms` | The deadline of NET-LIM-2, an integer |
+| `max_result_bytes` | The limit of NET-LIM-3, an integer, from `api_minor` 3. The field is absent if the server does not declare the limit |
 
 **NET-VER-2.** A compatible change increments `api_minor`. The compatible changes are a new operation in NET-SCP-1, a new field of the description, a new field of an envelope or of an item, and a new reason code with a status of the status table. A compatible change does not change the path prefix `/v1`.
 
