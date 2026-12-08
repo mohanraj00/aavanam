@@ -5,7 +5,9 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"maps"
 	"math/rand/v2"
+	"slices"
 	"strings"
 	"testing"
 
@@ -81,6 +83,20 @@ func TestCallWalksTheClosureOneTime(t *testing.T) {
 	call(reader, "import", map[string]any{"bundle": json.RawMessage(canon.Canonical(bundle))})
 	plain := call(reader, "open_context", map[string]any{"roots": roots[2:]}).Context.Str
 	layered := call(reader, "open_context", layer).Context.Str
+	checkSources := func(s *Store, walks int) {
+		t.Helper()
+		counted := &walkStore{Store: s, root: key(content.Index)}
+		session := counted.Session(t.Context()).(ops.ContextSourceReader)
+		// The index is the only source of the snapshot (IDX-LAY-2). The two
+		// batch reads in one session share the walk if the roots have no rows.
+		want := map[string][]string{content.Snapshot: {content.Index}}
+		for range 2 {
+			got := session.MemberSources(layered, []string{content.Snapshot, content.Layer})
+			if !maps.EqualFunc(got, want, slices.Equal) || counted.walks != walks {
+				t.Fatalf("member sources %v, want %v, with %d walks, want %d", got, want, counted.walks, walks)
+			}
+		}
+	}
 
 	// The query [0, 0, 0] gives each of the 90 items the same score. With a `limit` of 20, the blocks have 64 and 26 items.
 	search := func(id string, more map[string]any) map[string]any {
@@ -116,6 +132,7 @@ func TestCallWalksTheClosureOneTime(t *testing.T) {
 		}
 		return results
 	}
+	checkSources(dev, 0)
 	want := run(dev, 0)
 	if _, err := dev.db.Exec(`DELETE FROM main.closures`); err != nil {
 		t.Fatal(err)
@@ -128,6 +145,7 @@ func TestCallWalksTheClosureOneTime(t *testing.T) {
 			}
 		}
 	}
+	checkSources(dev, 1)
 	same("the usual mode", run(dev, 1))
 	dev.Close()
 	out.Close()
@@ -139,6 +157,7 @@ func TestCallWalksTheClosureOneTime(t *testing.T) {
 	}
 	defer readOnly.Close()
 	defer readOnlyOut.Close()
+	checkSources(readOnly, 1)
 	same("the read-only mode", run(readOnly, 1))
 	ctx, cancel := context.WithCancel(t.Context())
 	counted := &walkStore{Store: readOnly, root: key(content.Index)}

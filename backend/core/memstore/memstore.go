@@ -626,6 +626,58 @@ func (v view) IsMember(context, ref string) bool {
 	return ok
 }
 
+func (v view) sourcePairs(refs []string, keep func(string) bool) map[string][]string {
+	out := map[string][]string{}
+	for _, ref := range refs {
+		if _, seen := out[ref]; seen {
+			continue
+		}
+		var sources []string
+		for source := range v.st.sources[ref] {
+			if keep(source) {
+				sources = append(sources, source)
+			}
+		}
+		if d, ok := v.below(); ok {
+			for source := range d.st.sources[ref] {
+				if _, seen := v.st.sources[ref][source]; !seen && keep(source) {
+					sources = append(sources, source)
+				}
+			}
+		}
+		if len(sources) > 0 {
+			slices.Sort(sources)
+			out[ref] = sources
+		}
+	}
+	return out
+}
+
+func (v view) MemberSources(context string, refs []string) map[string][]string {
+	return v.sourcePairs(refs, func(source string) bool { return v.IsMember(context, source) })
+}
+
+func (v view) RemovalSources(context string, refs []string) map[string][]string {
+	if len(v.st.gone) == 0 || len(refs) == 0 {
+		return nil
+	}
+	removed := make(map[string]bool, len(v.st.gone))
+	for _, record := range v.st.gone {
+		removed[record.Ref] = true
+	}
+	var closure map[string]struct{}
+	return v.sourcePairs(refs, func(source string) bool {
+		if !removed[source] {
+			return false
+		}
+		if closure == nil {
+			closure = ops.ClosureIn(v, v.st.contexts[context].Roots)
+		}
+		_, in := closure[source]
+		return in
+	})
+}
+
 func (v view) Members(context string) []string { return keys(v.st.members[context]) }
 
 func (v view) ContextsWith(ref string) []string {
@@ -848,6 +900,7 @@ func (v view) ProducerEntries(producer, log string) []ops.Entry {
 
 // The session of a call has the lists of a producer (PRD-LST-1, PRD-LST-2).
 var _ ops.ProducerListing = session{}
+var _ ops.ContextSourceReader = session{}
 
 func (v view) ProducerKeys(producer string) []ops.ProducerObject {
 	var out []ops.ProducerObject
@@ -965,6 +1018,18 @@ func (v session) IsMember(context, ref string) bool {
 	r, done := v.read()
 	defer done()
 	return r.IsMember(context, ref)
+}
+
+func (v session) MemberSources(context string, refs []string) map[string][]string {
+	r, done := v.read()
+	defer done()
+	return r.MemberSources(context, refs)
+}
+
+func (v session) RemovalSources(context string, refs []string) map[string][]string {
+	r, done := v.read()
+	defer done()
+	return r.RemovalSources(context, refs)
 }
 
 func (v session) Members(context string) []string {

@@ -321,6 +321,17 @@ type SelectiveReader interface {
 	SourcesOf(kind string, refs []string) map[string][]string
 }
 
+// ContextSourceReader is an optional part of a Reader for layered precedence (LYR-PRE-2).
+// Each method reads the full list in one batch. The result has one entry for each target
+// with a matching source, in ascending source order and without duplicates.
+type ContextSourceReader interface {
+	// MemberSources gives the sources in the content of the context, as IsMember decides.
+	MemberSources(context string, refs []string) map[string][]string
+	// RemovalSources gives sources with removal records in the reference closure of the
+	// context roots, even if the context does not have the source as a member (REL-RMV-8).
+	RemovalSources(context string, refs []string) map[string][]string
+}
+
 // TextIndex is an optional part of a Tx and of a Reader: an index of the words of text payloads
 // (CRD-TXT-3). The index gives candidates only. The matches always come from the bytes.
 //

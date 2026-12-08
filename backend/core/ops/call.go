@@ -3,6 +3,7 @@ package ops
 import (
 	"context"
 	"io"
+	"slices"
 	"sort"
 
 	"github.com/mohanraj00/aavanam/backend/core/check"
@@ -433,7 +434,8 @@ func (rc *ReadContext) Excluded() map[string]struct{} {
 	}
 	if rc.excluded == nil {
 		rc.excluded = rc.Memo("excluded", func() (any, int) {
-			out := rc.call.Unreached(rc.Roots[0], rc.Layer, func(ref string) bool { return rc.call.S.IsMember(rc.ID, ref) })
+			c := rc.call
+			out := c.unreached(rc.Roots[0], rc.Layer, rc, func(ref string) bool { return c.S.IsMember(rc.ID, ref) })
 			return out, len(out)
 		}).(map[string]struct{})
 	}
@@ -448,6 +450,10 @@ func (rc *ReadContext) Excluded() map[string]struct{} {
 // path has no replaced member. An object that is not in the closure of a replaced member has no path with
 // a replaced member, so it is a member. Thus the walk reads only the closures of the replaced members.
 func (c *Call) Unreached(base, layer string, stored func(ref string) bool) map[string]struct{} {
+	return c.unreached(base, layer, nil, stored)
+}
+
+func (c *Call) unreached(base, layer string, rc *ReadContext, stored func(string) bool) map[string]struct{} {
 	type key struct{ kind, id string }
 	baseMembers, layerMembers := c.S.Targets(base), c.S.Targets(layer)
 	c.Preload(append(append([]string(nil), baseMembers...), layerMembers...))
@@ -484,16 +490,10 @@ func (c *Call) Unreached(base, layer string, stored func(ref string) bool) map[s
 	// closures also, as references: a path goes through the kept `refs` of a removed object (REL-RMV-8). Thus
 	// the result does not change when a later `put` adds a removed object again (REL-RMV-13).
 	doubt := c.References(roots...)
-	// content tells if a reference is in one of the two closures. The storage does not keep a reference that
-	// named a removed object at the open of the context, and only a removal makes such a reference.
+	// A removed source can still start a path through its kept references (REL-RMV-8).
+	// Read the closures of the base and layer only if a removal record can start a path.
 	var all map[string]struct{}
-	content := func(ref string) bool {
-		if stored(ref) {
-			return true
-		}
-		if c.Store.Role != Writer || !c.S.HasRemoval(ref) {
-			return false
-		}
+	inClosure := func(ref string) bool {
 		if all == nil {
 			all = c.References(base, layer)
 		}
@@ -508,25 +508,26 @@ func (c *Call) Unreached(base, layer string, stored func(ref string) bool) map[s
 	// object with no doubt refers to. That object is a member, as the comment of this function shows.
 	reached := map[string]struct{}{}
 	var todo []string
+	var candidates []string
 	for ref := range doubt {
 		if _, out := replaced[ref]; out {
 			continue
 		}
 		_, isKept := kept[ref]
 		_, isGiven := given[ref]
-		start := isKept || isGiven
-		for _, source := range c.S.Sources(ref) {
-			if start {
-				break
-			}
-			if _, inDoubt := doubt[source]; !inDoubt && source != base && source != layer && content(source) {
-				start = true
-			}
-		}
-		if start {
-			reached[ref] = struct{}{}
+		if isKept || isGiven {
 			todo = append(todo, ref)
+		} else {
+			candidates = append(candidates, ref)
 		}
+	}
+	eligible := func(source string) bool {
+		_, inDoubt := doubt[source]
+		return !inDoubt && source != base && source != layer
+	}
+	todo = append(todo, c.sourceStarts(rc, candidates, stored, eligible, inClosure)...)
+	for _, ref := range todo {
+		reached[ref] = struct{}{}
 	}
 	for len(todo) > 0 {
 		ref := todo[len(todo)-1]
@@ -550,6 +551,42 @@ func (c *Call) Unreached(base, layer string, stored func(ref string) bool) map[s
 	return out
 }
 
+func (c *Call) sourceStarts(rc *ReadContext, refs []string, stored, eligible, inClosure func(string) bool) []string {
+	var starts []string
+	if len(refs) == 0 {
+		return starts
+	}
+	if batch, ok := c.S.(ContextSourceReader); ok && rc != nil {
+		members := batch.MemberSources(rc.ID, refs)
+		var pending []string
+		for _, ref := range refs {
+			if slices.ContainsFunc(members[ref], eligible) {
+				starts = append(starts, ref)
+			} else if c.Store.Role == Writer {
+				pending = append(pending, ref)
+			}
+		}
+		if len(pending) > 0 {
+			removed := batch.RemovalSources(rc.ID, pending)
+			for _, ref := range pending {
+				if slices.ContainsFunc(removed[ref], func(source string) bool { return eligible(source) && inClosure(source) }) {
+					starts = append(starts, ref)
+				}
+			}
+		}
+		return starts
+	}
+	for _, ref := range refs {
+		for _, source := range c.S.Sources(ref) {
+			if eligible(source) && (stored(source) || c.Store.Role == Writer && c.S.HasRemoval(source) && inClosure(source)) {
+				starts = append(starts, ref)
+				break
+			}
+		}
+	}
+	return starts
+}
+
 // Memo returns a value that is a function of the content of the read context, for example a list of its
 // members. The content of a context does not change (CTX-OPN-2), and a descriptor does not change
 // (IDN-CAN-1). Thus the store keeps the value for the next call with the context, and `build` runs only
@@ -559,21 +596,28 @@ func (rc *ReadContext) Memo(name string, build func() (value any, cost int)) any
 	s := rc.call.Store
 	key := memoKey{rc.ID, name}
 	s.mu.RLock()
-	value, ok := s.memo[key]
+	entry, ok := s.memo[key]
 	s.mu.RUnlock()
 	if ok {
-		return value
+		return entry.value
 	}
 	value, cost := build()
+	if cost == 0 {
+		cost = 1
+	}
 	s.mu.Lock()
-	if _, ok := s.memo[key]; !ok {
-		if cost <= memoLimit { // a larger value is not kept, and it does not remove the kept values
-			if s.memoCost+cost > memoLimit {
-				s.memo, s.memoCost = map[memoKey]any{}, 0
+	if _, ok := s.memo[key]; !ok && s.epoch == rc.call.epoch && cost >= 0 && cost <= memoLimit {
+		if s.memoCost+cost > memoLimit {
+			for oldKey, old := range s.memo {
+				delete(s.memo, oldKey)
+				s.memoCost -= old.cost
+				if s.memoCost+cost <= memoLimit {
+					break
+				}
 			}
-			s.memo[key] = value
-			s.memoCost += cost
 		}
+		s.memo[key] = memoValue{value, cost}
+		s.memoCost += cost
 	}
 	s.mu.Unlock()
 	return value
