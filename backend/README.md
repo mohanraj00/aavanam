@@ -45,6 +45,12 @@ NET-TRN-1 specifies HTTP/1.1 over TCP. NET-TRN-5 sets the default TCP address an
 
 On Linux, the socket mode can prevent other local users from reading the store. Use `0660` to give access to the socket owner and members of its group. Set the group through the service account or the socket directory. Give permitted clients search permission on the directories in the path. Use directory permissions to restrict access on systems that do not check socket modes on connect.
 
+### Call limit
+
+Use `--max-calls` to set one limit for all operations on the read listener. The default is 64. After the handler reads the body and checks its size, the call waits if all places are in use. The wait counts in `--deadline`. If the deadline ends during the wait, the call gives `deadline_exceeded` and the operation does not start. A call can still hold its place after it gives `deadline_exceeded`. The place becomes free when the operation ends.
+
+The limit excludes request bodies and connections. Each waiting call can hold a body of up to `--max-body-bytes`. The host or the proxy in front of the server owns the rate limit for each client, the queue design and authentication.
+
 ### Peer user
 
 On Linux, the service reads the user of the process at the other end of each connection on a socket whose mode gives access only to the owner. Each write socket has such a mode, and a read socket has it with the default mode `0600`. The service closes a connection from a different user before it reads a request. This rule also applies to the root user. A client must thus run as the service user. If the mode of the read socket gives access to a group or to other users, the service does not do this check on the read socket.

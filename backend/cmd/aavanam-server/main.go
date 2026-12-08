@@ -84,6 +84,7 @@ type options struct {
 	readSocketMode    os.FileMode
 	writeSocket       string
 	maxBody, writeMax int64
+	maxCalls          int
 	vectorsCache      int64
 	deadline          time.Duration
 	validatorDeadline time.Duration
@@ -104,6 +105,7 @@ func parse(args []string, output io.Writer) (*options, error) {
 	readSocketMode := flags.String("read-socket-mode", "0600", "the octal file mode of the read socket")
 	flags.StringVar(&o.writeSocket, "write-socket", "", "the path of the Unix socket of the write listener (default: no write listener)")
 	flags.Int64Var(&o.maxBody, "max-body-bytes", api.DefaultMaxBodyBytes, "the limit of a request body of the read listener (NET-LIM-1)")
+	flags.IntVar(&o.maxCalls, "max-calls", api.DefaultMaxCalls, "the limit of concurrent calls of the read listener")
 	flags.Int64Var(&o.writeMax, "write-max-body-bytes", 256<<20, "the limit of a request body of the write listener")
 	flags.Int64Var(&o.vectorsCache, "vectors-cache-bytes", ops.DefaultVectorsCacheBytes, "the limit of the bytes of vectors payloads in memory for semantic_search, 67108864 or more (IDX-DEF-5)")
 	flags.DurationVar(&o.deadline, "deadline", api.DefaultDeadline, "the deadline of one call (NET-LIM-2)")
@@ -154,6 +156,9 @@ func parse(args []string, output io.Writer) (*options, error) {
 	o.readSocketMode = os.FileMode(mode)
 	if o.maxBody <= 0 || o.writeMax <= 0 || o.deadline <= 0 || o.validatorDeadline <= 0 {
 		return nil, errors.New("a limit and a deadline are more than zero")
+	}
+	if o.maxCalls < 1 {
+		return nil, errors.New("--max-calls must be at least 1")
 	}
 	if o.vectorsCache < ops.MinVectorsCacheBytes {
 		return nil, fmt.Errorf("--vectors-cache-bytes is %d or more: the largest size of one vectors payload (IDX-VEC-2)", int64(ops.MinVectorsCacheBytes))
@@ -268,7 +273,7 @@ func start(ctx context.Context, o *options, storage ops.Storage) (*service, erro
 	if o.readSocket == "" {
 		s.ReadURL = "http://" + readListener.Addr().String()
 	}
-	serve(readListener, api.Read(api.Config{Store: current, MaxBodyBytes: o.maxBody, Deadline: o.deadline}))
+	serve(readListener, api.Read(api.Config{Store: current, MaxBodyBytes: o.maxBody, Deadline: o.deadline, MaxCalls: o.maxCalls}))
 	if writeListener != nil {
 		serve(writeListener, api.Write(api.Config{Store: current, MaxBodyBytes: o.writeMax, Deadline: o.deadline}))
 	}
