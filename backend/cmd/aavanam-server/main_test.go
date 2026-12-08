@@ -305,6 +305,38 @@ func TestMaxCallsOption(t *testing.T) {
 	}
 }
 
+// NET-LIM-3: only a positive value enables the result limit.
+func TestMaxResultBytesOption(t *testing.T) {
+	for _, tc := range []struct {
+		name, value string
+		bytes       int64
+		wantError   string
+	}{
+		{name: "absent"},
+		{name: "set", value: "33554432", bytes: 33554432},
+		{name: "zero", value: "0", wantError: "--max-result-bytes must be at least 1"},
+		{name: "negative", value: "-1", wantError: "--max-result-bytes must be at least 1"},
+		{name: "text", value: "many", wantError: "invalid value"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var args []string
+			if tc.value != "" {
+				args = []string{"--max-result-bytes", tc.value}
+			}
+			o, err := parse(args, io.Discard)
+			if tc.wantError != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.wantError) || !strings.Contains(err.Error(), "max-result-bytes") {
+					t.Fatalf("want %q for max-result-bytes, got %v", tc.wantError, err)
+				}
+				return
+			}
+			if err != nil || o.maxResultBytes != tc.bytes {
+				t.Fatalf("want %d bytes, got %+v %v", tc.bytes, o, err)
+			}
+		})
+	}
+}
+
 // contexts is a storage that records the configuration and the removals of its read contexts.
 type contexts struct {
 	*memstore.Store

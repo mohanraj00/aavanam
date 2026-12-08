@@ -37,7 +37,8 @@ The service uses TCP address `127.0.0.1:8437` by default. Use `--read-addr` to s
 On Unix, use `--read-socket` with an absolute path to serve the same read API on a Unix socket. This option replaces the TCP listener. If you set `--read-socket`, omit `--read-addr`. Set `--read-socket-mode` to an octal file mode. The default mode is `0600`.
 
 ```sh
-aavanam-server --read-socket /run/library-catalog/read.sock --read-socket-mode 0660
+aavanam-server --read-socket /run/library-catalog/read.sock --read-socket-mode 0660 \
+  --max-result-bytes 33554432
 curl --unix-socket /run/library-catalog/read.sock http://localhost/v1/about
 ```
 
@@ -50,6 +51,14 @@ On Linux, the socket mode can prevent other local users from reading the store. 
 Use `--max-calls` to set one limit for all operations on the read listener. The default is 64. After the handler reads the body and checks its size, the call waits if all places are in use. The wait counts in `--deadline`. If the deadline ends during the wait, the call gives `deadline_exceeded` and the operation does not start. A call can still hold its place after it gives `deadline_exceeded`. The place becomes free when the operation ends.
 
 The limit excludes request bodies and connections. Each waiting call can hold a body of up to `--max-body-bytes`. The host or the proxy in front of the server owns the rate limit for each client, the queue design and authentication.
+
+### Result limit
+
+Use `--max-result-bytes` to set a byte limit for the JSON result of a call on the read listener. With no value, the limit is off. A result above the limit gives status `failed`, reason `incomplete_result` and no items. A result of exactly the limit passes. The client can send a smaller `limit` if the operation has that field.
+
+The limit excludes `open_context`, `close_context`, an `export` with status `ok`, and the envelopes for the deadline and result limits (NET-LIM-4).
+
+Set a value larger than the largest result that a client needs. Multiply `--max-calls` by the result limit to get a rough guide for the bytes of the responses that the server can hold at one time. This number excludes the working memory of a call. The value 33554432 in the start command is an example. It is not a measured recommendation.
 
 ### Peer user
 

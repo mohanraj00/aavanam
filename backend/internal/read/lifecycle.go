@@ -9,6 +9,7 @@ import (
 	"github.com/mohanraj00/aavanam/backend/core/jsontext"
 	"github.com/mohanraj00/aavanam/backend/core/kinds"
 	"github.com/mohanraj00/aavanam/backend/core/ops"
+	"github.com/mohanraj00/aavanam/backend/internal/budget"
 	"github.com/mohanraj00/aavanam/backend/internal/filter"
 )
 
@@ -166,7 +167,14 @@ func ItemHistory(c *ops.Call) envelope.Envelope {
 		}
 		return out
 	}
+	b := budget.Of(c.Ctx)
 	var items []envelope.Item
+	add := func(out envelope.Item) {
+		if b != nil {
+			b.Item(out)
+		}
+		items = append(items, out)
+	}
 	for _, p := range c.S.Publications(str(c.Request, "collection")) { // LIF-HST-2
 		var absent []envelope.Reason
 		snapshots := []string{p.Head} // LIF-HST-6: `gc_collect` removed a snapshot of the record
@@ -179,7 +187,7 @@ func ItemHistory(c *ops.Call) envelope.Envelope {
 			}
 		}
 		if len(absent) > 0 { // no list of revisions for a snapshot that the store does not have
-			items = append(items, envelope.Item{Status: "not_found", Reasons: absent, Fields: []jsontext.Member{
+			add(envelope.Item{Status: "not_found", Reasons: absent, Fields: []jsontext.Member{
 				m("candidate", jsontext.S(p.Candidate)), m("previous_head", nullable(p.PreviousHead)), m("head", jsontext.S(p.Head))}})
 			continue
 		}
@@ -199,7 +207,7 @@ func ItemHistory(c *ops.Call) envelope.Envelope {
 		for n, ref := range is {
 			list[n] = jsontext.O(m("ref", jsontext.S(ref)), m("kind", jsontext.S(c.Kind(ref))))
 		}
-		items = append(items, item(m("candidate", jsontext.S(p.Candidate)), m("previous_head", nullable(p.PreviousHead)),
+		add(item(m("candidate", jsontext.S(p.Candidate)), m("previous_head", nullable(p.PreviousHead)),
 			m("head", jsontext.S(p.Head)), m("revisions", jsontext.A(list)), m("change", jsontext.S(change))))
 	}
 	return c.Result(items)
@@ -256,6 +264,9 @@ func ListItems(c *ops.Call) envelope.Envelope {
 	if bounded && !slices.ContainsFunc(page, func(x entry) bool { return x.failed.Code == "" }) {
 		return result(c, rc, nil, bounded) // STS-ENV-3 rule 3
 	}
+	filter.CheckPage(budget.Of(c.Ctx), len(page), bounded, func(n int) (filter.Failure, string) {
+		return page[n].failed, page[n].ref
+	})
 	items := make([]envelope.Item, 0, len(page))
 	for _, x := range page {
 		if x.failed.Code != "" {

@@ -12,6 +12,7 @@ import (
 	"github.com/mohanraj00/aavanam/backend/core/jsontext"
 	"github.com/mohanraj00/aavanam/backend/core/kinds"
 	"github.com/mohanraj00/aavanam/backend/core/ops"
+	"github.com/mohanraj00/aavanam/backend/internal/budget"
 	"github.com/mohanraj00/aavanam/backend/internal/filter"
 	"github.com/mohanraj00/aavanam/backend/internal/read"
 	"github.com/mohanraj00/aavanam/backend/internal/write"
@@ -161,9 +162,11 @@ func Export(c *ops.Call) envelope.Envelope {
 		}
 		if first < len(envelope.Order) { // STS-ENV-3 rule 6
 			status := envelope.Order[first]
+			b := budget.Of(c.Ctx)
 			var reasons []envelope.Reason
 			for _, o := range outcomes {
 				if o.Failed.Code != "" && envelope.StatusOf(o.Failed.Code) == status {
+					o.Failed.CountReasons(b, o.Ref)
 					reasons = o.Failed.AppendReasons(reasons, o.Ref)
 				}
 			}

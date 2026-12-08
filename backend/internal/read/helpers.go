@@ -101,11 +101,6 @@ func Located(rc *ops.ReadContext, refs []string) []envelope.Item {
 	return out
 }
 
-// repeat returns n reasons with one code (one reason for each affected value).
-func repeated(code string, n int, ref string) envelope.Item {
-	return envelope.Refused(repeat(code, n), ref)
-}
-
 // window returns the offset and the limit of a request. A request with no limit gives -1.
 func window(c *ops.Call) (offset, limit int64) {
 	offset, limit = 0, -1

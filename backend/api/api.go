@@ -23,6 +23,7 @@ import (
 	"github.com/mohanraj00/aavanam/backend/core/jsontext"
 	"github.com/mohanraj00/aavanam/backend/core/kinds"
 	"github.com/mohanraj00/aavanam/backend/core/ops"
+	"github.com/mohanraj00/aavanam/backend/internal/budget"
 )
 
 // The identity of the API and its minor version (NET-VER-1).
@@ -53,6 +54,8 @@ type Config struct {
 	Deadline time.Duration
 	// MaxCalls limits concurrent calls for the read handler only. A value below 1 uses DefaultMaxCalls.
 	MaxCalls int
+	// MaxResultBytes limits a result of the read handler (NET-LIM-3). Zero gives no limit.
+	MaxResultBytes int64
 }
 
 func (c Config) limits() Config {
@@ -137,7 +140,8 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		// NET-SCP-2: the envelope of STS-MAL-5. The server does not check the body. An operation of a
 		// profile that the store declares has a row with more than `unsupported` (IDX-PRF-4), so
 		// NET-SCP-1 or NET-SCP-3 applies to it.
-		send(w, store.Call(r.Context(), jsontext.S(name), nil).JSON())
+		result := store.Call(r.Context(), jsontext.S(name), nil)
+		h.sendResult(w, store, name, nil, result)
 		return
 	}
 	if read && !ops.InReadBinding(name) { // NET-SCP-3: the server does not run the operation
@@ -161,15 +165,40 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), h.Deadline)
 	defer cancel()
 	if !read || !store.Handles(name) {
-		send(w, store.Call(ctx, jsontext.S(name), body).JSON())
+		h.sendResult(w, store, name, body, store.Call(ctx, jsontext.S(name), body))
 		return
+	}
+	if h.MaxResultBytes > 0 {
+		ctx = budget.With(ctx, h.MaxResultBytes)
 	}
 	result, complete := h.callRead(ctx, store, name, body)
 	if complete {
-		send(w, result.JSON())
+		h.sendResult(w, store, name, body, result)
 	} else if r.Context().Err() == nil {
 		send(w, store.Stopped(name, body, "deadline_exceeded").JSON())
 	}
+}
+
+func (h *handler) sendResult(w http.ResponseWriter, store *ops.Store, name string, request []byte, result envelope.Envelope) {
+	body := result.JSON()
+	if h.readCalls != nil && h.MaxResultBytes > 0 && int64(len(body)) > h.MaxResultBytes && !resultLimitExempt(name, result) {
+		body = store.Stopped(name, request, "incomplete_result").JSON()
+	}
+	send(w, body)
+}
+
+// resultLimitExempt applies NET-LIM-4.
+func resultLimitExempt(name string, result envelope.Envelope) bool {
+	if name == "open_context" || name == "close_context" || (name == "export" && result.Status == "ok") {
+		return true
+	}
+	if result.Status == "failed" && len(result.Items) == 0 && len(result.Reasons) == 1 {
+		switch result.Reasons[0].Code {
+		case "deadline_exceeded", "incomplete_result":
+			return true
+		}
+	}
+	return false
 }
 
 func (h *handler) callRead(ctx context.Context, store *ops.Store, name string, body []byte) (envelope.Envelope, bool) {
@@ -212,7 +241,7 @@ func (h *handler) about() []byte {
 		}
 	}
 	sort.Strings(operations)
-	return canon.Canonical(jsontext.O(
+	fields := []jsontext.Member{
 		jsontext.M("api", jsontext.S(Identity)),
 		jsontext.M("api_minor", jsontext.N(Minor)),
 		jsontext.M("profile", jsontext.S(kinds.BaseProfile)),
@@ -220,7 +249,11 @@ func (h *handler) about() []byte {
 		jsontext.M("operations", jsontext.Strings(operations)),
 		jsontext.M("max_body_bytes", jsontext.N(float64(h.MaxBodyBytes))),
 		jsontext.M("deadline_ms", jsontext.N(float64(h.Deadline.Milliseconds()))),
-	))
+	}
+	if h.MaxResultBytes > 0 {
+		fields = append(fields, jsontext.M("max_result_bytes", jsontext.N(float64(h.MaxResultBytes))))
+	}
+	return canon.Canonical(jsontext.O(fields...))
 }
 
 // Server returns an HTTP server for a handler of this package, with time limits for the header, the body

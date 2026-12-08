@@ -15,6 +15,7 @@ import (
 	"github.com/mohanraj00/aavanam/backend/core/envelope"
 	"github.com/mohanraj00/aavanam/backend/core/jsontext"
 	"github.com/mohanraj00/aavanam/backend/core/ops"
+	"github.com/mohanraj00/aavanam/backend/internal/budget"
 )
 
 var (
@@ -312,6 +313,47 @@ type Failure struct {
 	Count int
 }
 
+// CountReasons counts the repeated reasons before AppendReasons makes them.
+func (f Failure) CountReasons(b *budget.Budget, ref string) {
+	b.RepeatedReasons(f.Code, ref, f.Count)
+}
+
+// CountItem counts the item before Item makes it. Escapes only increase the length of the reference.
+func (f Failure) CountItem(b *budget.Budget, ref string) {
+	if b == nil {
+		return
+	}
+	b.Add(int64(len(`{"reasons":[],"status":""}`)+len(envelope.StatusOf(f.Code))), 1)
+	f.CountReasons(b, ref)
+}
+
+// CheckPage counts the failed items of a page that the result keeps (NET-LIM-4).
+// A zero Failure identifies an ok item. The callers have already handled STS-ENV-3 rule 3.
+func CheckPage(b *budget.Budget, count int, bounded bool, at func(int) (Failure, string)) {
+	if b == nil {
+		return
+	}
+	copyReasons := !bounded
+	first := len(envelope.Order)
+	for n := range count {
+		failure, ref := at(n)
+		if failure.Code == "" {
+			copyReasons = false
+			continue
+		}
+		failure.CountItem(b, ref)
+		first = min(first, slices.Index(envelope.Order, envelope.StatusOf(failure.Code)))
+	}
+	if copyReasons && first < len(envelope.Order) { // STS-ENV-3 rule 6: only the first status is repeated
+		for n := range count {
+			failure, ref := at(n)
+			if envelope.StatusOf(failure.Code) == envelope.Order[first] {
+				failure.CountReasons(b, ref)
+			}
+		}
+	}
+}
+
 // AppendReasons adds the reasons of a failed check. Each reason names the same object (DSC-FLT-9).
 func (f Failure) AppendReasons(reasons []envelope.Reason, ref string) []envelope.Reason {
 	reasons = slices.Grow(reasons, f.Count)
@@ -327,15 +369,10 @@ func (f Failure) Item(ref string) envelope.Item {
 	return envelope.Item{Status: envelope.StatusOf(f.Code), Reasons: f.AppendReasons(nil, ref)}
 }
 
-// Metadata applies BND-OVL-3 to each key. It returns the values, or the item of a failed check:
+// Metadata applies BND-OVL-3 to each key. It returns the values, or a failed check:
 // `no_metadata`, then `overlay_conflict`, with one reason for each affected key.
-func Metadata(about []jsontext.Value, keys []string, precedence jsontext.Value, ref string) ([]jsontext.Member, *envelope.Item) {
-	values, failed := metadata(about, keys, tiersOf(precedence))
-	if failed.Code != "" {
-		out := failed.Item(ref)
-		return nil, &out
-	}
-	return values, nil
+func Metadata(about []jsontext.Value, keys []string, precedence jsontext.Value) ([]jsontext.Member, Failure) {
+	return metadata(about, keys, tiersOf(precedence))
 }
 
 func metadata(about []jsontext.Value, keys []string, tiers func() map[string]int) ([]jsontext.Member, Failure) {
