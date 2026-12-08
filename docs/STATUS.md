@@ -1,6 +1,6 @@
 # Status
 
-This page describes release 1.2.0. Version 1.2.0 is the current version. The specification has 27 contract documents in the `normative` state. Document 25, the migration rules between versions, is new in version 1.0.0 (#159). Document 26, the signed root statement of a bundle, is new in version 1.1.0 (#197). Document 27, the filter metadata profile, is new in version 1.1.0 (#203). [COMPATIBILITY.md](COMPATIBILITY.md) tells which contracts are stable. No topic is in the `draft` state (#146). The reference implementation in `src/`, the backend in `backend/` and the device store in `reference/` each pass all conformance vectors. The null implementation fails, as it must.
+This page describes release 1.3.0. Version 1.3.0 is the current version. The specification has 27 contract documents in the `normative` state. Document 25, the migration rules between versions, is new in version 1.0.0 (#159). Document 26, the signed root statement of a bundle, is new in version 1.1.0 (#197). Document 27, the filter metadata profile, is new in version 1.1.0 (#203). [COMPATIBILITY.md](COMPATIBILITY.md) tells which contracts are stable. No topic is in the `draft` state (#146). The reference implementation in `src/`, the backend in `backend/` and the device store in `reference/` each pass all conformance vectors. The null implementation fails, as it must.
 
 ## Implementations
 
@@ -37,6 +37,14 @@ Release 1.2.0 adds:
 - The lists of the objects and the logs of a producer section: the operations `producer_keys` and `producer_logs` (document 19, #273). The base profile is at minor version 24. The chained-log adapter has the listing calls of the groundgate `Listing` protocol.
 - A store in memory for `aavanam-server`, with `--storage mem` (#274).
 - The forward of `import` and `build_inputs` in the write service example (#275).
+
+Release 1.3.0 adds:
+
+- The retrieval index method `aavanam/supplied-vectors/v1` and the indexes of a layered context (document 24, #287). The retrieval index profile is at minor version 1, and the network read binding has `semantic_search` from `api_minor` 3.
+- A limit for the concurrent calls of the read listener (#298) and an optional limit for the size of a result (document 22, #304).
+- A Python client of the write socket (#284).
+- Less work for the same results: the storage queries of the first read of a layered context (#308), the failed filter checks of the Go stores (#302) and the closure walks of the device store (#299).
+- An activation record with `requires` in the activation mapping example (#281).
 
 ## Next
 

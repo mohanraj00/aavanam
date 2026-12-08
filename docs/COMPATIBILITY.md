@@ -38,7 +38,7 @@ The three tags of a release have the same `X.Y.Z`. `reference/go.mod` requires t
 | The other Go packages, the server flags and the environment variables | None | Experimental | None |
 | The browser reader of `reference/browser/`, from release 1.1.0: its JavaScript modules and its page API | None | Experimental | The vectors of `reference/browser/passing.txt`. CI runs each one in headless Chrome (the job `browser`) |
 | The entry points of the Python reference store that the adapter uses | None | Stable | Each folder. The adapter `conformance/store_adapter.py` runs each vector through them |
-| The other parts of the Python API of the reference store (`src/aavanam`) | None | Experimental | None |
+| The other parts of the Python API of the reference store (`src/aavanam`), `aavanam.client` included | None | Experimental | None |
 
 The folder `migration` also has the vectors of document 25. They read the stored forms and the bundles of release 0.6.0 (MIG-VER-1, MIG-TRF-1).
 
@@ -182,6 +182,10 @@ This is a compatible addition for 1.x. These are the reasons:
 - The minor version of the base profile does not change. A store that does not declare the profile still gives `unsupported` with `reserved_profile` for `semantic_search`.
 - The network read binding has `semantic_search` from `api_minor` 3, if the store declares the profile (NET-SCP-1). This is a compatible change of `aavanam-read/v1` (NET-VER-2). A client reads `api_minor` and `operations` first (NET-CMP-2).
 
+An index in a layered context needs the layer profile and the retrieval index profile (IDX-LAY-1). The vectors of `layers` whose names start with `index-` check it. A context with no `indexes` gives the results of minor version 0. The Go release 1.2.0 does not apply the layer to a stored context that has `indexes`. Thus do not let a 1.2.0 server or device store read the contexts that 1.3.0 writes with this field.
+
+A release before 1.3.0 accepts the name `aavanam/supplied-vectors/v1` as an external method (IDX-MTH-2). From release 1.3.0, an index with this name has the form of IDX-VEC-1 and IDX-VEC-2.
+
 Deprecation: as for the base profile, in the clauses of the profile document.
 
 ## The signed bundle profile
@@ -236,7 +240,7 @@ Status: stable. Identity: `aavanam-read/v1` (document 22).
 The evidence:
 
 - CI runs each vector on the backend, in memory and on PostgreSQL (`make check-backend-mem`, `make check-backend-pg`). The adapter `conformance/backend_adapter.py` sends each call of an operation of NET-SCP-1 on the writer store over the binding, unless `AAVANAM_READ_HTTP` is `0`. CI does not set this variable. The test `test_reads_of_the_writer_go_over_http` of `conformance/test_backend_adapter.py` checks this route. It also checks the route of an unknown operation (NET-SCP-2) and of an operation that is not in the binding (NET-SCP-3).
-- No vector cites a clause of document 22. The Go tests of `backend/api` and `backend/cmd/aavanam-server` check the limits, the description and the responses with no envelope (NET-LIM-1, NET-LIM-2, NET-VER-1, NET-TRN-4).
+- No vector cites a clause of document 22. The Go tests of `backend/api` and `backend/cmd/aavanam-server` check the limits, the description and the responses with no envelope (NET-LIM-1, NET-LIM-2, NET-LIM-3, NET-LIM-4, NET-VER-1, NET-TRN-4).
 
 Compatible additions: a compatible change increments `api_minor`. It is a new operation in NET-SCP-1, a new field of the description, of an envelope or of an item, or a new reason code with a status of the status table (NET-VER-2). The path prefix `/v1` does not change. A client of `aavanam-read/v1` ignores a field that it does not know, and it treats an unknown reason code by its status (NET-CMP-1). Thus a client of 1.0.0 works with each later 1.x server.
 
@@ -254,6 +258,12 @@ Deprecation: as for the base profile, in the clauses of document 22. A deprecate
 - The new field is a compatible change (NET-VER-2). A client that does not know the field ignores it (NET-CMP-1).
 
 An operator that sets the limit accepts that a large read can fail. The client can then send a smaller `limit`, if the operation has this field.
+
+The Go field `api.Config.MaxResultBytes` is in a stable package. The flag `--max-result-bytes` is experimental.
+
+### The limit for concurrent calls
+
+From release 1.3.0, the read handler of `backend/api` limits the calls that run at one time. The default is 64. This limit is a setting of the server, and it is not a part of `aavanam-read/v1`. It adds no status, no reason code and no field of the description, and it does not change `api_minor`. A call above the limit waits, and the wait counts in the deadline of NET-LIM-2. Thus under load, an upgrade can give `deadline_exceeded` for a call that completed before. The operator then sets a larger limit. The Go field `api.Config.MaxCalls` and the constant `api.DefaultMaxCalls` are in a stable package. The flag `--max-calls` is experimental. The Go tests of `backend/api` check the limit.
 
 ## The filter metadata profile
 
@@ -288,6 +298,8 @@ The Go tools read a tag `v1.X.Y` as a promise of compatibility for each exported
 | `backend/core/memstore`, `backend/core/storagetest` | Experimental | A storage and a test suite for tests |
 | `backend/conformance` | Experimental | The line protocol between the runner and a driver |
 | `backend/bench/measure`, `backend/bench/suite`, `backend/bench/synth` | Experimental | The budget bench |
+
+Release 1.3.0 adds the optional interfaces `ops.ContextSourceReader` and `ops.SelectiveReader` of a storage. `ops.Reader` does not change. A storage without them gives the same results with more reads.
 
 An application that embeds the store uses only stable packages: `api.Registry` gives the operations, `pg.Open` gives the storage, and `ops.New` makes the store. `backend/pg` is the only stable storage. `backend/core/memstore` stays experimental.
 
@@ -325,6 +337,8 @@ The adapter `conformance/store_adapter.py` runs each vector through these entry 
 - The exception `aavanam.store.UnsupportedStore`, with its attribute `reason` (MIG-STG-7).
 
 Each other part of the Python API is experimental, for example the arguments `debug` and `device` of `Store`, the attribute `clock` and each other module. The SQLite layout of the store file is experimental too. A 1.x minor release can change these parts, and CHANGELOG.md names each such change. A later 1.x release opens a store file of an earlier 1.x release (MIG-VER-1).
+
+The module `aavanam.client` is new in release 1.3.0. It is a client of the write socket of `aavanam-server`, and it is experimental. No conformance vector checks it. `tests/test_client.py` checks its faults and refusals. CI also runs the groundgate store vectors through it (`make check-client-mem`, `make check-client-pg`).
 
 ## Support period
 

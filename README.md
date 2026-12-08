@@ -18,7 +18,7 @@ Aavanam puts the document, the table and the evidence that links them into one i
 
 ## Try it
 
-You need Python 3.14 or later, because the CI tests only Python 3.14. There are no other dependencies: the store uses the SQLite module that ships with Python. This README describes release 1.2.0.
+You need Python 3.14 or later, because the CI tests only Python 3.14. There are no other dependencies: the store uses the SQLite module that ships with Python. This README describes release 1.3.0.
 
 ```bash
 git clone https://github.com/mohanraj00/aavanam && cd aavanam
@@ -128,7 +128,7 @@ A changed byte is a new object, so a new table means a new snapshot. A context t
 
 ## Where it stands
 
-Version 1.2.0 is the current version. Version 1.0.0 is the first stable release. In version 1.2.0, all 27 contract documents are normative. Version 1.1.0 adds document 26, the signed root statement of a bundle, and document 27, the filter metadata profile. [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md) tells which contracts are stable.
+Version 1.3.0 is the current version. Version 1.0.0 is the first stable release. In version 1.3.0, all 27 contract documents are normative. Version 1.1.0 adds document 26, the signed root statement of a bundle, and document 27, the filter metadata profile. [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md) tells which contracts are stable.
 
 | Fact | Value |
 |---|---|
@@ -155,7 +155,7 @@ The repository has three implementations of the spec. Each implementation passes
 - The device store has the layout `aavanam/device-sqlite/v1` (document 21). A device imports a bundle with `import`, and a second `import` adds only the new content.
 - The backend and the device store share one Go core. The Python reference is separate code, so the vectors compare two independent implementations.
 - Access control is out of scope. The read listener binds to the loopback address by default. A deployment puts access control in front of it.
-- This repository has no measured size or time numbers for the backend or the device store. Do not use it as evidence of speed.
+- [docs/bench.md](docs/bench.md) gives the measured size and time numbers of the budget bench. Each number is for the machine of its run only. Do not use it as evidence of speed on a different machine.
 
 [docs/STATUS.md](docs/STATUS.md) gives the vector result of each implementation and the command that runs it.
 
