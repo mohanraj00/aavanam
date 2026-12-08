@@ -305,50 +305,77 @@ func OverlaysOf(c *ops.Call, rc *ops.ReadContext, subjects []string) map[string]
 	return Overlays(c, refs)
 }
 
+// Failure records the one code and the number of reasons of a failed check (DSC-FLT-9).
+// The zero value means that the check passed.
+type Failure struct {
+	Code  string
+	Count int
+}
+
+// AppendReasons adds the reasons of a failed check. Each reason names the same object (DSC-FLT-9).
+func (f Failure) AppendReasons(reasons []envelope.Reason, ref string) []envelope.Reason {
+	reasons = slices.Grow(reasons, f.Count)
+	reason := envelope.R(f.Code, ref)
+	for range f.Count {
+		reasons = append(reasons, reason)
+	}
+	return reasons
+}
+
+// Item returns the item of a failed check.
+func (f Failure) Item(ref string) envelope.Item {
+	return envelope.Item{Status: envelope.StatusOf(f.Code), Reasons: f.AppendReasons(nil, ref)}
+}
+
 // Metadata applies BND-OVL-3 to each key. It returns the values, or the item of a failed check:
 // `no_metadata`, then `overlay_conflict`, with one reason for each affected key.
 func Metadata(about []jsontext.Value, keys []string, precedence jsontext.Value, ref string) ([]jsontext.Member, *envelope.Item) {
-	return metadata(about, keys, tiersOf(precedence), ref)
+	values, failed := metadata(about, keys, tiersOf(precedence))
+	if failed.Code != "" {
+		out := failed.Item(ref)
+		return nil, &out
+	}
+	return values, nil
 }
 
-func metadata(about []jsontext.Value, keys []string, tiers func() map[string]int, ref string) ([]jsontext.Member, *envelope.Item) {
-	found := make([][]jsontext.Value, len(keys))
+func metadata(about []jsontext.Value, keys []string, tiers func() map[string]int) ([]jsontext.Member, Failure) {
+	hasKey := func(o jsontext.Value, key string) bool { return field(o, "values").Has(key) }
 	absent := 0
-	for i, key := range keys {
-		for _, o := range about {
-			if field(o, "values").Has(key) {
-				found[i] = append(found[i], o)
-			}
-		}
-		if len(found[i]) == 0 {
+	for _, key := range keys {
+		if !slices.ContainsFunc(about, func(o jsontext.Value) bool { return hasKey(o, key) }) {
 			absent++
 		}
 	}
 	if absent > 0 {
-		out := envelope.Refused(slices.Repeat([]string{"no_metadata"}, absent), ref)
-		return nil, &out
+		return nil, Failure{"no_metadata", absent}
 	}
 	values := make([]jsontext.Member, len(keys))
+	var candidates []jsontext.Value
 	conflicts := 0
 	for i, key := range keys {
-		value, ok := overlayValue(found[i], key, tiers)
+		candidates = candidates[:0]
+		for _, o := range about {
+			if hasKey(o, key) {
+				candidates = append(candidates, o)
+			}
+		}
+		value, ok := overlayValue(candidates, key, tiers)
 		if !ok {
 			conflicts++
 		}
 		values[i] = jsontext.M(key, value)
 	}
 	if conflicts > 0 {
-		out := envelope.Refused(slices.Repeat([]string{"overlay_conflict"}, conflicts), ref)
-		return nil, &out
+		return nil, Failure{"overlay_conflict", conflicts}
 	}
-	return values, nil
+	return values, Failure{}
 }
 
-// Outcome is the outcome of a filter for one reference: a match, no match, or the item of a failed check.
+// Outcome is the outcome of a filter for one reference: a match, no match, or a failed check.
 type Outcome struct {
 	Ref    string
 	Match  bool
-	Failed *envelope.Item
+	Failed Failure
 }
 
 // Keys returns the metadata keys that a filter reads, in the order of the filter: the keys of `equals`
@@ -436,8 +463,8 @@ func (p *Prepared) Applied(c *ops.Call, refs []string, about map[string][]jsonte
 	out := make([]Outcome, 0, len(refs))
 	for _, ref := range refs {
 		checkContext(c)
-		values, failed := metadata(about[ref], p.keys, p.tiers, ref)
-		if failed != nil {
+		values, failed := metadata(about[ref], p.keys, p.tiers)
+		if failed.Code != "" {
 			out = append(out, Outcome{Ref: ref, Failed: failed})
 			continue
 		}
@@ -449,8 +476,7 @@ func (p *Prepared) Applied(c *ops.Call, refs []string, about map[string][]jsonte
 			}
 		}
 		if missing > 0 { // DAT-MIS-3
-			f := envelope.Refused(slices.Repeat([]string{"missing_value"}, missing), ref)
-			out = append(out, Outcome{Ref: ref, Failed: &f})
+			out = append(out, Outcome{Ref: ref, Failed: Failure{"missing_value", missing}})
 			continue
 		}
 		wrong := 0
@@ -467,8 +493,7 @@ func (p *Prepared) Applied(c *ops.Call, refs []string, about map[string][]jsonte
 			}
 		}
 		if wrong > 0 { // DSC-FLT-9
-			f := envelope.Refused(slices.Repeat([]string{"value_type"}, wrong), ref)
-			out = append(out, Outcome{Ref: ref, Failed: &f})
+			out = append(out, Outcome{Ref: ref, Failed: Failure{"value_type", wrong}})
 			continue
 		}
 		match := true

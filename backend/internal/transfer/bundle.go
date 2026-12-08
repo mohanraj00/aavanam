@@ -149,18 +149,25 @@ func Export(c *ops.Call) envelope.Envelope {
 			}
 		}
 		outcomes := filter.Filtered(c, flt, units, rc.Members())
-		var failed []envelope.Item
+		first := len(envelope.Order)
 		roots = nil
 		for _, o := range outcomes {
 			switch {
-			case o.Failed != nil:
-				failed = append(failed, *o.Failed)
+			case o.Failed.Code != "":
+				first = min(first, slices.Index(envelope.Order, envelope.StatusOf(o.Failed.Code)))
 			case o.Match:
 				roots = append(roots, o.Ref)
 			}
 		}
-		if len(failed) > 0 {
-			return stop(envelope.FirstStatus(failed))
+		if first < len(envelope.Order) { // STS-ENV-3 rule 6
+			status := envelope.Order[first]
+			var reasons []envelope.Reason
+			for _, o := range outcomes {
+				if o.Failed.Code != "" && envelope.StatusOf(o.Failed.Code) == status {
+					reasons = o.Failed.AppendReasons(reasons, o.Ref)
+				}
+			}
+			return stop(status, reasons)
 		}
 		if len(roots) == 0 {
 			return stop("unresolved", []envelope.Reason{envelope.R("no_match", requested...)})

@@ -268,7 +268,7 @@ func SearchText(c *ops.Call) envelope.Envelope {
 	}
 	filled := map[string]bool{}
 	fillIndex := indexed && !c.Store.ReadOnly() // BUN-RO-2: scan unindexed bytes without updating the index
-	var items []envelope.Item
+	var matches []textMatch
 	for len(read) > 0 {
 		// One read gives the bytes of a group of members, up to readBytes of declared payload size.
 		n, size := 0, int64(0)
@@ -290,7 +290,7 @@ func SearchText(c *ops.Call) envelope.Envelope {
 				data, ok = c.Checked(data, x.ref, deferred[x.ref]) // BUN-IMP-12 before the index
 			}
 			if !ok {
-				items = append(items, envelope.Refused([]string{"payload_missing"}, x.ref)) // CRD-TXT-5
+				matches = append(matches, textMatch{ref: x.ref, failed: filter.Failure{Code: "payload_missing", Count: 1}}) // CRD-TXT-5
 				continue
 			}
 			if indexed && !unindexed[x.digest] && !possible[x.digest] {
@@ -305,10 +305,7 @@ func SearchText(c *ops.Call) envelope.Envelope {
 				if m == 0 {
 					in = inSnapshots(x.ref)
 				}
-				selector := jsontext.O(jsontext.M("selector_profile", jsontext.S(check.Bytes)),
-					jsontext.M("start", jsontext.N(float64(match[0]))), jsontext.M("end", jsontext.N(float64(match[1]))))
-				items = append(items, envelope.OK(jsontext.M("ref", jsontext.S(x.ref)), jsontext.M("snapshots", jsontext.Strings(in)),
-					jsontext.M("selector", selector)))
+				matches = append(matches, textMatch{ref: x.ref, snapshots: in, start: match[0], end: match[1]})
 			}
 		}
 		if len(fill) > 0 {
@@ -319,7 +316,7 @@ func SearchText(c *ops.Call) envelope.Envelope {
 		read = read[n:]
 	}
 	if flt, ok := c.Request.Get("filter"); ok {
-		items = filterTextMatches(c, flt, items, members)
+		matches = filterTextMatches(c, flt, matches, members)
 	}
 	offset, limit := int64(0), int64(-1)
 	if v, ok := c.Request.Get("offset"); ok {
@@ -328,27 +325,50 @@ func SearchText(c *ops.Call) envelope.Envelope {
 	if v, ok := c.Request.Get("limit"); ok {
 		limit, _ = v.Int()
 	}
-	if offset > int64(len(items)) {
-		offset = int64(len(items))
+	page := matches[min(offset, int64(len(matches))):]
+	bounded := limit >= 0 && int64(len(page)) > limit // CRD-ORD-2
+	if bounded {
+		page = page[:limit]
+		if !slices.ContainsFunc(page, func(x textMatch) bool { return x.failed.Code == "" }) {
+			return c.Bounded(nil).WithContext(rc.ID) // STS-ENV-3 rule 3
+		}
 	}
-	rest := items[offset:]
-	if limit >= 0 && int64(len(rest)) > limit { // CRD-ORD-2
-		return c.Bounded(rest[:limit]).WithContext(rc.ID)
+	items := make([]envelope.Item, 0, len(page))
+	for _, x := range page {
+		if x.failed.Code != "" {
+			items = append(items, x.failed.Item(x.ref))
+			continue
+		}
+		selector := jsontext.O(jsontext.M("selector_profile", jsontext.S(check.Bytes)),
+			jsontext.M("start", jsontext.N(float64(x.start))), jsontext.M("end", jsontext.N(float64(x.end))))
+		items = append(items, envelope.OK(jsontext.M("ref", jsontext.S(x.ref)), jsontext.M("snapshots", jsontext.Strings(x.snapshots)),
+			jsontext.M("selector", selector)))
 	}
-	return c.Result(rest).WithContext(rc.ID)
+	if bounded {
+		return c.Bounded(items).WithContext(rc.ID)
+	}
+	return c.Result(items).WithContext(rc.ID)
+}
+
+// textMatch records a match or a failure before the call makes the items of the requested page.
+type textMatch struct {
+	ref        string
+	snapshots  []string
+	start, end int
+	failed     filter.Failure
 }
 
 // filterTextMatches checks the units that have a text match in their closure (CRD-TXT-9, KND-DEP-3,
-// BND-UNT-1). The items are in artifact reference order, with ref as the first field of each ok item.
-func filterTextMatches(c *ops.Call, flt jsontext.Value, items []envelope.Item, members []string) []envelope.Item {
+// BND-UNT-1). The candidates are in artifact reference order.
+func filterTextMatches(c *ops.Call, flt jsontext.Value, matches []textMatch, members []string) []textMatch {
 	hits := map[string]filter.Outcome{}
-	for _, item := range items {
-		if item.Status == "ok" {
-			hits[item.Fields[0].Val.Str] = filter.Outcome{}
+	for _, x := range matches {
+		if x.failed.Code == "" {
+			hits[x.ref] = filter.Outcome{}
 		}
 	}
 	if len(hits) == 0 {
-		return items
+		return matches
 	}
 	// The filter checks each unit of the context. The walks of the outcomes go forward from the units, through
 	// the references only, and share one set of seen objects. Thus each walk visits an object one time, also if
@@ -385,7 +405,7 @@ func filterTextMatches(c *ops.Call, flt jsontext.Value, items []envelope.Item, m
 			switch {
 			case outcome.Match:
 				matched, match = append(matched, outcome.Ref), outcome
-			case outcome.Failed == nil:
+			case outcome.Failed.Code == "":
 				rejected, reject = append(rejected, outcome.Ref), outcome
 			}
 		}
@@ -393,31 +413,30 @@ func filterTextMatches(c *ops.Call, flt jsontext.Value, items []envelope.Item, m
 		// units. Else the item is not kept.
 		give(matched, match)
 		for _, outcome := range checked {
-			if !outcome.Match && outcome.Failed != nil {
+			if !outcome.Match && outcome.Failed.Code != "" {
 				give([]string{outcome.Ref}, outcome)
 			}
 		}
 		give(rejected, reject)
 	}
-	kept := items[:0]
+	kept := matches[:0]
 	lastRejected := ""
-	for _, item := range items { // CRD-ORD-1: put a failed check in the place of the artifact
-		if item.Status != "ok" {
-			kept = append(kept, item) // CRD-TXT-5
+	for _, x := range matches { // CRD-ORD-1: put a failed check in the place of the artifact
+		if x.failed.Code != "" {
+			kept = append(kept, x) // CRD-TXT-5
 			continue
 		}
-		ref := item.Fields[0].Val.Str
-		outcome := hits[ref]
+		outcome := hits[x.ref]
 		if outcome.Match {
-			kept = append(kept, item)
-		} else if ref != lastRejected {
+			kept = append(kept, x)
+		} else if x.ref != lastRejected {
+			lastRejected = x.ref
 			switch {
-			case outcome.Failed != nil:
-				kept = append(kept, *outcome.Failed)
+			case outcome.Failed.Code != "":
+				kept = append(kept, textMatch{ref: outcome.Ref, failed: outcome.Failed})
 			case outcome.Ref == "":
-				kept = append(kept, envelope.Refused([]string{"no_metadata"}, ref))
+				kept = append(kept, textMatch{ref: x.ref, failed: filter.Failure{Code: "no_metadata", Count: 1}})
 			}
-			lastRejected = ref
 		}
 	}
 	return kept

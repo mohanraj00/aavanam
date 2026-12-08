@@ -244,6 +244,17 @@ The removal of a field, a change of a reason code or a change of the transport n
 
 Deprecation: as for the base profile, in the clauses of document 22. A deprecated operation stays in NET-SCP-1 and in the field `operations` of the description.
 
+### The limit for the size of a result
+
+`api_minor` 3 adds an optional limit for the size of a result (NET-LIM-3, NET-LIM-4) and the field `max_result_bytes` of the description (NET-VER-1). This is a compatible addition for 1.x. These are the reasons:
+
+- The limit is a setting of the operator, as the values of `max_body_bytes` and `deadline_ms` are. A server MUST NOT declare it unless the operator sets it. Thus an upgrade alone changes no result.
+- NET-VER-3 applies to a change of the contract. It does not apply to the value that an operator selects for a declared limit.
+- The limit adds no status and no reason code. A result above the limit is `failed` with `incomplete_result`, which is in the base profile of 1.0.0. A client of 1.0.0 does not read it as an empty result (STS-SET-2).
+- The new field is a compatible change (NET-VER-2). A client that does not know the field ignores it (NET-CMP-1).
+
+An operator that sets the limit accepts that a large read can fail. The client can then send a smaller `limit`, if the operation has this field.
+
 ## The filter metadata profile
 
 Status: stable. Identity: `aavanam/filter-metadata/v1` (document 27).
