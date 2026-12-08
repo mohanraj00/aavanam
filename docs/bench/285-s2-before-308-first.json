@@ -1,0 +1,365 @@
+{
+  "format": "aavanam-bench/v1",
+  "date": "2026-12-08T09:32:12Z",
+  "note": "Each value is for the machine of this run only. It is not a claim for a different machine.",
+  "machine": {
+    "cpu": "AMD EPYC 7763 64-Core Processor",
+    "cpus": 4,
+    "memory_bytes": 16760311808,
+    "os": "Linux 7.0.0-1020-azure amd64",
+    "go": "go1.27.2",
+    "postgresql": "17.12 (Debian 17.12-1.pgdg13+1)"
+  },
+  "shape": "S2",
+  "calls": 1000,
+  "check_factor": 3,
+  "time_limit_s": 120,
+  "runs": [
+    {
+      "storage": "pg",
+      "store": {
+        "dimensions": {
+          "overlays": 1000,
+          "base_units": 100,
+          "overlay_units": 3,
+          "base_publications": 365,
+          "interval": 10
+        },
+        "full_s2": true,
+        "seed": 1,
+        "base_publications": 365,
+        "overlay_publications": 36000,
+        "descriptors": 507955,
+        "payload_bytes": 19807856,
+        "request_digest": "737a2b7d642f8e94dbadbc7700de87531732296528fac77da3e641ea59ce885e"
+      },
+      "measures": [
+        {
+          "name": "heads/open_context",
+          "clients": 1,
+          "count": 1000,
+          "p50_ms": 4.941,
+          "p95_ms": 5.546,
+          "max_ms": 15.632,
+          "failed": 0
+        },
+        {
+          "name": "heads/search_text",
+          "clients": 1,
+          "count": 1000,
+          "p50_ms": 55.974,
+          "p95_ms": 61.688,
+          "max_ms": 86.852,
+          "failed": 0
+        },
+        {
+          "name": "heads/query_data",
+          "clients": 1,
+          "count": 1000,
+          "p50_ms": 3.869,
+          "p95_ms": 4.444,
+          "max_ms": 16.421,
+          "failed": 0
+        },
+        {
+          "name": "heads/read",
+          "clients": 1,
+          "count": 1000,
+          "p50_ms": 1.098,
+          "p95_ms": 1.197,
+          "max_ms": 4.734,
+          "failed": 0
+        },
+        {
+          "name": "heads/open_context",
+          "clients": 16,
+          "count": 1000,
+          "p50_ms": 19.898,
+          "p95_ms": 27.184,
+          "max_ms": 38.599,
+          "failed": 0
+        },
+        {
+          "name": "heads/search_text",
+          "clients": 16,
+          "count": 1000,
+          "p50_ms": 362.887,
+          "p95_ms": 387.564,
+          "max_ms": 412.501,
+          "failed": 0
+        },
+        {
+          "name": "heads/query_data",
+          "clients": 16,
+          "count": 1000,
+          "p50_ms": 17.232,
+          "p95_ms": 21.19,
+          "max_ms": 36.532,
+          "failed": 0
+        },
+        {
+          "name": "heads/read",
+          "clients": 16,
+          "count": 1000,
+          "p50_ms": 6.517,
+          "p95_ms": 7.694,
+          "max_ms": 10.687,
+          "failed": 0
+        },
+        {
+          "name": "heads/open_context",
+          "clients": 100,
+          "count": 1000,
+          "p50_ms": 137.039,
+          "p95_ms": 164.851,
+          "max_ms": 175.613,
+          "failed": 0
+        },
+        {
+          "name": "heads/search_text",
+          "clients": 100,
+          "count": 1000,
+          "p50_ms": 2850.168,
+          "p95_ms": 2910.146,
+          "max_ms": 2918.364,
+          "failed": 0
+        },
+        {
+          "name": "heads/query_data",
+          "clients": 100,
+          "count": 1000,
+          "p50_ms": 126.365,
+          "p95_ms": 146.49,
+          "max_ms": 149.338,
+          "failed": 0
+        },
+        {
+          "name": "heads/read",
+          "clients": 100,
+          "count": 1000,
+          "p50_ms": 45.799,
+          "p95_ms": 52.103,
+          "max_ms": 56.364,
+          "failed": 0
+        },
+        {
+          "name": "heads/open_context",
+          "clients": 1000,
+          "count": 1000,
+          "p50_ms": 704.627,
+          "p95_ms": 1278.743,
+          "max_ms": 1328.739,
+          "failed": 0
+        },
+        {
+          "name": "heads/search_text",
+          "clients": 1000,
+          "count": 1000,
+          "p50_ms": 11615.372,
+          "p95_ms": 21779.554,
+          "max_ms": 22662.131,
+          "failed": 0
+        },
+        {
+          "name": "heads/query_data",
+          "clients": 1000,
+          "count": 1000,
+          "p50_ms": 560.523,
+          "p95_ms": 1023.539,
+          "max_ms": 1085.213,
+          "failed": 0
+        },
+        {
+          "name": "heads/read",
+          "clients": 1000,
+          "count": 1000,
+          "p50_ms": 210.931,
+          "p95_ms": 383.455,
+          "max_ms": 404.918,
+          "failed": 0
+        },
+        {
+          "name": "layer/open_context",
+          "clients": 1,
+          "count": 1000,
+          "p50_ms": 1.886,
+          "p95_ms": 2.16,
+          "max_ms": 7.556,
+          "failed": 0
+        },
+        {
+          "name": "layer/search_text",
+          "clients": 1,
+          "count": 535,
+          "p50_ms": 219.403,
+          "p95_ms": 375.912,
+          "max_ms": 411.696,
+          "failed": 0
+        },
+        {
+          "name": "layer/query_data",
+          "clients": 1,
+          "count": 1000,
+          "p50_ms": 48.942,
+          "p95_ms": 323.707,
+          "max_ms": 365.694,
+          "failed": 0
+        },
+        {
+          "name": "layer/read",
+          "clients": 1,
+          "count": 1000,
+          "p50_ms": 78.603,
+          "p95_ms": 322.528,
+          "max_ms": 368.256,
+          "failed": 0
+        },
+        {
+          "name": "layer/open_context",
+          "clients": 16,
+          "count": 1000,
+          "p50_ms": 12.394,
+          "p95_ms": 14.758,
+          "max_ms": 17.972,
+          "failed": 0
+        },
+        {
+          "name": "layer/search_text",
+          "clients": 16,
+          "count": 1000,
+          "p50_ms": 853.227,
+          "p95_ms": 2503.354,
+          "max_ms": 2721.67,
+          "failed": 0
+        },
+        {
+          "name": "layer/query_data",
+          "clients": 16,
+          "count": 1000,
+          "p50_ms": 1012.266,
+          "p95_ms": 2193.384,
+          "max_ms": 2351.732,
+          "failed": 0
+        },
+        {
+          "name": "layer/read",
+          "clients": 16,
+          "count": 1000,
+          "p50_ms": 6.51,
+          "p95_ms": 7.156,
+          "max_ms": 7.772,
+          "failed": 0
+        },
+        {
+          "name": "layer/open_context",
+          "clients": 100,
+          "count": 1000,
+          "p50_ms": 77.809,
+          "p95_ms": 93.601,
+          "max_ms": 105.909,
+          "failed": 0
+        },
+        {
+          "name": "layer/search_text",
+          "clients": 100,
+          "count": 1000,
+          "p50_ms": 8973.03,
+          "p95_ms": 13696.614,
+          "max_ms": 15756.063,
+          "failed": 0
+        },
+        {
+          "name": "layer/query_data",
+          "clients": 100,
+          "count": 1000,
+          "p50_ms": 7072.118,
+          "p95_ms": 11503.234,
+          "max_ms": 12718.632,
+          "failed": 0
+        },
+        {
+          "name": "layer/read",
+          "clients": 100,
+          "count": 1000,
+          "p50_ms": 91.878,
+          "p95_ms": 7825.046,
+          "max_ms": 11861.997,
+          "failed": 0
+        },
+        {
+          "name": "layer/open_context",
+          "clients": 1000,
+          "count": 1000,
+          "p50_ms": 408.965,
+          "p95_ms": 748.488,
+          "max_ms": 782.107,
+          "failed": 0
+        },
+        {
+          "name": "layer/search_text",
+          "clients": 1000,
+          "count": 1000,
+          "p50_ms": 27250.74,
+          "p95_ms": 30020.088,
+          "max_ms": 30024.503,
+          "failure": "failed deadline_exceeded",
+          "failure_counts": {
+            "failed deadline_exceeded": 474
+          },
+          "failed": 474
+        },
+        {
+          "name": "layer/query_data",
+          "clients": 1000,
+          "count": 1000,
+          "p50_ms": 28776.441,
+          "p95_ms": 30026.41,
+          "max_ms": 30038.047,
+          "failure": "failed deadline_exceeded",
+          "failure_counts": {
+            "failed deadline_exceeded": 464
+          },
+          "failed": 464
+        },
+        {
+          "name": "layer/read",
+          "clients": 1000,
+          "count": 1000,
+          "p50_ms": 10594.848,
+          "p95_ms": 29657.529,
+          "max_ms": 30016.972,
+          "failure": "failed deadline_exceeded",
+          "failure_counts": {
+            "failed deadline_exceeded": 42
+          },
+          "failed": 42
+        },
+        {
+          "name": "publish_gated_overlay",
+          "clients": 1,
+          "count": 1,
+          "p50_ms": 60.808,
+          "p95_ms": 60.808,
+          "max_ms": 60.808,
+          "failed": 0
+        },
+        {
+          "name": "layer/export",
+          "clients": 1,
+          "count": 1,
+          "p50_ms": 224.11,
+          "p95_ms": 224.11,
+          "max_ms": 224.11,
+          "failed": 0
+        }
+      ],
+      "values": {
+        "first_failing_clients": 1000,
+        "pg_relations_bytes": 671662080
+      },
+      "times_ms": {
+        "build": 1368220.612
+      }
+    }
+  ]
+}
