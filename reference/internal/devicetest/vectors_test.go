@@ -21,11 +21,16 @@ func layeredWith(content storagetest.SearchContent) fields {
 func importSearchContent(t *testing.T, writer, reader *ops.Store, random *rand.Rand) storagetest.SearchContent {
 	t.Helper()
 	content := storagetest.PutSearchContent(t, writer, random)
+	importLayeredContent(t, writer, reader, content)
+	return content
+}
+
+func importLayeredContent(t *testing.T, writer, reader *ops.Store, content storagetest.SearchContent) {
+	t.Helper()
 	id := call(t, writer, "open_context", layeredWith(content), "ok").Context.Str
 	roots := []string{content.Snapshot, content.Layer, content.Index}
 	exported := call(t, writer, "export", fields{"context": id, "roots": roots}, "ok")
 	call(t, reader, "import", fields{"bundle": json.RawMessage(bundleOf(t, exported))}, "ok")
-	return content
 }
 
 // The short path of a vector search on the device store gives the result of a full scan (IDX-SRC-10, IDX-SRC-11).
@@ -34,6 +39,15 @@ func TestVectorSearchPathsOnTheDeviceStore(t *testing.T) {
 	declare(writer, reader, reader.Output)
 	random := rand.New(rand.NewPCG(287, 3))
 	storagetest.SearchPaths(t, reader, importSearchContent(t, writer, reader, random), random)
+}
+
+// The filter paths on the device store give the result of a full evaluation.
+func TestFilterPathsOnTheDeviceStore(t *testing.T) {
+	_, writer, reader := newStores(t)
+	declare(writer, reader, reader.Output)
+	content := storagetest.PutFilterContent(t, writer, 18)
+	importLayeredContent(t, writer, reader, content.SearchContent)
+	storagetest.FilterPaths(t, reader, content)
 }
 
 // The row of a layered context keeps the indexes after the base and the layer (IDX-LAY-5). The tables do not change.

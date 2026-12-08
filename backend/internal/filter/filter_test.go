@@ -76,7 +76,7 @@ func TestRequestFormsAreMadeOneTime(t *testing.T) {
 		runtime.ReadMemStats(&before)
 		out := Filtered(call, value, refs, members)
 		runtime.ReadMemStats(&after)
-		if len(out) != candidates || out[0].Match || out[0].Failed != nil {
+		if len(out) != candidates || out[0].Match || out[0].Failed.Code != "" {
 			t.Errorf("%s: %d outcomes, the first is %v", name, len(out), out[0])
 		}
 		if size := after.TotalAlloc - before.TotalAlloc; size >= 8<<20 {
@@ -132,9 +132,9 @@ func TestOutcomes(t *testing.T) {
 		}
 		out := Filtered(callWith(context.Background(), texts), parsed(t, c.filter), []string{"unit"}, members)
 		got := map[bool]string{true: "match", false: "no match"}[out[0].Match]
-		if out[0].Failed != nil {
+		if out[0].Failed.Code != "" {
 			var codes []string
-			for _, r := range out[0].Failed.Reasons {
+			for _, r := range out[0].Failed.Item(out[0].Ref).Reasons {
 				codes = append(codes, r.Code)
 			}
 			got = strings.Join(codes, ",")

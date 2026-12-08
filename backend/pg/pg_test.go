@@ -55,6 +55,12 @@ func TestStorageContract(t *testing.T) {
 	storagetest.Removal(t, func(t *testing.T) storagetest.Backing { return open(t) }, true, true)
 }
 
+// The reads and the export with a filter give the result of a full evaluation.
+func TestFilterPaths(t *testing.T) {
+	store := ops.New(ops.Writer, open(t), storagetest.FilterRegistry())
+	storagetest.FilterPaths(t, store, storagetest.PutFilterContent(t, store, 18))
+}
+
 func TestMigrateIsIdempotent(t *testing.T) {
 	s := open(t)
 	for n := 0; n < 2; n++ {

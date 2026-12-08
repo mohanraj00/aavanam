@@ -1,6 +1,7 @@
 package read
 
 import (
+	"slices"
 	"sort"
 
 	"github.com/mohanraj00/aavanam/backend/core/check"
@@ -215,8 +216,12 @@ func ListItems(c *ops.Call) envelope.Envelope {
 	kindFilter, hasKinds := c.Request.Get("kinds")
 	ids, hasIDs := c.Request.Get("logical_ids")
 	members := rc.Members()
-	var entries []envelope.Item
-	var refs []string
+	type entry struct {
+		ref, kind string
+		lid       jsontext.Value
+		failed    filter.Failure
+	}
+	var entries []entry
 	for _, k := range itemKeys(c, members) { // DSC-LST-2, DSC-LST-3
 		if hasKinds && !has(kindFilter, k.key.kind) {
 			continue
@@ -229,22 +234,35 @@ func ListItems(c *ops.Call) envelope.Envelope {
 			lid = k.key.logical
 		}
 		for _, ref := range k.refs {
-			entries = append(entries, item(m("ref", jsontext.S(ref)), m("kind", jsontext.S(k.key.kind)), m("logical_id", lid)))
-			refs = append(refs, ref)
+			entries = append(entries, entry{ref: ref, kind: k.key.kind, lid: lid})
 		}
 	}
 	if flt, ok := c.Request.Get("filter"); ok { // DSC-FLT-5
-		kept := entries[:0:0]
+		refs := make([]string, len(entries))
+		for n, x := range entries {
+			refs[n] = x.ref
+		}
+		kept := entries[:0]
 		for n, o := range filter.Filtered(c, flt, refs, members) {
-			switch {
-			case o.Failed != nil:
-				kept = append(kept, *o.Failed)
-			case o.Match:
-				kept = append(kept, entries[n])
+			if o.Match || o.Failed.Code != "" {
+				x := entries[n]
+				x.failed = o.Failed
+				kept = append(kept, x)
 			}
 		}
 		entries = kept
 	}
-	items, bounded := Page(c, entries)
+	page, bounded := Page(c, entries)
+	if bounded && !slices.ContainsFunc(page, func(x entry) bool { return x.failed.Code == "" }) {
+		return result(c, rc, nil, bounded) // STS-ENV-3 rule 3
+	}
+	items := make([]envelope.Item, 0, len(page))
+	for _, x := range page {
+		if x.failed.Code != "" {
+			items = append(items, x.failed.Item(x.ref))
+		} else {
+			items = append(items, item(m("ref", jsontext.S(x.ref)), m("kind", jsontext.S(x.kind)), m("logical_id", x.lid)))
+		}
+	}
 	return result(c, rc, items, bounded)
 }

@@ -207,8 +207,8 @@ func fullScan(c *ops.Call) envelope.Envelope {
 	if flt, has := c.Request.Get("filter"); has {
 		kept := []envelope.Item{}
 		for n, o := range filter.Filtered(c, flt, refs, rc.Members()) {
-			if o.Failed != nil {
-				kept = append(kept, *o.Failed)
+			if o.Failed.Code != "" {
+				kept = append(kept, o.Failed.Item(o.Ref))
 			} else if o.Match {
 				kept = append(kept, items[n])
 			}
