@@ -299,7 +299,7 @@ func (s *Store) Handles(operation string) bool {
 
 // Stopped returns the envelope of a call that did not complete, with one reason: the status of the code, no
 // items, and the context of the request if the request names one (STS-ENV-3 rule 1). A binding uses it for
-// a call that its deadline stopped (NET-LIM-2).
+// a call that its deadline or result limit stopped (NET-LIM-2, NET-LIM-3).
 func (s *Store) Stopped(operation string, request []byte, code string) envelope.Envelope {
 	failure := envelope.Fail(code)
 	return envelope.Envelope{Status: failure.Status, Reasons: failure.Reasons, Operation: jsontext.S(operation),

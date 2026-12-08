@@ -9,6 +9,7 @@ import (
 	"github.com/mohanraj00/aavanam/backend/core/envelope"
 	"github.com/mohanraj00/aavanam/backend/core/jsontext"
 	"github.com/mohanraj00/aavanam/backend/core/ops"
+	"github.com/mohanraj00/aavanam/backend/internal/budget"
 )
 
 // isOmission checks the form of one omission of OBS-COV-1.
@@ -111,20 +112,21 @@ func Impact(c *ops.Call) envelope.Envelope {
 // gap is one gap entry of a render document (RND-SCP-3).
 type gap struct{ name, ref string }
 
-// renderRoot returns the items of one root (RND-DOC-2, RND-SCP-1 to RND-SCP-4).
-func renderRoot(c *ops.Call, rc *ops.ReadContext, root string, members []string) []envelope.Item {
+// renderRoot adds the items of one root (RND-DOC-2, RND-SCP-1 to RND-SCP-4).
+func renderRoot(c *ops.Call, rc *ops.ReadContext, root string, members []string, add func(envelope.Item)) {
 	if code := rc.Locate(root); code != "" {
 		out := envelope.Refused([]string{code}, root)
 		out.Fields = []jsontext.Member{m("entry", jsontext.S("subject")), m("ref", jsontext.S(root))}
-		return []envelope.Item{out}
+		add(out)
+		return
 	}
 	subject := jsontext.S(root)
-	out := []envelope.Item{item(m("entry", jsontext.S("subject")), m("ref", subject), m("kind", jsontext.S(c.Kind(root))))}
+	add(item(m("entry", jsontext.S("subject")), m("ref", subject), m("kind", jsontext.S(c.Kind(root)))))
 	var checks []Record
 	for _, r := range Records(c, members, "check") {
 		if str(r.Desc, "subject") == root {
 			checks = append(checks, r)
-			out = append(out, item(m("entry", jsontext.S("check")), m("subject", subject), m("ref", jsontext.S(r.Ref)),
+			add(item(m("entry", jsontext.S("check")), m("subject", subject), m("ref", jsontext.S(r.Ref)),
 				m("check_profile", field(r.Desc, "check_profile")), m("outcome", field(r.Desc, "outcome")),
 				m("scope", field(r.Desc, "scope")), m("origin", field(r.Desc, "origin"))))
 		}
@@ -144,7 +146,7 @@ func renderRoot(c *ops.Call, rc *ops.ReadContext, root string, members []string)
 			continue
 		}
 		fields := []jsontext.Member{m("entry", jsontext.S("coverage")), m("subject", subject), m("ref", jsontext.S(r.Ref))}
-		out = append(out, item(append(fields, values.Obj...)...))
+		add(item(append(fields, values.Obj...)...))
 		if field(values, "total").Kind == jsontext.Null {
 			gaps = append(gaps, gap{"unknown_total", r.Ref})
 		}
@@ -162,10 +164,9 @@ func renderRoot(c *ops.Call, rc *ops.ReadContext, root string, members []string)
 		}
 	}
 	for _, g := range gaps {
-		out = append(out, item(m("entry", jsontext.S("gap")), m("subject", subject), m("gap", jsontext.S(g.name)),
+		add(item(m("entry", jsontext.S("gap")), m("subject", subject), m("gap", jsontext.S(g.name)),
 			m("ref", nullable(g.ref))))
 	}
-	return out
 }
 
 // Render is the operation `render` (RND-DOC-1 to RND-DOC-3).
@@ -182,9 +183,20 @@ func Render(c *ops.Call) envelope.Envelope {
 	rc := c.Context()
 	members := rc.Members()
 	roots := ops.Strings(field(c.Request, "roots"))
+	b := budget.Of(c.Ctx)
 	var items []envelope.Item
+	add := func(out envelope.Item) {
+		if b != nil {
+			b.Item(out)
+			if out.Status == "ok" {
+				// Each ok item also has its fields in the document (RND-DOC-3).
+				b.Value(jsontext.O(out.Fields...))
+			}
+		}
+		items = append(items, out)
+	}
 	for _, root := range roots {
-		items = append(items, renderRoot(c, rc, root, members)...)
+		renderRoot(c, rc, root, members, add)
 	}
 	status, reasons := envelope.Summary(items, true)
 	document, id := jsontext.Value{}, jsontext.Value{}

@@ -12,6 +12,7 @@ import (
 	"github.com/mohanraj00/aavanam/backend/core/envelope"
 	"github.com/mohanraj00/aavanam/backend/core/jsontext"
 	"github.com/mohanraj00/aavanam/backend/core/ops"
+	"github.com/mohanraj00/aavanam/backend/internal/budget"
 	"github.com/mohanraj00/aavanam/backend/internal/filter"
 )
 
@@ -333,7 +334,14 @@ func SearchText(c *ops.Call) envelope.Envelope {
 			return c.Bounded(nil).WithContext(rc.ID) // STS-ENV-3 rule 3
 		}
 	}
-	items := make([]envelope.Item, 0, len(page))
+	b := budget.Of(c.Ctx)
+	filter.CheckPage(b, len(page), bounded, func(n int) (filter.Failure, string) {
+		return page[n].failed, page[n].ref
+	})
+	var items []envelope.Item
+	if b == nil {
+		items = make([]envelope.Item, 0, len(page))
+	}
 	for _, x := range page {
 		if x.failed.Code != "" {
 			items = append(items, x.failed.Item(x.ref))
@@ -341,8 +349,12 @@ func SearchText(c *ops.Call) envelope.Envelope {
 		}
 		selector := jsontext.O(jsontext.M("selector_profile", jsontext.S(check.Bytes)),
 			jsontext.M("start", jsontext.N(float64(x.start))), jsontext.M("end", jsontext.N(float64(x.end))))
-		items = append(items, envelope.OK(jsontext.M("ref", jsontext.S(x.ref)), jsontext.M("snapshots", jsontext.Strings(x.snapshots)),
-			jsontext.M("selector", selector)))
+		out := envelope.OK(jsontext.M("ref", jsontext.S(x.ref)), jsontext.M("snapshots", jsontext.Strings(x.snapshots)),
+			jsontext.M("selector", selector))
+		if b != nil {
+			b.Item(out)
+		}
+		items = append(items, out)
 	}
 	if bounded {
 		return c.Bounded(items).WithContext(rc.ID)

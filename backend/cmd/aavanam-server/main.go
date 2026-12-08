@@ -84,6 +84,7 @@ type options struct {
 	readSocketMode    os.FileMode
 	writeSocket       string
 	maxBody, writeMax int64
+	maxResultBytes    int64
 	maxCalls          int
 	vectorsCache      int64
 	deadline          time.Duration
@@ -105,6 +106,7 @@ func parse(args []string, output io.Writer) (*options, error) {
 	readSocketMode := flags.String("read-socket-mode", "0600", "the octal file mode of the read socket")
 	flags.StringVar(&o.writeSocket, "write-socket", "", "the path of the Unix socket of the write listener (default: no write listener)")
 	flags.Int64Var(&o.maxBody, "max-body-bytes", api.DefaultMaxBodyBytes, "the limit of a request body of the read listener (NET-LIM-1)")
+	flags.Int64Var(&o.maxResultBytes, "max-result-bytes", 0, "the limit of a result of the read listener in bytes (NET-LIM-3)")
 	flags.IntVar(&o.maxCalls, "max-calls", api.DefaultMaxCalls, "the limit of concurrent calls of the read listener")
 	flags.Int64Var(&o.writeMax, "write-max-body-bytes", 256<<20, "the limit of a request body of the write listener")
 	flags.Int64Var(&o.vectorsCache, "vectors-cache-bytes", ops.DefaultVectorsCacheBytes, "the limit of the bytes of vectors payloads in memory for semantic_search, 67108864 or more (IDX-DEF-5)")
@@ -121,7 +123,7 @@ func parse(args []string, output io.Writer) (*options, error) {
 	if flags.NArg() > 0 {
 		return nil, fmt.Errorf("an argument that is not a flag: %q", flags.Arg(0))
 	}
-	var hasReadAddr, hasReadSocket, hasReadSocketMode, hasContextLife bool
+	var hasReadAddr, hasReadSocket, hasReadSocketMode, hasContextLife, hasMaxResultBytes bool
 	flags.Visit(func(f *flag.Flag) {
 		switch f.Name {
 		case "read-addr":
@@ -132,6 +134,8 @@ func parse(args []string, output io.Writer) (*options, error) {
 			hasReadSocketMode = true
 		case "context-life":
 			hasContextLife = true
+		case "max-result-bytes":
+			hasMaxResultBytes = true
 		}
 	})
 	if o.storage != "pg" && o.storage != "mem" {
@@ -159,6 +163,9 @@ func parse(args []string, output io.Writer) (*options, error) {
 	}
 	if o.maxCalls < 1 {
 		return nil, errors.New("--max-calls must be at least 1")
+	}
+	if hasMaxResultBytes && o.maxResultBytes <= 0 {
+		return nil, errors.New("--max-result-bytes must be at least 1")
 	}
 	if o.vectorsCache < ops.MinVectorsCacheBytes {
 		return nil, fmt.Errorf("--vectors-cache-bytes is %d or more: the largest size of one vectors payload (IDX-VEC-2)", int64(ops.MinVectorsCacheBytes))
@@ -273,7 +280,8 @@ func start(ctx context.Context, o *options, storage ops.Storage) (*service, erro
 	if o.readSocket == "" {
 		s.ReadURL = "http://" + readListener.Addr().String()
 	}
-	serve(readListener, api.Read(api.Config{Store: current, MaxBodyBytes: o.maxBody, Deadline: o.deadline, MaxCalls: o.maxCalls}))
+	serve(readListener, api.Read(api.Config{Store: current, MaxBodyBytes: o.maxBody, Deadline: o.deadline,
+		MaxCalls: o.maxCalls, MaxResultBytes: o.maxResultBytes}))
 	if writeListener != nil {
 		serve(writeListener, api.Write(api.Config{Store: current, MaxBodyBytes: o.writeMax, Deadline: o.deadline}))
 	}

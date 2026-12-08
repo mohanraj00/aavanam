@@ -14,6 +14,7 @@ import (
 	"github.com/mohanraj00/aavanam/backend/core/kinds"
 	"github.com/mohanraj00/aavanam/backend/core/ops"
 	"github.com/mohanraj00/aavanam/backend/core/text"
+	"github.com/mohanraj00/aavanam/backend/internal/budget"
 	"github.com/mohanraj00/aavanam/backend/internal/filter"
 )
 
@@ -306,6 +307,13 @@ func (s *search) page(found []scored, skip int64, absent []string) ([]envelope.I
 		}
 		return nil, true // STS-ENV-3 rule 3
 	}
+	filter.CheckPage(budget.Of(s.c.Ctx), count, bounded, func(n int) (filter.Failure, string) {
+		checkContext(s.c)
+		if n >= len(found) {
+			return filter.Failure{Code: "payload_missing", Count: 1}, absent[n-len(found)]
+		}
+		return found[n].failed, found[n].ref
+	})
 	items := make([]envelope.Item, 0, count)
 	for n := range count {
 		checkContext(s.c)

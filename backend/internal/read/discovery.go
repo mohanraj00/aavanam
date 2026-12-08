@@ -8,6 +8,7 @@ import (
 	"github.com/mohanraj00/aavanam/backend/core/envelope"
 	"github.com/mohanraj00/aavanam/backend/core/jsontext"
 	"github.com/mohanraj00/aavanam/backend/core/ops"
+	"github.com/mohanraj00/aavanam/backend/internal/budget"
 	"github.com/mohanraj00/aavanam/backend/internal/filter"
 )
 
@@ -30,8 +31,9 @@ func QueryData(c *ops.Call) envelope.Envelope {
 	}
 	var items []envelope.Item
 	bounded := false
+	budget := budget.Of(c.Ctx)
 	for _, ref := range field(c.Request, "resources").Arr {
-		out, more := queryItem(c, rc, ref.Str, about)
+		out, more := queryItem(c, rc, ref.Str, about, budget)
 		items = append(items, out)
 		bounded = bounded || more // QRY-DAT-4
 	}
@@ -40,8 +42,13 @@ func QueryData(c *ops.Call) envelope.Envelope {
 
 // queryItem applies the checks of QRY-DAT-2 in order and gives the item of QRY-DAT-3. It tells if the item
 // has more rows than its limit.
-func queryItem(c *ops.Call, rc *ops.ReadContext, ref string, about map[string][]jsontext.Value) (envelope.Item, bool) {
-	refuse := func(code string, n int) (envelope.Item, bool) { return repeated(code, n, ref), false }
+func queryItem(c *ops.Call, rc *ops.ReadContext, ref string, about map[string][]jsontext.Value, budget *budget.Budget) (envelope.Item, bool) {
+	refuse := func(code string, n int) (envelope.Item, bool) {
+		failure := filter.Failure{Code: code, Count: n}
+		// A later resource can give an ok item or a different status. Count the item reasons here.
+		failure.CountItem(budget, ref)
+		return failure.Item(ref), false
+	}
 	if code := rc.Locate(ref); code != "" {
 		return refuse(code, 1)
 	}
@@ -81,9 +88,9 @@ func queryItem(c *ops.Call, rc *ops.ReadContext, ref string, about map[string][]
 	}
 	var values []jsontext.Member
 	if keys, ok := c.Request.Get("metadata"); ok {
-		var failed *envelope.Item
-		if values, failed = filter.Metadata(about[ref], ops.Strings(keys), field(c.Request, "precedence"), ref); failed != nil {
-			return *failed, false
+		var failed filter.Failure
+		if values, failed = filter.Metadata(about[ref], ops.Strings(keys), field(c.Request, "precedence")); failed.Code != "" {
+			return refuse(failed.Code, failed.Count)
 		}
 		if values == nil {
 			values = []jsontext.Member{}
@@ -120,7 +127,20 @@ func queryItem(c *ops.Call, rc *ops.ReadContext, ref string, about map[string][]
 	if wrong > 0 {
 		return refuse("value_type", wrong) // DAT-RNG-7
 	}
-	var kept []jsontext.Value
+	offset, limit := window(c)
+	var page []jsontext.Value
+	next := jsontext.Value{}
+	more := false
+	if budget != nil {
+		// The next field has at least one byte, also when it is null.
+		budget.Add(int64(len(`{"next":0,"reasons":[],"ref":"","rows":[],"status":"ok"}`)), 1)
+		budget.Add(int64(len(ref)), 1)
+		if values != nil {
+			budget.Add(int64(len(`,"metadata":`)), 1)
+			budget.Value(jsontext.O(values...))
+		}
+	}
+	skip := offset
 	for _, n := range rows {
 		match := true
 		for _, clause := range ranges.Arr {
@@ -129,15 +149,31 @@ func queryItem(c *ops.Call, rc *ops.ReadContext, ref string, about map[string][]
 			upper, _ := filter.Bound(kind, "upper", table.Cell(n, str(clause, "upper")))
 			match = match && filter.RangeMatches(clause, lower, upper)
 		}
-		if match {
-			kept = append(kept, table.Row(n))
+		if !match {
+			continue
 		}
-	}
-	offset, limit := window(c)
-	page, more := Page(c, kept)
-	next := jsontext.Value{}
-	if more {
-		next = num(offset + limit)
+		if skip > 0 {
+			skip--
+			continue
+		}
+		if limit >= 0 && int64(len(page)) == limit {
+			more, next = true, num(offset+limit)
+			break
+		}
+		if budget != nil {
+			// Count the row object before Row makes its members. Only page rows occur in the result.
+			if len(page) > 0 {
+				budget.Add(1, 1) // comma between rows
+			}
+			budget.Add(2, 1) // braces
+			budget.Add(1, len(table.Columns)-1)
+			for i, column := range table.Columns {
+				budget.String(column)
+				budget.Add(1, 1) // colon
+				budget.Value(table.Rows[n][i])
+			}
+		}
+		page = append(page, table.Row(n))
 	}
 	if page == nil {
 		page = []jsontext.Value{}
