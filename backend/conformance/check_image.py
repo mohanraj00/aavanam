@@ -1,4 +1,4 @@
-"""Start the packaged read binding for each profile and run the PostgreSQL vectors."""
+"""Start the packaged read binding for each set of profiles and run the PostgreSQL vectors."""
 import json
 import os
 import subprocess
@@ -50,17 +50,18 @@ def main(image, command):
     urls = {}
     status = 1
     try:
-        # The service declares its profile at start. A vector uses the base profile or one optional profile.
-        for profile in ('', 'aavanam/layer/v1', 'aavanam/semantic-index/v1', 'aavanam/signed-bundle/v1',
-                        'aavanam/filter-metadata/v1'):
-            flags = ['--profile', profile] if profile else []
+        # The service declares its profiles at start. A key has the profiles that a vector declares, in ascending
+        # order with one space between two names. The empty key is the base profile only.
+        for declared in ('', 'aavanam/layer/v1', 'aavanam/semantic-index/v1', 'aavanam/signed-bundle/v1',
+                         'aavanam/filter-metadata/v1', 'aavanam/layer/v1 aavanam/semantic-index/v1'):
+            flags = [flag for profile in declared.split() for flag in ('--profile', profile)]
             container = docker('run', '-d', *network_args, '-p', '127.0.0.1::8437', '-e', 'AAVANAM_PG_DSN',
                                image, '--read-addr', '0.0.0.0:8437', '--context-life', '0', *flags,
                                env=env, stdout=subprocess.PIPE, check=True).stdout.strip()
             containers.append(container)
             address = docker('port', container, '8437/tcp', capture_output=True, check=True).stdout.strip()
-            urls[profile] = 'http://' + address
-            wait_for_read(urls[profile])
+            urls[declared] = 'http://' + address
+            wait_for_read(urls[declared])
         status = subprocess.run(command, env=os.environ | {
             'AAVANAM_IMAGE_READ_URLS': json.dumps(urls), 'AAVANAM_READ_HTTP': '1',
         }).returncode

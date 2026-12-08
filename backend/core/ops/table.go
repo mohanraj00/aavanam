@@ -57,11 +57,13 @@ var table = map[string]row{
 }
 
 // readBinding has the operations of the network read binding, which do not write or remove content
-// (NET-SCP-1).
+// (NET-SCP-1). The binding has `semantic_search` only for a store that declares the retrieval index profile. For
+// each other store, the operation is a reserved operation (NET-SCP-2).
 var readBinding = map[string]bool{
 	"open_context": true, "close_context": true, "get": true, "query_data": true, "search": true, "context_bundle": true, "evidence": true,
 	"coverage": true, "observations": true, "render": true, "compare": true, "impact": true, "stale_inputs": true, "list_items": true,
 	"read": true, "search_text": true, "snapshot_changes": true, "item_history": true, "publications": true, "export": true,
+	"semantic_search": true,
 }
 
 // Reserved has the profile of each reserved operation (RSV-LST-1). A store of the base profile does not

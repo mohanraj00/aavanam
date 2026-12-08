@@ -36,6 +36,9 @@ func Core(t *testing.T, open Open) {
 	t.Run("GateWaitsForThePublication", func(t *testing.T) { gateWaits(t, newFixture(t, open(t))) })
 	t.Run("Producer", func(t *testing.T) { producer(t, newFixture(t, open(t))) })
 	t.Run("ConcurrentProducer", func(t *testing.T) { concurrentProducer(t, newFixture(t, open(t))) })
+	t.Run("SearchPaths", func(t *testing.T) { searchPaths(t, newFixture(t, open(t))) })
+	t.Run("SearchReadsTheTop", func(t *testing.T) { searchReadsTheTop(t, newFixture(t, open(t))) })
+	t.Run("VectorBytes", func(t *testing.T) { vectorBytes(t, newFixture(t, open(t))) })
 }
 
 const profile = `"descriptor_profile":"aavanam/base/v1"`
@@ -213,7 +216,9 @@ func commit(f *fixture, descriptors []string, data map[string][]byte, withheld .
 		out = batch.Commit(c, batch.Check(c, values, true), nil)
 		return c.Result(nil)
 	})
-	ops.New(ops.Writer, f.storage, registry).Call(context.Background(), jsontext.S("import"), []byte(`{}`))
+	store := ops.New(ops.Writer, f.storage, registry)
+	store.Profiles = f.store.Profiles
+	store.Call(context.Background(), jsontext.S("import"), []byte(`{}`))
 	return out
 }
 

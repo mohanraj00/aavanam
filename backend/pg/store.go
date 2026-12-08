@@ -348,6 +348,39 @@ func (v view) Members(context string) []string {
 		ORDER BY c.member`, []byte(context))
 }
 
+// MembersOf returns each reference of a list that IsMember gives, in one statement (ops.SelectiveReader).
+func (v view) MembersOf(context string, refs []string) map[string]bool {
+	out := map[string]bool{}
+	if len(refs) == 0 {
+		return out
+	}
+	for _, ref := range v.refs(`SELECT DISTINCT c.member FROM contexts x CROSS JOIN LATERAL unnest(x.roots) AS r(root)
+		JOIN closures c ON c.root = r.root WHERE x.id = $1 AND c.member = ANY($2::bytea[])
+		AND (x.gone IS NULL OR c.member <> ALL(x.gone))`, []byte(context), keys(refs)) {
+		out[ref] = true
+	}
+	return out
+}
+
+// SourcesOf returns the objects of one kind that refer to each reference of a list, in one statement
+// (ops.SelectiveReader).
+func (v view) SourcesOf(kind string, refs []string) map[string][]string {
+	out := map[string][]string{}
+	if len(refs) == 0 {
+		return out
+	}
+	v.each(func(rows pgx.Rows) error {
+		var target, source []byte
+		if err := rows.Scan(&target, &source); err != nil {
+			return err
+		}
+		out[name(target)] = append(out[name(target)], name(source))
+		return nil
+	}, `SELECT e.dst, e.src FROM edges e JOIN objects o ON o.ref = e.src
+		WHERE e.dst = ANY($1::bytea[]) AND o.kind = $2 ORDER BY e.dst, e.src`, keys(refs), kind)
+	return out
+}
+
 // texts returns the strings of a query with one `bytea` column.
 func (v view) texts(sql string, args ...any) []string {
 	var out []string

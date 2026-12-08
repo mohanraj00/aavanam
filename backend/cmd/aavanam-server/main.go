@@ -84,6 +84,7 @@ type options struct {
 	readSocketMode    os.FileMode
 	writeSocket       string
 	maxBody, writeMax int64
+	vectorsCache      int64
 	deadline          time.Duration
 	validatorDeadline time.Duration
 	contextLife       time.Duration
@@ -104,6 +105,7 @@ func parse(args []string, output io.Writer) (*options, error) {
 	flags.StringVar(&o.writeSocket, "write-socket", "", "the path of the Unix socket of the write listener (default: no write listener)")
 	flags.Int64Var(&o.maxBody, "max-body-bytes", api.DefaultMaxBodyBytes, "the limit of a request body of the read listener (NET-LIM-1)")
 	flags.Int64Var(&o.writeMax, "write-max-body-bytes", 256<<20, "the limit of a request body of the write listener")
+	flags.Int64Var(&o.vectorsCache, "vectors-cache-bytes", ops.DefaultVectorsCacheBytes, "the limit of the bytes of vectors payloads in memory for semantic_search, 67108864 or more (IDX-DEF-5)")
 	flags.DurationVar(&o.deadline, "deadline", api.DefaultDeadline, "the deadline of one call (NET-LIM-2)")
 	flags.DurationVar(&o.validatorDeadline, "validator-deadline", api.DefaultValidatorDeadline, "the deadline of a validator (PUB-RCP-4)")
 	flags.DurationVar(&o.contextLife, "context-life", 24*time.Hour, "the life of a read context, or 0 for no end")
@@ -152,6 +154,9 @@ func parse(args []string, output io.Writer) (*options, error) {
 	o.readSocketMode = os.FileMode(mode)
 	if o.maxBody <= 0 || o.writeMax <= 0 || o.deadline <= 0 || o.validatorDeadline <= 0 {
 		return nil, errors.New("a limit and a deadline are more than zero")
+	}
+	if o.vectorsCache < ops.MinVectorsCacheBytes {
+		return nil, fmt.Errorf("--vectors-cache-bytes is %d or more: the largest size of one vectors payload (IDX-VEC-2)", int64(ops.MinVectorsCacheBytes))
 	}
 	if o.contextLife < 0 {
 		return nil, errors.New("the life of a read context is zero or more")
@@ -212,6 +217,7 @@ func start(ctx context.Context, o *options, storage ops.Storage) (*service, erro
 			kinds.FilterMetadataProfile)
 	}
 	store.Profiles = declared // LYR-PRF-1, IDX-PRF-1: before the first call
+	store.VectorsCacheBytes = o.vectorsCache
 	prepare(store)
 	for _, policy := range o.policies.list {
 		validate, err := api.HTTPValidator(policy[0], policy[1], o.validatorDeadline)

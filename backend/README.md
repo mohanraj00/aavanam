@@ -108,7 +108,22 @@ By default, the store of the service declares only the base profile. Use `--prof
 aavanam-server --profile aavanam/layer/v1 --profile aavanam/semantic-index/v1
 ```
 
-`aavanam/layer/v1` is the layer profile of document 23. `aavanam/semantic-index/v1` is the retrieval index profile of document 24. A store that does not declare a profile refuses its kinds, its fields and its operation (LYR-PRF-1, IDX-PRF-1). The read listener does not have `semantic_search`, because NET-SCP-1 does not list it. The listener for the writes has it.
+`aavanam/layer/v1` is the layer profile of document 23. `aavanam/semantic-index/v1` is the retrieval index profile of document 24. A store that does not declare a profile refuses its kinds, its fields and its operation (LYR-PRF-1, IDX-PRF-1). From `api_minor` 3, the read listener has `semantic_search` if the store declares this profile (NET-SCP-1). If the store does not declare it, the read listener gives HTTP 404.
+
+A search with the method `aavanam/supplied-vectors/v1` reads the `vectors` payload of its index. The service keeps these payloads in memory, so a later search does not read them from PostgreSQL again. A result does not depend on this memory: each search first examines the membership of the index in its context. Use `--vectors-cache-bytes` to set the limit of this memory. The default is 134217728 (128 MiB). The smallest value is 67108864 (64 MiB), which is the largest size of one payload (IDX-VEC-2). These rules apply:
+
+- The limit includes the payloads that a search loads or uses at that time. If there is no space, a search waits for a different search to end. The wait counts in the time of `--deadline`.
+- The limit does not include the buffers of the database driver. During a load, the driver can hold one more copy of the payload.
+- The searches of one payload at the same time use one load.
+
+A known limit of `semantic_search` is its memory for each call, which is outside this limit:
+
+- With the method `aavanam/supplied-vectors/v1`, a search keeps 8 bytes for the score of each item of the index.
+- In one score, the logical ID gives the order (IDX-SRC-6). Thus a search reads each item of that score. It reads blocks of 1024 items or fewer.
+- The needed candidates are `offset` + `limit` + 1. A search keeps the needed candidates, the same number again or one block (the larger of the two), and the block that it reads. For example, a search of 9000 items with one score and 1026 needed candidates keeps 3074 candidates or fewer at the same time.
+- With no `limit`, a search keeps each candidate that gives an item.
+
+Use a small `offset` and a `limit` to keep this memory small.
 
 `aavanam/signed-bundle/v1` is the signed bundle profile of document 26. The store of the service is a writer store, so it has no root key (SGN-PRF-4). With this profile, it gives `unsupported_role` for `declare_statement_root` and `rotate_statement_keys`, and it gives `trust_root_absent` for an import of a bundle with a statement. The checks of a signed bundle are for a device store.
 

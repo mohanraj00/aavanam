@@ -100,6 +100,9 @@ func (b Batch) Check(c *ops.Call, values []jsontext.Value, texts bool) []Checked
 			refusal = env.Content(desc)
 		}
 		if refusal == nil {
+			refusal = env.Vectors(desc)
+		}
+		if refusal == nil {
 			if found := sections(c.S, env, desc); len(found) > 0 {
 				refusal = &check.Refusal{Codes: repeat("section_violation", len(found)), Refs: found}
 			}
@@ -246,6 +249,9 @@ func (b Batch) write(c *ops.Call, checked []Checked) (failed found, fault *envel
 				refusal := withheld.Payloads(desc)
 				if refusal == nil {
 					refusal = withheld.Content(desc)
+				}
+				if refusal == nil {
+					refusal = withheld.Vectors(desc) // IDX-VEC-5: no deferred check, so only bytes that are here
 				}
 				if refusal != nil {
 					stopped[ref] = refusal

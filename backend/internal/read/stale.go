@@ -121,13 +121,16 @@ type stale struct {
 	removed map[string]string     // the kind of each removed object (REL-RMV-5)
 }
 
-// check stops the call with a storage fault if its context is cancelled or past its deadline. The
-// comparison can read only cached descriptors, so it does no storage read that sees the context.
-func (s *stale) check() {
-	if err := s.c.Ctx.Err(); err != nil {
+// checkContext stops the call with a storage fault if its context is cancelled or past its deadline. It is for
+// work that does no storage read, because only a storage read sees the context.
+func checkContext(c *ops.Call) {
+	if err := c.Ctx.Err(); err != nil {
 		ops.Raise(err)
 	}
 }
+
+// check stops the comparison at the end of its context. The comparison can read only cached descriptors.
+func (s *stale) check() { checkContext(s.c) }
 
 // identity returns the kind and the logical ID of an object. A removed object has no descriptor, so it has
 // no logical ID for CHG-STL-4 (REL-RMV-7).

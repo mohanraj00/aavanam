@@ -28,7 +28,7 @@ import (
 // The identity of the API and its minor version (NET-VER-1).
 const (
 	Identity = "aavanam-read/v1"
-	Minor    = 2
+	Minor    = 3
 )
 
 // The limits of a listener with no configured value.
@@ -126,7 +126,7 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if !store.Supports(name) {
 		// NET-SCP-2: the envelope of STS-MAL-5. The server does not check the body. An operation of a
 		// profile that the store declares has a row with more than `unsupported` (IDX-PRF-4), so
-		// NET-SCP-3 applies to it.
+		// NET-SCP-1 or NET-SCP-3 applies to it.
 		send(w, store.Call(r.Context(), jsontext.S(name), nil).JSON())
 		return
 	}
@@ -172,8 +172,12 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // about returns the description of the API (NET-VER-1).
 func (h *handler) about() []byte {
 	store := h.Store()
+	supported := ops.Operations()
+	for profile := range store.Profiles {
+		supported = append(supported, ops.ProfileOperations(profile)...)
+	}
 	var operations []string
-	for _, operation := range ops.Operations() {
+	for _, operation := range supported {
 		if ops.InReadBinding(operation) && store.Handles(operation) {
 			operations = append(operations, operation)
 		}

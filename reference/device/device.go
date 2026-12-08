@@ -689,6 +689,58 @@ func (v view) Deferred(refs []string) map[string]bool {
 	return out
 }
 
+// MembersOf returns each reference of a list that IsMember gives (ops.SelectiveReader).
+func (v view) MembersOf(context string, refs []string) map[string]bool {
+	out := map[string]bool{}
+	if len(refs) == 0 {
+		return out
+	}
+	// Check for missing roots first, as Members does.
+	roots := v.strings(uncachedRoots, context)
+	for _, ref := range v.own(members+` AND c.member IN (SELECT unhex(value) FROM json_each(?2))`, context, hexList(refs)) {
+		out[ref] = true
+	}
+	if len(roots) > 0 {
+		all := ops.ClosureIn(v, roots)
+		for _, ref := range refs {
+			if _, found := all[ref]; found {
+				out[ref] = true
+			}
+		}
+	}
+	return out
+}
+
+// SourcesOf returns the objects of one kind that refer to each reference of a list (ops.SelectiveReader). An
+// object and its references are in the same file.
+func (v view) SourcesOf(kind string, refs []string) map[string][]string {
+	out := map[string][]string{}
+	if len(refs) == 0 {
+		return out
+	}
+	parts := make([]string, len(v.s.schemas))
+	for n, schema := range v.s.schemas {
+		parts[n] = in(`SELECT e.dst AS d, e.src AS s FROM {s}.edges e JOIN {s}.objects o ON o.ref = e.src
+			WHERE e.dst IN (SELECT unhex(value) FROM json_each(?1)) AND o.kind = ?2`, schema)
+	}
+	rows, err := v.q.QueryContext(v.ctx, `SELECT d, s FROM (`+strings.Join(parts, " UNION ")+`) ORDER BY d, s`, hexList(refs), []byte(kind))
+	if err != nil {
+		ops.Raise(err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var target, source []byte
+		if err := rows.Scan(&target, &source); err != nil {
+			ops.Raise(err)
+		}
+		out[refOf(target)] = append(out[refOf(target)], refOf(source))
+	}
+	if err := rows.Err(); err != nil {
+		ops.Raise(err)
+	}
+	return out
+}
+
 // TextIndexed tells if the device file has the tokens of a digest (DEV-FTS-2, DEV-OUT-3).
 func (v view) TextIndexed(digest string) bool {
 	var n int
