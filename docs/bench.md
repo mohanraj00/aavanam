@@ -33,7 +33,7 @@ In this setup the bench and PostgreSQL use the same CPUs of the VM.
 
 - `backend/bench/synth`: the generator of the synthetic store.
 - `backend/bench/measure`: the timer, the percentiles, the machine description, the result file and the budget check.
-- `backend/bench/suite`: the read measures. The backend and the device bench use the same requests.
+- `backend/bench/suite`: the read measures and the measures of `semantic_search`. The backend and the device bench use the same requests.
 - `backend/bench`: the backend bench, for the storage in memory and for PostgreSQL.
 - `reference/bench`: the device bench. It is in the `reference` module, because the device store is in that module and the `backend` module does not import it.
 
@@ -63,6 +63,23 @@ The other collections hold the rest of the declared descriptors and bytes, in te
 
 The main context of `S0` has more members than the design states. Reason: it must have 2 000 text artifacts, and each unit of 20 artifacts adds a binding set, a knowledge unit and an overlay.
 
+### The vector index of `S0`
+
+Issue #287 added an index with the method `aavanam/supplied-vectors/v1` to the `S0` run (document 24). Its content is outside the declared size in the table above:
+
+- A snapshot of `c000` with 2 000 small units, one for each text artifact. Each unit has a binding set with that artifact, and an overlay with the key `region`. The head of `c000` has 100 units, which is too few for a useful measure. Thus the index does not use the head. The bench does not publish the new snapshot, so no head changes.
+- One vector for each unit, with 384 dimensions and int8 elements. The payload `vectors` has 2 000 × (32 + 384) = 832 000 bytes (IDX-VEC-3).
+- 50 query vectors.
+
+The elements of each vector come from the seed and the number of the vector only. They are random integers from -127 to 127. No model made them, so the measures say nothing about the quality of a search. The generator calculates the expected units of each query from the vectors.
+
+The result file describes the index in the field `index`, with its own `request_digest`. The index does not change the `request_digest`, the descriptor count, the payload bytes or the PostgreSQL size of `S0` in the result file. It also does not change the requests of the other measures:
+
+- The backend bench writes the index after all other measures. It uses new stores on the same storage, and only these stores declare the retrieval index profile.
+- The device bench writes the index to its writer store before the first export. No other bundle contains the index. The bench imports the index into a new device store after all other measures.
+
+`S1` and `S2` have no index and no measure of `semantic_search`.
+
 ## Measures
 
 The read measures call the backend over the network read binding on the loopback address (document 22), with PostgreSQL on the same host. They call the device store in the process, as an application on a device does. Each measure makes 1 000 calls with one client by default, and gives the count, p50, p95 and the maximum. The percentiles use the nearest rank.
@@ -88,6 +105,28 @@ The device bench also measures the device bundle on `S0`:
 With `-clients 16`, each read measure also runs with 16 concurrent clients. Each client makes its next call when its last call ends.
 
 A call with a status other than `ok` is a failed call, for example `failed` with `deadline_exceeded` after the deadline of the read binding (NET-LIM-2, 30 s by default). The measure counts the failed calls and continues. The time of a failed call stays in the percentiles. Thus a p95 with failed calls is a lower bound. The result gives the count of failed calls and the first status. Each other error stops the bench.
+
+### The vector search measures
+
+On `S0`, the bench measures `semantic_search` with the index of "The vector index of `S0`", on the storage in memory, on PostgreSQL and on the device store. Each measure uses one client and a `limit` of 10. The backend gets each call over the network read binding, and the device store gets it in the process.
+
+| Measure | Request | Source of the vectors |
+|---|---|---|
+| `semantic_search_first` | The first search of a new store, with no filter. 20 calls or fewer, each on a new store | The storage. All caches of the store are empty |
+| `semantic_search` | A search with no filter | The vectors cache |
+| `semantic_search_filter` | The same search with the filter `region = r0`, which selects one unit in four | The vectors cache |
+
+`semantic_search_first` does not measure the vectors cache alone. A new store also has no descriptors in memory, so it reads them from the storage again. The caches of PostgreSQL, of SQLite and of the operating system are not empty.
+
+More units match than `limit`, so the correct status is `partial` with `bounds_reached`. The bench compares the units of each result, and their order, with the expected units. A different list stops the bench. A different status is a failed call.
+
+The bench also records these values:
+
+- `index_build`: the time to write the snapshot and the index on the backend, with the 2 000 units;
+- `index_bundle_bytes`: the size of the bundle with the index as its root;
+- `index_import`: the time to import this bundle into an empty device store.
+
+The design has no target for these measures. Thus they have no pass rule for the time, and `make check-bench` only prints the times. A failed call or a wrong result fails the job. The runs that this document records came before these measures, so they have no value for them.
 
 ## Shape S2
 
@@ -155,7 +194,7 @@ A shared CI runner is slow, and its time varies. Thus `make check-bench` fails o
 1. A clear miss is a p95 that is more than 3 times its target (`BENCH_FACTOR`).
 2. The `S0` column of the design is the target of each `S0` run: on the storage in memory, on PostgreSQL and on the device store.
 3. A known miss does not fail the job. `BENCH_KNOWN` in the [Makefile](../Makefile) lists each target that a recorded run missed, with the issue of its cause. The list is empty after #128. The job still prints each value and marks each known miss.
-4. A failed call is a clear miss. A known miss does not excuse it.
+4. A failed call is a clear miss. A known miss does not excuse it. This rule also applies to a measure with no target.
 5. Each read measure stops after 10 s (`BENCH_MAX_TIME`), but it makes 20 calls or more. Thus a slow measure has a smaller count in CI. The count is in the output.
 
 When a change makes a measure meet its target, remove the measure from `BENCH_KNOWN` in the same change.

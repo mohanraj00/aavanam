@@ -7,6 +7,7 @@ import (
 
 	"github.com/mohanraj00/aavanam/backend/conformance"
 	"github.com/mohanraj00/aavanam/backend/core/jsontext"
+	"github.com/mohanraj00/aavanam/backend/core/kinds"
 	"github.com/mohanraj00/aavanam/backend/core/memstore"
 	"github.com/mohanraj00/aavanam/backend/core/ops"
 )
@@ -95,5 +96,48 @@ func TestUpdateAndAddUnits(t *testing.T) {
 	found := call(t, store, "search_text", map[string]any{"context": opened["context"], "query": Query})
 	if n := len(found["items"].([]any)); n != s.Matches {
 		t.Fatalf("search_text gave %d items after the update, not %d", n, s.Matches)
+	}
+}
+
+// The index has the same requests in two builds, and it does not change the record or a head of the store. Each search
+// gives the units that the generator calculated.
+func TestBuildIndex(t *testing.T) {
+	store, _, s := build(t)
+	store.Profiles = kinds.Profiles{kinds.IndexProfile: true}
+	summary, head := s.Summary(), s.Heads[0]
+	index, err := BuildIndex(context.Background(), store, s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if opened := call(t, store, "open_context", map[string]any{"heads": []string{s.Main()}}); s.Summary() != summary ||
+		opened["items"].([]any)[0].(map[string]any)["ref"] != head {
+		t.Errorf("the index changed the record or the head of the store")
+	}
+	// Each unit has a binding set, a unit and an overlay. The others are the overlay set, the snapshot and the index.
+	if index.Items != 60 || index.VectorsBytes != 60*(32+384) || index.Descriptors != 3*60+3 {
+		t.Errorf("the index: %+v", index)
+	}
+	other, _, again := build(t)
+	other.Profiles = store.Profiles
+	if second, err := BuildIndex(context.Background(), other, again); err != nil || second.Digest != index.Digest || second.Ref != index.Ref {
+		t.Errorf("two builds give different indexes: %v", err)
+	}
+	ctx := call(t, store, "open_context", map[string]any{"roots": []string{index.Ref}})["context"]
+	for _, q := range index.Queries {
+		for _, c := range []struct {
+			want   []string
+			filter map[string]any
+		}{{q.Top, map[string]any{}}, {q.Filtered, map[string]any{"region": Region}}} {
+			request := map[string]any{"context": ctx, "index": index.Ref, "vector": q.Vector, "model": IndexModel}
+			if len(c.filter) > 0 {
+				request["filter"] = map[string]any{"equals": c.filter}
+			}
+			items := call(t, store, "semantic_search", request)["items"].([]any)
+			for n, ref := range c.want {
+				if got := items[n].(map[string]any)["ref"]; got != ref {
+					t.Fatalf("the item %d with the filter %v is %v, not %s", n, c.filter, got, ref)
+				}
+			}
+		}
 	}
 }

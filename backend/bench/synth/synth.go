@@ -12,6 +12,7 @@
 package synth
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
@@ -38,13 +39,14 @@ type Shape struct {
 	TextArtifacts int   // the text artifacts of the context of the main head
 	TableRows     int   // the rows of the largest table
 	TableBytes    int64 // the payload bytes of the largest table
+	VectorUnits   int   // the units of the index of BuildIndex, outside the declared size, or 0 for no index
 }
 
 // The shapes of the design, and a small shape for tests.
 var (
-	S0   = Shape{"S0", 20_000, 200 << 20, 10, 2_000, 2_000, 10_000, 2 << 20}
-	S1   = Shape{"S1", 200_000, 2 << 30, 50, 20_000, 2_000, 100_000, 20 << 20}
-	Tiny = Shape{"tiny", 600, 4 << 20, 3, 120, 60, 300, 32 << 10}
+	S0   = Shape{"S0", 20_000, 200 << 20, 10, 2_000, 2_000, 10_000, 2 << 20, 2_000}
+	S1   = Shape{"S1", 200_000, 2 << 30, 50, 20_000, 2_000, 100_000, 20 << 20, 0}
+	Tiny = Shape{"tiny", 600, 4 << 20, 3, 120, 60, 300, 32 << 10, 60}
 )
 
 // ShapeOf returns the shape of a name.
@@ -368,6 +370,7 @@ type desc struct {
 	value   map[string]any
 	payload []byte
 	media   string
+	field   string // the payload field, or "" for `payload`
 }
 
 type writer struct {
@@ -435,7 +438,7 @@ func (w *writer) put(list []desc) []string {
 			}
 			if d.payload != nil {
 				digest := digestOf(d.payload)
-				value["payload"] = map[string]any{"digest": digest, "media_type": d.media, "size": len(d.payload)}
+				value[cmp.Or(d.field, "payload")] = map[string]any{"digest": digest, "media_type": d.media, "size": len(d.payload)}
 				payloads[digest] = base64.StdEncoding.EncodeToString(d.payload)
 				w.s.PayloadBytes += int64(len(d.payload))
 			}

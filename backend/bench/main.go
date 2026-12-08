@@ -21,6 +21,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -31,6 +32,7 @@ import (
 	"github.com/mohanraj00/aavanam/backend/bench/synth"
 	"github.com/mohanraj00/aavanam/backend/conformance"
 	"github.com/mohanraj00/aavanam/backend/core/jsontext"
+	"github.com/mohanraj00/aavanam/backend/core/kinds"
 	"github.com/mohanraj00/aavanam/backend/core/memstore"
 	"github.com/mohanraj00/aavanam/backend/core/ops"
 	"github.com/mohanraj00/aavanam/backend/pg"
@@ -156,12 +158,12 @@ func open(ctx context.Context, name string, machine *measure.Machine) (backing, 
 }
 
 // serve starts the network read binding of a store on the loopback address and returns its caller.
-func serve(store *ops.Store, connections int) (suite.Caller, func(), error) {
+func serve(store func() *ops.Store, connections int) (suite.Caller, func(), error) {
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		return nil, nil, err
 	}
-	server := api.Server(api.Read(api.Config{Store: func() *ops.Store { return store }}), 0)
+	server := api.Server(api.Read(api.Config{Store: store}), 0)
 	go server.Serve(listener)
 	base := "http://" + listener.Addr().String() + "/v1/op/"
 	transport := &http.Transport{MaxIdleConnsPerHost: 128}
@@ -230,7 +232,7 @@ func runOne(ctx context.Context, o options, name string, machine *measure.Machin
 		// The size target of section 7: 1.5 times the payload bytes plus 2 KiB for each descriptor.
 		run.Values["pg_relations_target_bytes"] = built.PayloadBytes*3/2 + int64(built.Descriptors)*2048
 	}
-	call, stop, err := serve(store, 0)
+	call, stop, err := serve(func() *ops.Store { return store }, 0)
 	if err != nil {
 		return run, err
 	}
@@ -267,7 +269,41 @@ func runOne(ctx context.Context, o options, name string, machine *measure.Machin
 			run.Measures = append(run.Measures, measure.Of(fmt.Sprintf("publish_%d:%s", descriptors, step), 1, steps[i]))
 		}
 	}
-	return run, nil
+	if o.shape.VectorUnits > 0 {
+		err = searches(ctx, o, b, built, &run)
+	}
+	return run, err
+}
+
+// searches writes the index of synth.BuildIndex and measures `semantic_search` over the network read binding. It runs
+// after the other measures, with its own stores on the same storage. Thus the index, and the profile that its stores
+// declare, do not change the other measures.
+func searches(ctx context.Context, o options, b backing, built *synth.Store, run *measure.StorageRun) error {
+	var store atomic.Pointer[ops.Store]
+	registry := conformance.Registry()
+	fresh := func() {
+		s := ops.New(ops.Writer, b.storage, registry)
+		s.Profiles = kinds.Profiles{kinds.IndexProfile: true}
+		store.Store(s)
+	}
+	fresh()
+	start := time.Now()
+	index, err := synth.BuildIndex(ctx, store.Load(), built)
+	if err != nil {
+		return fmt.Errorf("index: %w", err)
+	}
+	run.Index, run.Times["index_build"] = index, measure.Ms(time.Since(start))
+	if err := b.after(ctx, &measure.StorageRun{Values: map[string]int64{}}); err != nil { // only the statistics of the planner
+		return err
+	}
+	call, stop, err := serve(store.Load, 0)
+	if err != nil {
+		return err
+	}
+	defer stop()
+	measures, err := suite.Searches(call, fresh, index, o.calls, o.limit)
+	run.Measures = append(run.Measures, measures...)
+	return err
 }
 
 func runS2(ctx context.Context, o options, run measure.StorageRun, b backing, store *ops.Store) (measure.StorageRun, error) {
@@ -281,7 +317,7 @@ func runS2(ctx context.Context, o options, run measure.StorageRun, b backing, st
 	if err := b.after(ctx, &run); err != nil {
 		return run, err
 	}
-	call, stop, err := serve(store, max(1000, slices.Max(o.steps)))
+	call, stop, err := serve(func() *ops.Store { return store }, max(1000, slices.Max(o.steps)))
 	if err != nil {
 		return run, err
 	}

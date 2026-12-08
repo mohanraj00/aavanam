@@ -2,7 +2,7 @@
 
 This page describes release 0.6.0. Contract: [document 24](../contracts/24-retrieval-indexes.md), IDX-SRC-8, IDX-MTH-6, IDX-VEC-1.
 
-Search the units of one snapshot through a retrieval index. The method `aavanam/hashed-terms/v1` compares the terms of a query with the texts of the units. The method `aavanam/supplied-vectors/v1` compares a query vector with the vectors that your application put in the index. The two methods are deterministic. The store runs no model.
+Search the units of one snapshot through a retrieval index. The method `aavanam/hashed-terms/v1` compares the terms of a query with the texts of the units. The method `aavanam/supplied-vectors/v1` compares a query vector with the vectors that your application put in the index. The two methods are deterministic. The store runs no model. The guide [search-with-vectors.md](../how-to/search-with-vectors.md) shows how to make an index with vectors.
 
 ## Request
 
