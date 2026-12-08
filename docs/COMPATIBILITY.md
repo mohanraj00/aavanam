@@ -167,6 +167,21 @@ Status: stable. Identities: `aavanam/layer/v1` (document 23) and `aavanam/semant
 
 Each profile has its own tables of kinds, fields and reasons (LYR-PRF-2, LYR-PRF-3, IDX-PRF-2 to IDX-PRF-4). The retrieval index profile also has its own tables of operations and capabilities. A compatible addition to one of these tables increments the minor version of that profile. It does not change the minor version of the base profile. An incompatible change makes a new identity, for example `aavanam/layer/v2`.
 
+### Minor version 1 of the retrieval index profile adds supplied vectors
+
+Minor version 1 of `aavanam/semantic-index/v1` adds these elements (IDX-PRF-5):
+
+- the method `aavanam/supplied-vectors/v1` and the field `vectors` of a `retrieval-index`;
+- the request fields `vector` and `model` of `semantic_search`, and the reason `index_query_mismatch`;
+- the request field `indexes` of `open_context`, for a context with a `layer`.
+
+This is a compatible addition for 1.x. These are the reasons:
+
+- A request or a descriptor with none of these elements keeps its result. An index with the method `aavanam/hashed-terms/v1` keeps its items and its scores.
+- A store of minor version 0 gives `failed` with `unknown_field` for a descriptor with `vectors` and for a request with one of the new request fields. It does not give a different result that is `ok`.
+- The minor version of the base profile does not change. A store that does not declare the profile still gives `unsupported` with `reserved_profile` for `semantic_search`.
+- The network read binding has `semantic_search` from `api_minor` 3, if the store declares the profile (NET-SCP-1). This is a compatible change of `aavanam-read/v1` (NET-VER-2). A client reads `api_minor` and `operations` first (NET-CMP-2).
+
 Deprecation: as for the base profile, in the clauses of the profile document.
 
 ## The signed bundle profile

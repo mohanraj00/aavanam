@@ -110,13 +110,14 @@ A changed byte is a new object, so a new table means a new snapshot. A context t
 - Not a rule engine or a policy engine. Applications own their rules; Aavanam stores them as opaque bytes.
 - Not access control. A capability says what a store can do, not who can call it.
 - Not a proof of completeness. A lock is complete over the references it declares, and its result says so.
-- Not a vector database. Semantic search is reserved and not built.
+- Not a vector database. You can store vectors that your own model made and search them exactly, but Aavanam never runs a model and has no approximate index.
 - Not the product runtime. The code in `src/aavanam/` is a reference implementation that shows the spec can be built and that each conformance vector is exact.
 
 ## Next docs
 
 - [docs/operations/](docs/operations/README.md): one page for each operation, with an example that runs.
 - [docs/how-to/update-a-device.md](docs/how-to/update-a-device.md): update a device with more than one bundle, and read the last complete set after a restart.
+- [docs/how-to/search-with-vectors.md](docs/how-to/search-with-vectors.md): search with the vectors of an embedding model that your script runs, on a server and on a device.
 - [docs/how-to/write-from-python.md](docs/how-to/write-from-python.md): write the producer section of a server from Python, through the write socket.
 - [docs/operations/rotate_statement_keys.md](docs/operations/rotate_statement_keys.md): sign a bundle, and make a device store refuse a bundle that the holder of a signing key did not release.
 - [SPEC.md](SPEC.md): the specification and its 27 contract documents.
@@ -157,6 +158,21 @@ The repository has three implementations of the spec. Each implementation passes
 - This repository has no measured size or time numbers for the backend or the device store. Do not use it as evidence of speed.
 
 [docs/STATUS.md](docs/STATUS.md) gives the vector result of each implementation and the command that runs it.
+
+## Size of a vector index
+
+An index with the method `aavanam/supplied-vectors/v1` keeps one vector for each unit of its snapshot. Each record has the 32 digest bytes of the unit reference and one byte for each dimension (IDX-VEC-3). Thus the size of the vectors is:
+
+`units × (32 + dimensions)` bytes
+
+| Dimensions | Bytes for each unit | Bytes for 10 000 units | Most units in one index |
+|---:|---:|---:|---:|
+| 384 | 416 | 4 160 000 | 161 319 |
+| 768 | 800 | 8 000 000 | 83 886 |
+| 1024 | 1056 | 10 560 000 | 63 550 |
+| 1536 | 1568 | 15 680 000 | 42 799 |
+
+These numbers are a calculation from the form, not a measurement. The last column comes from the limit of 67 108 864 bytes for one `vectors` payload (IDX-VEC-2). The size does not include the units, the index descriptor or the overhead of a storage. A JSON bundle holds the payloads in base64, which adds one third. [docs/how-to/search-with-vectors.md](docs/how-to/search-with-vectors.md) shows how to make an index.
 
 ## Install and run an example
 

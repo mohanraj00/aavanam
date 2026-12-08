@@ -102,6 +102,11 @@ func Concurrent(name string, clients, n int, limit time.Duration, call Call, che
 	return concurrent(name, clients, n, limit, call, indexed, false)
 }
 
+// RunEach is Run with a check that also gets the number of the call.
+func RunEach(name string, n int, limit time.Duration, call Call, check func(i int, body []byte) error) (Result, error) {
+	return concurrent(name, 1, n, limit, call, check, false)
+}
+
 // ConcurrentS2 gives every client a first call. The check uses the expected result of that call's scope.
 func ConcurrentS2(name string, clients, n int, limit time.Duration, call Call, check func(int, []byte) error) (Result, error) {
 	return concurrent(name, clients, max(n, clients), limit, call, check, true)
@@ -269,6 +274,7 @@ func procValue(path, key string) string {
 type StorageRun struct {
 	Storage  string             `json:"storage"`
 	Store    any                `json:"store"`
+	Index    any                `json:"index,omitempty"` // the index of the `semantic_search` measures
 	Measures []Result           `json:"measures"`
 	Values   map[string]int64   `json:"values,omitempty"`   // sizes in bytes and counts
 	Times    map[string]float64 `json:"times_ms,omitempty"` // the time of one event, for example a build

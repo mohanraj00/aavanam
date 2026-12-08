@@ -27,6 +27,7 @@ import (
 	"github.com/mohanraj00/aavanam/backend/bench/synth"
 	"github.com/mohanraj00/aavanam/backend/conformance"
 	"github.com/mohanraj00/aavanam/backend/core/jsontext"
+	"github.com/mohanraj00/aavanam/backend/core/kinds"
 	"github.com/mohanraj00/aavanam/backend/core/memstore"
 	"github.com/mohanraj00/aavanam/backend/core/ops"
 	"github.com/mohanraj00/aavanam/reference/device"
@@ -209,7 +210,8 @@ func sqliteVersion() string {
 func runDevice(ctx context.Context, o options, dir string) (measure.StorageRun, error) {
 	run := measure.StorageRun{Storage: "device", Values: map[string]int64{}, Times: map[string]float64{}}
 	registry := conformance.Registry()
-	writer := ops.New(ops.Writer, memstore.New(), registry)
+	backing := memstore.New()
+	writer := ops.New(ops.Writer, backing, registry)
 	start := time.Now()
 	built, err := synth.Build(ctx, writer, o.shape, o.seed)
 	if err != nil {
@@ -218,6 +220,18 @@ func runDevice(ctx context.Context, o options, dir string) (measure.StorageRun, 
 	run.Times["writer_build"] = measure.Ms(time.Since(start))
 	run.Store = built.Summary()
 	write := caller(ctx, writer)
+
+	// The index of the `semantic_search` measures. The update below changes artifacts, so the index comes before it.
+	// The index is in no head, so it is not in the other bundles.
+	var index *synth.Index
+	indexWriter := ops.New(ops.Writer, backing, registry)
+	indexWriter.Profiles = kinds.Profiles{kinds.IndexProfile: true}
+	if o.shape.VectorUnits > 0 {
+		if index, err = synth.BuildIndex(ctx, indexWriter, built); err != nil {
+			return run, fmt.Errorf("index: %w", err)
+		}
+		run.Index = index
+	}
 
 	// The first bundle: the head of each collection.
 	opened, err := suite.Do(write, "open_context", map[string]any{"heads": built.Collections})
@@ -350,7 +364,47 @@ func runDevice(ctx context.Context, o options, dir string) (measure.StorageRun, 
 		Clients: 1, Matches: built.Matches, Limit: o.limit, Prefix: "band:"}
 	measures, err = suite.Reads(caller(ctx, large.store), spec)
 	run.Measures = append(run.Measures, measures...)
-	return run, err
+	if err != nil || index == nil {
+		return run, err
+	}
+	return run, searches(ctx, o, filepath.Join(dir, "index"), caller(ctx, indexWriter), index, &run)
+}
+
+// searches exports the index, imports the bundle into a new device store and measures `semantic_search` on it.
+func searches(ctx context.Context, o options, dir string, write suite.Caller, index *synth.Index, run *measure.StorageRun) error {
+	opened, err := suite.Do(write, "open_context", map[string]any{"roots": []string{index.Ref}})
+	if err != nil {
+		return err
+	}
+	b, err := export(write, map[string]any{"context": opened.Context, "roots": []string{index.Ref}})
+	if err != nil {
+		return err
+	}
+	run.Values["index_bundle_bytes"] = int64(len(b.text))
+	dev, err := newDevice(dir, conformance.Registry())
+	if err != nil {
+		return err
+	}
+	defer dev.close()
+	fresh := func() {
+		store := ops.New(ops.Device, dev.stores[0], dev.registry)
+		store.Output = ops.New(ops.Output, dev.stores[1], dev.registry)
+		store.Profiles = kinds.Profiles{kinds.IndexProfile: true}
+		store.Output.Profiles = store.Profiles
+		dev.store = store
+	}
+	fresh()
+	elapsed, err := dev.load(ctx, b)
+	if err != nil {
+		return fmt.Errorf("index import: %w", err)
+	}
+	run.Times["index_import"] = measure.Ms(elapsed)
+	call := func(operation string, request []byte) ([]byte, error) {
+		return caller(ctx, dev.store)(operation, request)
+	}
+	measures, err := suite.Searches(call, fresh, index, o.calls, o.limit)
+	run.Measures = append(run.Measures, measures...)
+	return err
 }
 
 func run(args []string) error {
