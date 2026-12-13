@@ -67,7 +67,7 @@ jobs:
               ;;
           esac
       - id: gate
-        uses: mohanraj00/.github/gates@05c2fba15c81b4d3a35ebad71cb5b14dbda050d3 # mohanraj00/.github at 05c2fba
+        uses: mohanraj00/.github/gates@dbbd1d360cf70ee161b98875034e74327ae1b093 # mohanraj00/.github at 05c2fba
         with:
           check: claude-review
   review:
