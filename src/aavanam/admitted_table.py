@@ -84,11 +84,16 @@ def put_admitted_table(store: Store, items_json: str, table: dict, *, source: by
 
     # ADP-FTB-5: one record for each value cell. The selector names the key value, not the row position.
     records, mappings = set(), set()
+    # One pass over the document gives the digests and the byte offsets for all the cells.
+    document, offsets, place, size = [digest(source), digest(reading)], {}, 0, 0
+    for start in sorted({citation['start'] for _, citation in citations}):
+        size += len(text[place:start].encode('utf-8'))
+        offsets[start], place = size, start
     for row in rows:
         for column in columns:
             item, citation = citations[found[canonical(row), column]]
             start, end = citation['start'], citation['end']
-            byte_start = len(text[:start].encode('utf-8'))
+            byte_start = offsets[start]
             quote = text[start:end].encode('utf-8')
             excerpt = add('excerpt', parent=reading_ref, ranges=[{'start': byte_start, 'end': byte_start + len(quote)}],
                           payload=payload(quote, 'text/plain'))
@@ -96,7 +101,7 @@ def put_admitted_table(store: Store, items_json: str, table: dict, *, source: by
                          subject_selector={'selector_profile': CELL, 'row': {key: row}, 'column': column},
                          ext={'citation': citation, 'receipt_digest': item['receipt_digest']})
             records.add(record)
-            identity = canonical([digest(source), digest(reading), item['receipt_digest'], start, end,
+            identity = canonical([*document, item['receipt_digest'], start, end,
                                   item['field'], item['value'], row, column])
             mappings.add(add('native-mapping', subject=record, native_scheme=native_scheme, native_id=identity,
                              checked={}))

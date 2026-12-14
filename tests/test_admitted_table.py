@@ -3,10 +3,11 @@ import base64
 import copy
 import json
 import unittest
+from unittest import mock
 
 from support import ROOT, Store, canonical
 from aavanam.admitted_table import cell_evidence, put_admitted_table
-from aavanam.jsontext import revision
+from aavanam.jsontext import digest, revision
 
 DATA = json.loads((ROOT / 'tests/vectors/admitted-table.json').read_text(encoding='utf-8'))
 SERVING, EVIDENCE = 'room-fees', 'room-fees-evidence'
@@ -107,6 +108,12 @@ class AdmittedTableTest(unittest.TestCase):
         root, _ = self.read(context, evidence)
         identities = {self.read(context, m)[0]['native_id'] for m in root['native_mappings']}
         self.assertEqual(len(identities), len(base['table']['cells']))
+
+    def test_the_document_digests_do_not_repeat_for_each_cell(self):
+        page = DATA['base']['page'].encode('utf-8')
+        with mock.patch('aavanam.admitted_table.digest', wraps=digest) as computed:
+            self.put(DATA['base'])
+        self.assertEqual([call.args[0] for call in computed.call_args_list], [page, page])
 
     def test_the_serving_root_has_no_evidence(self):  # ADP-FACT-5, PUB-SEC-4
         serving, _, resource = self.put(DATA['base'])
