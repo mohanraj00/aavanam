@@ -14,30 +14,25 @@ PROFILE = 'aavanam/admitted-facts/v1'
 ITEM_FIELDS = {'field', 'value', 'document_digest', 'text_digest', 'span', 'receipt_digest'}
 
 
-def put_admitted_facts(store: Store, items_json: str, *, source: bytes, reading: bytes, source_media_type: str,
-                       source_locator: str, producer: str, native_scheme: str,
-                       serving: str, evidence: str) -> tuple[str, str] | None:
-    """Write one document and reading pair in a single put. Return its serving and evidence roots.
-
-    Pass a JSON list of admitted items with the fields in ITEM_FIELDS. The caller reads the
-    producer version and supplies its exact original and NFC reading bytes. Declare the two
-    collection sections before the first call. An empty list returns None without a write.
-    """
+def _items(items_json: str) -> list:
     try:
         items = parse(items_json)
     except FormError as error:
         raise ValueError('the admitted items must be I-JSON') from error
     if not isinstance(items, list):
         raise ValueError('the admitted items must be a list')
-    if not items:
-        return None
-    labels = (serving, evidence, source_media_type, source_locator, producer, native_scheme)
+    return items
+
+
+def _collections(store: Store, serving: str, evidence: str, labels: tuple) -> None:
     if not all(isinstance(label, str) and label and valid_string(label) for label in labels):
         raise ValueError('the collections, media type, locator, producer and native scheme need names')
     if store.section_of(serving) != 'serving' or store.section_of(evidence) != 'evidence':
         raise ValueError('declare serving and evidence collections before the import')
 
-    # ADP-FACT-2: validate the complete pair before sending any records to the store.
+
+def _citations(items: list, source: bytes, reading: bytes) -> tuple[str, list]:
+    """Check each item against the pair (ADP-FACT-2). Return the text, and each item with its selector."""
     text = decode_nfc(reading)
     source_digest, text_digest = digest(source), digest(reading)
     citations = []
@@ -55,20 +50,51 @@ def put_admitted_facts(store: Store, items_json: str, *, source: bytes, reading:
         if not is_selector(selector) or not span['start'] < span['end'] <= len(text):
             raise ValueError('the admitted span is empty or outside the reading')
         citations.append((item, selector))
+    return text, citations
 
-    descriptors, payloads = {}, {}
 
-    def add(kind, **fields):
+class _Batch:
+    """The records and the payloads of one put."""
+
+    def __init__(self):
+        self.descriptors, self.payloads = {}, {}
+
+    def add(self, kind, **fields):
         value = check({'descriptor_profile': BASE_PROFILE, 'kind': kind, **fields})
         ref = revision(value)
-        descriptors[ref] = canonical(value)
+        self.descriptors[ref] = canonical(value)
         return ref
 
-    def payload(data, media_type):
+    def payload(self, data, media_type):
         key = digest(data)
-        payloads[key] = base64.b64encode(data).decode('ascii')
+        self.payloads[key] = base64.b64encode(data).decode('ascii')
         return {'digest': key, 'size': len(data), 'media_type': media_type}
 
+    def put(self, store: Store) -> None:
+        result = store.call('put', {'descriptors': list(self.descriptors.values()), 'payloads': self.payloads})
+        if result['status'] != 'ok':
+            raise ValueError(f"the store refused the admitted facts: {result['reasons']}")
+
+
+def put_admitted_facts(store: Store, items_json: str, *, source: bytes, reading: bytes, source_media_type: str,
+                       source_locator: str, producer: str, native_scheme: str,
+                       serving: str, evidence: str) -> tuple[str, str] | None:
+    """Write one document and reading pair in a single put. Return its serving and evidence roots.
+
+    Pass a JSON list of admitted items with the fields in ITEM_FIELDS. The caller reads the
+    producer version and supplies its exact original and NFC reading bytes. Declare the two
+    collection sections before the first call. An empty list returns None without a write.
+    """
+    items = _items(items_json)
+    if not items:
+        return None
+    labels = (serving, evidence, source_media_type, source_locator, producer, native_scheme)
+    _collections(store, serving, evidence, labels)
+    text, citations = _citations(items, source, reading)
+
+    batch = _Batch()
+    add, payload = batch.add, batch.payload
+    source_digest, text_digest = digest(source), digest(reading)
     source_ref = add('source', payload=payload(source, source_media_type))
     reading_ref = add('reading', source=source_ref, producer=producer, coverage_profile=COVERAGE,
                       payload=payload(reading, 'text/plain'))
@@ -105,9 +131,7 @@ def put_admitted_facts(store: Store, items_json: str, *, source: bytes, reading:
     relations = add('relation-set', members=sorted(records))
     serving_root = add('snapshot', collection=serving, units=[unit], overlay_sets=[overlay_set])
     evidence_root = add('snapshot', collection=evidence, relation_sets=[relations], native_mappings=sorted(mappings))
-    result = store.call('put', {'descriptors': list(descriptors.values()), 'payloads': payloads})
-    if result['status'] != 'ok':
-        raise ValueError(f"the store refused the admitted facts: {result['reasons']}")
+    batch.put(store)
     return serving_root, evidence_root
 
 
@@ -305,19 +329,8 @@ def put_export_facts(store: Store, export_json: str, declaration: dict, *, sourc
     if not facts:
         return None
 
-    descriptors, payloads = {}, {}
-
-    def add(kind, **fields):
-        value = check({'descriptor_profile': BASE_PROFILE, 'kind': kind, **fields})
-        ref = revision(value)
-        descriptors[ref] = canonical(value)
-        return ref
-
-    def payload(data, media_type):
-        key = digest(data)
-        payloads[key] = base64.b64encode(data).decode('ascii')
-        return {'digest': key, 'size': len(data), 'media_type': media_type}
-
+    batch = _Batch()
+    add, payload = batch.add, batch.payload
     source_ref = add('source', payload=payload(source, source_media_type))
     reading_ref = add('reading', source=source_ref, producer=producer, coverage_profile=COVERAGE,
                       payload=payload(reading, 'text/plain'))
@@ -380,7 +393,5 @@ def put_export_facts(store: Store, export_json: str, declaration: dict, *, sourc
     relations = add('relation-set', members=sorted(records), **relation_ext)
     serving_root = add('snapshot', collection=serving, units=[unit], overlay_sets=[overlay_set])
     evidence_root = add('snapshot', collection=evidence, relation_sets=[relations], native_mappings=sorted(mappings))
-    result = store.call('put', {'descriptors': list(descriptors.values()), 'payloads': payloads})
-    if result['status'] != 'ok':
-        raise ValueError(f"the store refused the export facts: {result['reasons']}")
+    batch.put(store)
     return serving_root, evidence_root

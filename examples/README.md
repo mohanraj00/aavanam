@@ -85,3 +85,21 @@ citation {
   "snapshot": "sha256:41b454e3249a0bdad455118479bd34ade91a652b2957e9b8cb3f6676ca6a431c"
 }
 ```
+
+## room_fees.py
+
+The example keeps the fees of three rooms as one table (ADP-FTB-1 to ADP-FTB-6). It does these steps in an in-memory store:
+
+1. It makes six admitted facts from a synthetic page, one for each room and day type. A real application gets them from a producer.
+2. It declares the table: the key column `room`, the value columns `weekday` and `weekend`, and the fact that gives each cell.
+3. `put_admitted_table` writes the table in a serving snapshot and one evidence record for each fee in an evidence snapshot.
+4. It reads one row with `query_data`. Then `cell_evidence` gives the evidence of one fee, and the example prints the cited text.
+5. It removes one cell from the declaration. The adapter refuses the table and writes nothing.
+
+Output of `room_fees.py`:
+
+```text
+row {"room": "Reading room", "weekday": 8, "weekend": 12}
+evidence of weekend 'weekend 12'
+refused: a cell of a value column has no item
+```

@@ -4,7 +4,7 @@ State: normative. Prefix: `ADP`. Profile: `aavanam/base/v1`.
 
 ## Scope
 
-This document defines the producer adapter contract: the records that an adapter writes, native identities, the selector profiles that the adapter maps, and the response for other selectors. It defines one optional extension of the admitted-facts profile, and it gives one neutral example.
+This document defines the producer adapter contract: the records that an adapter writes, native identities, the selector profiles that the adapter maps, and the response for other selectors. It defines two optional extensions of the admitted-facts profile, and it gives one neutral example.
 
 A producer adapter is an application component. It reads the output of one producer and writes descriptors to the store. The store does not call or run an adapter, and it does not read producer output. The admitted-facts profile defines a mapping after the adapter reads the producer format.
 
@@ -16,6 +16,7 @@ A producer adapter is an application component. It reads the output of one produ
 | `SEL` | Selector profiles and native identity mapping |
 | `FACT` | Admitted facts with a source citation |
 | `FXT` | The optional export extension of admitted facts |
+| `FTB` | The optional table extension of admitted facts |
 | `EXM` | A neutral example |
 
 ## Clauses
@@ -101,6 +102,32 @@ The source digest applies to the original document bytes, and the text digest to
 `kind` is the kind of the fact. For each `passage` fact, the adapter writes an `artifact` with the `artifact_type` `aavanam/admitted-facts-export/passage` and a `text/plain` payload, the UTF-8 bytes of the value. The BindingSet binds each data resource and each artifact. ADP-FACT-3 gives the overlays, the unit and the serving snapshot.
 
 **ADP-FXT-7.** ADP-FACT-4 gives the citation records, with these changes. The adapter computes the byte range of the excerpt from the span in the declared unit. `ext.citation` keeps the original coordinates: an `aavanam/nfc-text/v1` selector for `code-points`, or an `aavanam/bytes/v1` selector on the reading for `utf8-bytes`. If the citation has a `url`, `ext.url` keeps it. If it has a `locator`, `ext.locator` keeps it with no change. If it has `passage_sha256`, `ext.passage_sha256` keeps it with no change. If the fact has `record` and `replaced`, `ext.record` and `ext.replaced` keep them with no change, including `false`. If the export has `completeness`, the adapter MUST write it one time, with no change, in `ext.completeness` of the RelationSet of the pair's citation records. An evidence record MUST NOT copy `completeness`, and its native identity MUST NOT encode it. The work and storage for `completeness` MUST be linear in its size, not in the product of its size and the number of facts. Two exports that differ only in `completeness` MUST give different RelationSets. These members MUST NOT change the serving value, suppress a replaced fact, or supply a coverage count. The store does not read `ext` (KND-OPQ-3), and an application that must apply the locator follows ADP-SEL-3. If the declaration names an identity member, `ext.export_identity` keeps its value. The native identity of the evidence record encodes the producer source digest, the producer text digest, the receipt digest, both original offsets, `field`, `key`, `kind`, `value`, `unit`, `url` and `locator`. If any of `record`, `replaced` or `passage_sha256` is present, the identity MUST also encode their names and values. Thus two facts that differ only in one of these optional fact or citation members have different identities (IDN-NAT-3). An export with none of the new optional members MUST keep its previous identities.
+
+### The optional table extension of admitted facts
+
+**ADP-FTB-1.** The application adapter profile `aavanam/admitted-facts-table/v1` is an optional extension of `aavanam/admitted-facts/v1`. It writes the admitted items of one document and reading pair as one table, with the evidence of each cell. It adds one selector profile (ADP-FTB-4), and it adds no kind, no field, no operation and no reason. Each record that it writes is a descriptor of `aavanam/base/v1`, and a store keeps the selector as opaque data (REL-SEL-2). Thus a store that supports only the base profile keeps and reads these records. ADP-FACT-1, ADP-FACT-2 and ADP-FACT-5 apply with no change. ADP-FACT-3 and ADP-FACT-4 apply with the changes in ADP-FTB-3 and ADP-FTB-5. An adapter of ADP-FACT-1 to ADP-FACT-5 does not need this extension.
+
+**ADP-FTB-2.** The application supplies a table declaration. It is an I-JSON object with these fields and no other field:
+
+1. `key`: a nonempty string, the name of the key column.
+2. `columns`: a list of one or more nonempty strings, the names of the value columns. No name occurs two times, and no name is the value of `key`.
+3. `rows`: a list of one or more key values, in the order of the table. Each key value is a nonempty string or a number. No two key values are equal (DAT-TBL-2).
+4. `cells`: a list of objects with `row`, `column` and `item`, and no other field. `row` is equal to a value in `rows`, and `column` is a value in `columns`. `item` is the position of an admitted item in the supplied list, an integer of 0 or more.
+
+Each pair of a key value and a value column MUST have exactly one object in `cells`. Each admitted item MUST have one or more objects in `cells`. The value of an item MUST NOT be null. If the declaration or an item does not agree with this clause, the adapter MUST refuse the pair, and it MUST NOT write any records (ADP-FACT-2). Thus the table has no value cell with no evidence, two items for one cell are refused, and the adapter drops no admitted item. The adapter MUST NOT infer a key value or a column from the `field` of an item.
+
+**ADP-FTB-3.** The adapter MUST write one `schema` with the `schema_profile` `aavanam/admitted-facts-table/v1`. Its payload is the RFC 8785 form of an object with the members `columns` and `key`, the values of the table. The adapter MUST write one `data-resource` with an `aavanam/table/v1` payload. The columns are the key column and then the value columns, and the key is the key column. The rows are the key values of the declaration, in that order. The value of a value cell is the value of its item, with its JSON type (ADP-FACT-1). The BindingSet binds this one resource. ADP-FACT-3 gives the overlay, the unit and the serving snapshot.
+
+**ADP-FTB-4.** The selector profile `aavanam/table-cell/v1` names one cell of an `aavanam/table/v1` table. Its fields are `selector_profile`, `row` and `column`, and no other field. `row` is an object with one member for each column of the table key: the member name is the column name, and the member value is the key value. `column` is the name of a column that is not in the table key. The selector uses the key value and not the position of the row, so the order of the rows does not change it. No store operation applies this profile (CRD-SEL-1, CRD-SEL-2).
+
+**ADP-FTB-5.** For each object in `cells`, the adapter MUST write one `evidence` record. `subject` is the table resource, and `subject_selector` is an `aavanam/table-cell/v1` selector of the cell. ADP-FACT-4 gives the source, the reading, the excerpt, the other fields of the record and its `native-mapping`. The native identity MUST also encode the key value and the value column. Thus an item that gives two cells gives two records with different identities (IDN-NAT-3). The key value comes from the application. The adapter MUST NOT write an evidence record for a key cell, and a consumer MUST NOT read the evidence of a row as evidence of its key value.
+
+**ADP-FTB-6.** A cell evidence helper is an application function. It takes a read context, a data resource, a `row` in the form of ADP-FTB-4 and optionally a `column`. It MUST call `evidence` with the resource as `subject` (REL-EVD-1) and read each support record. If a call or a read does not give status `ok`, the helper MUST give its status and reasons, and no items. If not, the helper MUST give these items and no other item:
+
+1. The support item of each record whose `subject_selector` has the profile `aavanam/table-cell/v1`, a `row` equal to the requested `row`, and the requested `column` if the request has one. Two rows are equal if their canonical forms are equal (DAT-TBL-2). The item also has `column` and `supports`, the values of the selector and of the record.
+2. Each withdrawal item that targets one of these records (REL-EVD-3).
+
+A record with no `subject_selector`, or with a different selector profile, gives no item. An empty list with status `ok` states only that the read context has no evidence of the cell or the row. It does not state that the row exists in the table, and a consumer reads the value with `query_data`.
 
 ### A neutral example
 
