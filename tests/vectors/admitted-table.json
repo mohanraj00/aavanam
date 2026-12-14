@@ -1,0 +1,1232 @@
+{
+ "base": {
+  "page": "Room fees for one hour\nCafé room: weekday 12, weekend 18\nMusic room: weekday 20, weekend 26\nReading room: weekday 12, weekend 15.5\n",
+  "items": [
+   {
+    "field": "Café room weekday",
+    "value": 12,
+    "document_digest": "sha256:5e840ca00d533d07adb3d835fc9955f94e82509fccaca98541e3c5a76ac78e85",
+    "text_digest": "sha256:5e840ca00d533d07adb3d835fc9955f94e82509fccaca98541e3c5a76ac78e85",
+    "span": {
+     "start": 34,
+     "end": 44
+    },
+    "receipt_digest": "sha256:896a195d6ebb267bc8fde8b624d04508cd3bd0d076c4cfeb5f0c489f6aafb5fa"
+   },
+   {
+    "field": "Café room weekend",
+    "value": 18,
+    "document_digest": "sha256:5e840ca00d533d07adb3d835fc9955f94e82509fccaca98541e3c5a76ac78e85",
+    "text_digest": "sha256:5e840ca00d533d07adb3d835fc9955f94e82509fccaca98541e3c5a76ac78e85",
+    "span": {
+     "start": 46,
+     "end": 56
+    },
+    "receipt_digest": "sha256:12db0d23cfa5d897b79d495f1a3447ecc9e8166b56cfaa263b1861d36a787b9c"
+   },
+   {
+    "field": "Music room weekday",
+    "value": 20,
+    "document_digest": "sha256:5e840ca00d533d07adb3d835fc9955f94e82509fccaca98541e3c5a76ac78e85",
+    "text_digest": "sha256:5e840ca00d533d07adb3d835fc9955f94e82509fccaca98541e3c5a76ac78e85",
+    "span": {
+     "start": 69,
+     "end": 79
+    },
+    "receipt_digest": "sha256:0305a86de041e9a5047880429e64e202e7d63275b9dc91878f9261557889945a"
+   },
+   {
+    "field": "Music room weekend",
+    "value": 26,
+    "document_digest": "sha256:5e840ca00d533d07adb3d835fc9955f94e82509fccaca98541e3c5a76ac78e85",
+    "text_digest": "sha256:5e840ca00d533d07adb3d835fc9955f94e82509fccaca98541e3c5a76ac78e85",
+    "span": {
+     "start": 81,
+     "end": 91
+    },
+    "receipt_digest": "sha256:2ac09e38843df22a6e15966d4301387e99e14ee6b905a32e81c6182f693e5183"
+   },
+   {
+    "field": "Reading room weekday",
+    "value": 12,
+    "document_digest": "sha256:5e840ca00d533d07adb3d835fc9955f94e82509fccaca98541e3c5a76ac78e85",
+    "text_digest": "sha256:5e840ca00d533d07adb3d835fc9955f94e82509fccaca98541e3c5a76ac78e85",
+    "span": {
+     "start": 106,
+     "end": 116
+    },
+    "receipt_digest": "sha256:948d355b2434457c814991a0b0b38067560d08d7861d5575928f9d321ff4287e"
+   },
+   {
+    "field": "Reading room weekend",
+    "value": 15.5,
+    "document_digest": "sha256:5e840ca00d533d07adb3d835fc9955f94e82509fccaca98541e3c5a76ac78e85",
+    "text_digest": "sha256:5e840ca00d533d07adb3d835fc9955f94e82509fccaca98541e3c5a76ac78e85",
+    "span": {
+     "start": 118,
+     "end": 130
+    },
+    "receipt_digest": "sha256:093c364879b5bddd536c45609fb0f58c35962bdf9b0a11754abd31103225f767"
+   }
+  ],
+  "table": {
+   "key": "room",
+   "columns": [
+    "weekday",
+    "weekend"
+   ],
+   "rows": [
+    "Reading room",
+    "Café room",
+    "Music room"
+   ],
+   "cells": [
+    {
+     "row": "Café room",
+     "column": "weekday",
+     "item": 0
+    },
+    {
+     "row": "Café room",
+     "column": "weekend",
+     "item": 1
+    },
+    {
+     "row": "Music room",
+     "column": "weekday",
+     "item": 2
+    },
+    {
+     "row": "Music room",
+     "column": "weekend",
+     "item": 3
+    },
+    {
+     "row": "Reading room",
+     "column": "weekday",
+     "item": 4
+    },
+    {
+     "row": "Reading room",
+     "column": "weekend",
+     "item": 5
+    }
+   ]
+  }
+ },
+ "cells": [
+  {
+   "row": {
+    "room": "Café room"
+   },
+   "column": "weekday",
+   "excerpt": "weekday 12",
+   "bytes": [
+    35,
+    45
+   ]
+  },
+  {
+   "row": {
+    "room": "Café room"
+   },
+   "column": "weekend",
+   "excerpt": "weekend 18",
+   "bytes": [
+    47,
+    57
+   ]
+  },
+  {
+   "row": {
+    "room": "Music room"
+   },
+   "column": "weekday",
+   "excerpt": "weekday 20",
+   "bytes": [
+    70,
+    80
+   ]
+  },
+  {
+   "row": {
+    "room": "Music room"
+   },
+   "column": "weekend",
+   "excerpt": "weekend 26",
+   "bytes": [
+    82,
+    92
+   ]
+  },
+  {
+   "row": {
+    "room": "Reading room"
+   },
+   "column": "weekday",
+   "excerpt": "weekday 12",
+   "bytes": [
+    107,
+    117
+   ]
+  },
+  {
+   "row": {
+    "room": "Reading room"
+   },
+   "column": "weekend",
+   "excerpt": "weekend 15.5",
+   "bytes": [
+    119,
+    131
+   ]
+  }
+ ],
+ "vectors": [
+  {
+   "id": "table",
+   "clauses": [
+    "ADP-FTB-2",
+    "ADP-FTB-3",
+    "ADP-FTB-5"
+   ],
+   "provenance": {
+    "type": "spec",
+    "note": "Each of the 6 cells has one item. The rows have the order of the declaration, not of the items."
+   },
+   "changes": [],
+   "expect": "ok",
+   "rows": [
+    {
+     "room": "Reading room",
+     "weekday": 12,
+     "weekend": 15.5
+    },
+    {
+     "room": "Café room",
+     "weekday": 12,
+     "weekend": 18
+    },
+    {
+     "room": "Music room",
+     "weekday": 20,
+     "weekend": 26
+    }
+   ],
+   "evidence": 6
+  },
+  {
+   "id": "one-item-for-two-cells",
+   "clauses": [
+    "ADP-FTB-2",
+    "ADP-FTB-5"
+   ],
+   "provenance": {
+    "type": "spec",
+    "note": "The item of the cafe weekday also gives the reading room weekday. Each of the two cells has its own record."
+   },
+   "changes": [
+    {
+     "path": [
+      "items",
+      4
+     ],
+     "remove": true
+    },
+    {
+     "path": [
+      "table",
+      "cells",
+      4,
+      "item"
+     ],
+     "set": 0
+    },
+    {
+     "path": [
+      "table",
+      "cells",
+      5,
+      "item"
+     ],
+     "set": 4
+    }
+   ],
+   "expect": "ok",
+   "rows": [
+    {
+     "room": "Reading room",
+     "weekday": 12,
+     "weekend": 15.5
+    },
+    {
+     "room": "Café room",
+     "weekday": 12,
+     "weekend": 18
+    },
+    {
+     "room": "Music room",
+     "weekday": 20,
+     "weekend": 26
+    }
+   ],
+   "evidence": 6
+  },
+  {
+   "id": "number-keys",
+   "clauses": [
+    "ADP-FTB-2",
+    "ADP-FTB-3"
+   ],
+   "provenance": {
+    "type": "spec",
+    "note": "A key value can be a number."
+   },
+   "changes": [
+    {
+     "path": [
+      "table",
+      "rows"
+     ],
+     "set": [
+      3,
+      1,
+      2
+     ]
+    },
+    {
+     "path": [
+      "table",
+      "cells",
+      0,
+      "row"
+     ],
+     "set": 1
+    },
+    {
+     "path": [
+      "table",
+      "cells",
+      1,
+      "row"
+     ],
+     "set": 1
+    },
+    {
+     "path": [
+      "table",
+      "cells",
+      2,
+      "row"
+     ],
+     "set": 2
+    },
+    {
+     "path": [
+      "table",
+      "cells",
+      3,
+      "row"
+     ],
+     "set": 2
+    },
+    {
+     "path": [
+      "table",
+      "cells",
+      4,
+      "row"
+     ],
+     "set": 3
+    },
+    {
+     "path": [
+      "table",
+      "cells",
+      5,
+      "row"
+     ],
+     "set": 3
+    }
+   ],
+   "expect": "ok",
+   "rows": [
+    {
+     "room": 3,
+     "weekday": 12,
+     "weekend": 15.5
+    },
+    {
+     "room": 1,
+     "weekday": 12,
+     "weekend": 18
+    },
+    {
+     "room": 2,
+     "weekday": 20,
+     "weekend": 26
+    }
+   ],
+   "evidence": 6
+  },
+  {
+   "id": "text-value",
+   "clauses": [
+    "ADP-FTB-3"
+   ],
+   "provenance": {
+    "type": "spec",
+    "note": "A string value stays a string (ADP-FACT-1)."
+   },
+   "changes": [
+    {
+     "path": [
+      "items",
+      1,
+      "value"
+     ],
+     "set": "18"
+    }
+   ],
+   "expect": "ok",
+   "rows": [
+    {
+     "room": "Reading room",
+     "weekday": 12,
+     "weekend": 15.5
+    },
+    {
+     "room": "Café room",
+     "weekday": 12,
+     "weekend": "18"
+    },
+    {
+     "room": "Music room",
+     "weekday": 20,
+     "weekend": 26
+    }
+   ],
+   "evidence": 6
+  },
+  {
+   "id": "missing-item",
+   "clauses": [
+    "ADP-FTB-2"
+   ],
+   "provenance": {
+    "type": "spec",
+    "note": "One cell has no object in cells, and its item is not in the list."
+   },
+   "changes": [
+    {
+     "path": [
+      "items",
+      5
+     ],
+     "remove": true
+    },
+    {
+     "path": [
+      "table",
+      "cells",
+      5
+     ],
+     "remove": true
+    }
+   ],
+   "expect": "refused",
+   "pair": "table"
+  },
+  {
+   "id": "cell-with-no-item",
+   "clauses": [
+    "ADP-FTB-2"
+   ],
+   "provenance": {
+    "type": "spec",
+    "note": "The item position of a cell is after the end of the list."
+   },
+   "changes": [
+    {
+     "path": [
+      "items",
+      5
+     ],
+     "remove": true
+    }
+   ],
+   "expect": "refused",
+   "pair": "table"
+  },
+  {
+   "id": "unused-item",
+   "clauses": [
+    "ADP-FTB-2"
+   ],
+   "provenance": {
+    "type": "spec",
+    "note": "One admitted item has no cell, because its cell names a different item."
+   },
+   "changes": [
+    {
+     "path": [
+      "table",
+      "cells",
+      4,
+      "item"
+     ],
+     "set": 0
+    }
+   ],
+   "expect": "refused",
+   "pair": "one-item-for-two-cells"
+  },
+  {
+   "id": "two-items-for-one-cell",
+   "clauses": [
+    "ADP-FTB-2"
+   ],
+   "provenance": {
+    "type": "spec",
+    "note": "Two objects of cells name the same cell, with different items."
+   },
+   "changes": [
+    {
+     "path": [
+      "table",
+      "cells"
+     ],
+     "append": {
+      "row": "Music room",
+      "column": "weekday",
+      "item": 3
+     }
+    }
+   ],
+   "expect": "refused",
+   "pair": "table"
+  },
+  {
+   "id": "two-used-items-for-one-cell",
+   "clauses": [
+    "ADP-FTB-2"
+   ],
+   "provenance": {
+    "type": "spec",
+    "note": "Two objects of cells name the same cell, and each item also gives a different cell. Thus no item is unused."
+   },
+   "changes": [
+    {
+     "path": [
+      "items",
+      4
+     ],
+     "remove": true
+    },
+    {
+     "path": [
+      "table",
+      "cells",
+      4,
+      "item"
+     ],
+     "set": 0
+    },
+    {
+     "path": [
+      "table",
+      "cells",
+      5,
+      "item"
+     ],
+     "set": 4
+    },
+    {
+     "path": [
+      "table",
+      "cells"
+     ],
+     "append": {
+      "row": "Reading room",
+      "column": "weekday",
+      "item": 1
+     }
+    }
+   ],
+   "expect": "refused",
+   "pair": "one-item-for-two-cells"
+  },
+  {
+   "id": "one-cell-two-times",
+   "clauses": [
+    "ADP-FTB-2"
+   ],
+   "provenance": {
+    "type": "spec",
+    "note": "Two objects of cells are equal."
+   },
+   "changes": [
+    {
+     "path": [
+      "table",
+      "cells"
+     ],
+     "append": {
+      "row": "Music room",
+      "column": "weekday",
+      "item": 2
+     }
+    }
+   ],
+   "expect": "refused",
+   "pair": "table"
+  },
+  {
+   "id": "wrong-span",
+   "clauses": [
+    "ADP-FACT-2"
+   ],
+   "provenance": {
+    "type": "spec",
+    "note": "One span ends after the reading."
+   },
+   "changes": [
+    {
+     "path": [
+      "items",
+      2,
+      "span",
+      "end"
+     ],
+     "set": 132
+    }
+   ],
+   "expect": "refused",
+   "pair": "table"
+  },
+  {
+   "id": "wrong-text-digest",
+   "clauses": [
+    "ADP-FACT-2"
+   ],
+   "provenance": {
+    "type": "spec",
+    "note": "One item has the digest of a different reading."
+   },
+   "changes": [
+    {
+     "path": [
+      "items",
+      2,
+      "text_digest"
+     ],
+     "set": "sha256:d9298a10d1b0735837dc4bd85dac641b0f3cef27a47e5d53a54f2f3f5b2fcffa"
+    }
+   ],
+   "expect": "refused",
+   "pair": "table"
+  },
+  {
+   "id": "wrong-document-digest",
+   "clauses": [
+    "ADP-FACT-2"
+   ],
+   "provenance": {
+    "type": "spec",
+    "note": "One item has the digest of a different document."
+   },
+   "changes": [
+    {
+     "path": [
+      "items",
+      2,
+      "document_digest"
+     ],
+     "set": "sha256:d9298a10d1b0735837dc4bd85dac641b0f3cef27a47e5d53a54f2f3f5b2fcffa"
+    }
+   ],
+   "expect": "refused",
+   "pair": "table"
+  },
+  {
+   "id": "null-value",
+   "clauses": [
+    "ADP-FTB-2"
+   ],
+   "provenance": {
+    "type": "spec",
+    "note": "An item has no value, so its cell has none."
+   },
+   "changes": [
+    {
+     "path": [
+      "items",
+      2,
+      "value"
+     ],
+     "set": null
+    }
+   ],
+   "expect": "refused",
+   "pair": "table"
+  },
+  {
+   "id": "two-equal-rows",
+   "clauses": [
+    "ADP-FTB-2"
+   ],
+   "provenance": {
+    "type": "spec",
+    "note": "Two key values are equal."
+   },
+   "changes": [
+    {
+     "path": [
+      "table",
+      "rows"
+     ],
+     "append": "Music room"
+    }
+   ],
+   "expect": "refused",
+   "pair": "table"
+  },
+  {
+   "id": "two-equal-number-rows",
+   "clauses": [
+    "ADP-FTB-2",
+    "DAT-TBL-2"
+   ],
+   "provenance": {
+    "type": "spec",
+    "note": "1 and 1.0 are equal by their canonical forms."
+   },
+   "changes": [
+    {
+     "path": [
+      "table",
+      "rows"
+     ],
+     "set": [
+      3,
+      1,
+      2
+     ]
+    },
+    {
+     "path": [
+      "table",
+      "cells",
+      0,
+      "row"
+     ],
+     "set": 1
+    },
+    {
+     "path": [
+      "table",
+      "cells",
+      1,
+      "row"
+     ],
+     "set": 1
+    },
+    {
+     "path": [
+      "table",
+      "cells",
+      2,
+      "row"
+     ],
+     "set": 2
+    },
+    {
+     "path": [
+      "table",
+      "cells",
+      3,
+      "row"
+     ],
+     "set": 2
+    },
+    {
+     "path": [
+      "table",
+      "cells",
+      4,
+      "row"
+     ],
+     "set": 3
+    },
+    {
+     "path": [
+      "table",
+      "cells",
+      5,
+      "row"
+     ],
+     "set": 3
+    },
+    {
+     "path": [
+      "table",
+      "rows"
+     ],
+     "set": [
+      3,
+      1,
+      2,
+      1.0
+     ]
+    }
+   ],
+   "expect": "refused",
+   "pair": "number-keys"
+  },
+  {
+   "id": "row-with-no-cells",
+   "clauses": [
+    "ADP-FTB-2"
+   ],
+   "provenance": {
+    "type": "spec",
+    "note": "A row has no object in cells."
+   },
+   "changes": [
+    {
+     "path": [
+      "table",
+      "rows"
+     ],
+     "append": "Garden room"
+    }
+   ],
+   "expect": "refused",
+   "pair": "table"
+  },
+  {
+   "id": "unknown-row",
+   "clauses": [
+    "ADP-FTB-2"
+   ],
+   "provenance": {
+    "type": "spec",
+    "note": "A cell names a row that is not in rows."
+   },
+   "changes": [
+    {
+     "path": [
+      "table",
+      "cells",
+      0,
+      "row"
+     ],
+     "set": "Garden room"
+    }
+   ],
+   "expect": "refused",
+   "pair": "table"
+  },
+  {
+   "id": "unknown-column",
+   "clauses": [
+    "ADP-FTB-2"
+   ],
+   "provenance": {
+    "type": "spec",
+    "note": "A cell names a column that is not in columns."
+   },
+   "changes": [
+    {
+     "path": [
+      "table",
+      "cells",
+      0,
+      "column"
+     ],
+     "set": "holiday"
+    }
+   ],
+   "expect": "refused",
+   "pair": "table"
+  },
+  {
+   "id": "key-column-as-value-column",
+   "clauses": [
+    "ADP-FTB-2"
+   ],
+   "provenance": {
+    "type": "spec",
+    "note": "The key column is also a value column."
+   },
+   "changes": [
+    {
+     "path": [
+      "table",
+      "columns"
+     ],
+     "set": [
+      "weekday",
+      "weekend",
+      "room"
+     ]
+    }
+   ],
+   "expect": "refused",
+   "pair": "table"
+  },
+  {
+   "id": "two-equal-columns",
+   "clauses": [
+    "ADP-FTB-2"
+   ],
+   "provenance": {
+    "type": "spec",
+    "note": "A column name occurs two times."
+   },
+   "changes": [
+    {
+     "path": [
+      "table",
+      "columns"
+     ],
+     "set": [
+      "weekday",
+      "weekend",
+      "weekend"
+     ]
+    }
+   ],
+   "expect": "refused",
+   "pair": "table"
+  },
+  {
+   "id": "no-rows",
+   "clauses": [
+    "ADP-FTB-2"
+   ],
+   "provenance": {
+    "type": "spec",
+    "note": "The table has no rows and no cells."
+   },
+   "changes": [
+    {
+     "path": [
+      "table",
+      "rows"
+     ],
+     "set": []
+    },
+    {
+     "path": [
+      "table",
+      "cells"
+     ],
+     "set": []
+    }
+   ],
+   "expect": "refused",
+   "pair": "table"
+  },
+  {
+   "id": "null-key-value",
+   "clauses": [
+    "ADP-FTB-2"
+   ],
+   "provenance": {
+    "type": "spec",
+    "note": "A key value is null."
+   },
+   "changes": [
+    {
+     "path": [
+      "table",
+      "rows",
+      1
+     ],
+     "set": null
+    },
+    {
+     "path": [
+      "table",
+      "cells",
+      0,
+      "row"
+     ],
+     "set": null
+    },
+    {
+     "path": [
+      "table",
+      "cells",
+      1,
+      "row"
+     ],
+     "set": null
+    }
+   ],
+   "expect": "refused",
+   "pair": "table"
+  },
+  {
+   "id": "boolean-key-value",
+   "clauses": [
+    "ADP-FTB-2"
+   ],
+   "provenance": {
+    "type": "spec",
+    "note": "A boolean is not a string or a number."
+   },
+   "changes": [
+    {
+     "path": [
+      "table",
+      "rows"
+     ],
+     "set": [
+      3,
+      1,
+      2
+     ]
+    },
+    {
+     "path": [
+      "table",
+      "cells",
+      0,
+      "row"
+     ],
+     "set": 1
+    },
+    {
+     "path": [
+      "table",
+      "cells",
+      1,
+      "row"
+     ],
+     "set": 1
+    },
+    {
+     "path": [
+      "table",
+      "cells",
+      2,
+      "row"
+     ],
+     "set": 2
+    },
+    {
+     "path": [
+      "table",
+      "cells",
+      3,
+      "row"
+     ],
+     "set": 2
+    },
+    {
+     "path": [
+      "table",
+      "cells",
+      4,
+      "row"
+     ],
+     "set": 3
+    },
+    {
+     "path": [
+      "table",
+      "cells",
+      5,
+      "row"
+     ],
+     "set": 3
+    },
+    {
+     "path": [
+      "table",
+      "rows",
+      1
+     ],
+     "set": true
+    },
+    {
+     "path": [
+      "table",
+      "cells",
+      0,
+      "row"
+     ],
+     "set": true
+    },
+    {
+     "path": [
+      "table",
+      "cells",
+      1,
+      "row"
+     ],
+     "set": true
+    }
+   ],
+   "expect": "refused",
+   "pair": "number-keys"
+  },
+  {
+   "id": "boolean-item-position",
+   "clauses": [
+    "ADP-FTB-2"
+   ],
+   "provenance": {
+    "type": "spec",
+    "note": "true is not an integer."
+   },
+   "changes": [
+    {
+     "path": [
+      "table",
+      "cells",
+      1,
+      "item"
+     ],
+     "set": true
+    }
+   ],
+   "expect": "refused",
+   "pair": "table"
+  },
+  {
+   "id": "negative-item-position",
+   "clauses": [
+    "ADP-FTB-2"
+   ],
+   "provenance": {
+    "type": "spec",
+    "note": "A position is 0 or more."
+   },
+   "changes": [
+    {
+     "path": [
+      "table",
+      "cells",
+      5,
+      "item"
+     ],
+     "set": -1
+    }
+   ],
+   "expect": "refused",
+   "pair": "table"
+  },
+  {
+   "id": "extra-field-of-the-declaration",
+   "clauses": [
+    "ADP-FTB-2"
+   ],
+   "provenance": {
+    "type": "spec",
+    "note": "The declaration has a field that is not in the clause."
+   },
+   "changes": [
+    {
+     "path": [
+      "table",
+      "unit"
+     ],
+     "set": "USD"
+    }
+   ],
+   "expect": "refused",
+   "pair": "table"
+  },
+  {
+   "id": "extra-field-of-a-cell",
+   "clauses": [
+    "ADP-FTB-2"
+   ],
+   "provenance": {
+    "type": "spec",
+    "note": "A cell has a field that is not in the clause."
+   },
+   "changes": [
+    {
+     "path": [
+      "table",
+      "cells",
+      0,
+      "value"
+     ],
+     "set": 12
+    }
+   ],
+   "expect": "refused",
+   "pair": "table"
+  }
+ ],
+ "reads": [
+  {
+   "id": "one-cell",
+   "row": {
+    "room": "Reading room"
+   },
+   "column": "weekend",
+   "excerpts": {
+    "weekend": "weekend 15.5"
+   }
+  },
+  {
+   "id": "same-value-in-a-different-row",
+   "row": {
+    "room": "Café room"
+   },
+   "column": "weekday",
+   "excerpts": {
+    "weekday": "weekday 12"
+   }
+  },
+  {
+   "id": "one-row",
+   "row": {
+    "room": "Music room"
+   },
+   "column": null,
+   "excerpts": {
+    "weekday": "weekday 20",
+    "weekend": "weekend 26"
+   }
+  },
+  {
+   "id": "no-row",
+   "row": {
+    "room": "Garden room"
+   },
+   "column": null,
+   "excerpts": {}
+  },
+  {
+   "id": "no-column",
+   "row": {
+    "room": "Music room"
+   },
+   "column": "holiday",
+   "excerpts": {}
+  },
+  {
+   "id": "key-cell",
+   "row": {
+    "room": "Music room"
+   },
+   "column": "room",
+   "excerpts": {}
+  },
+  {
+   "id": "different-key-column",
+   "row": {
+    "hall": "Music room"
+   },
+   "column": null,
+   "excerpts": {}
+  }
+ ]
+}

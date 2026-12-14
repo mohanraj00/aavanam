@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Add the optional table extension of admitted facts (ADP-FTB-1 to ADP-FTB-6, #325). `aavanam.admitted_table.put_admitted_table` writes the admitted facts of one document as one table, with one `evidence` record for each value cell. It refuses a table with a cell that has no fact, or with two facts for one cell. `cell_evidence` gives the evidence of one row or of one cell. The new selector profile `aavanam/table-cell/v1` names a cell by its key value and its column, and a store keeps it as opaque data. The base profile, the stores and the one-row form of ADP-FACT-3 do not change. The example [examples/room_fees.py](examples/room_fees.py) shows the two functions.
+
 ## 1.3.0 (2026-12-08)
 
 - Add the index method `aavanam/supplied-vectors/v1` to the retrieval index profile (document 24, IDX-VEC-1 to IDX-VEC-6, #287, PR 294). An application makes one vector of 8-bit integers for each unit and writes them in the new field `vectors` of a `retrieval-index`. `semantic_search` takes the new fields `vector` and `model`, and the new reason is `index_query_mismatch`. The store runs no model. The profile is at minor version 1. The Python reference store, the Go backend, the Go device store (PR 296) and the browser reader (PR 297) have the method.
