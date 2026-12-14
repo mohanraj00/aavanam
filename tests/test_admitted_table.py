@@ -154,6 +154,16 @@ class AdmittedTableTest(unittest.TestCase):
         self.assertEqual(self.evidence(context, resource, {'room': '1'}), [])
         self.assertEqual(self.evidence(context, resource, {'room': True}), [])
 
+    def test_a_row_with_a_number_that_a_double_cannot_keep_is_refused(self):  # ADP-FTB-4, ADP-FTB-6
+        changes = [{'path': ['table', 'rows'], 'set': [2**53, 1, 2]}]
+        for number, key in enumerate([1, 1, 2, 2, 2**53, 2**53]):
+            changes.append({'path': ['table', 'cells', number, 'row'], 'set': key})
+        serving, evidence, resource = self.put(apply(DATA['base'], changes))
+        context = self.open(serving, evidence)
+        self.assertEqual(len(self.evidence(context, resource, {'room': 2**53})), 2)
+        with self.assertRaises(ValueError):
+            cell_evidence(self.store, context, resource, {'room': 2**53 + 1})
+
     def test_an_unknown_resource_gives_the_status_of_evidence(self):  # ADP-FTB-6, REL-EVD-1
         serving, evidence, _ = self.put(DATA['base'])
         result = cell_evidence(self.store, self.open(serving, evidence), 'sha256:' + '0' * 64, {'room': 'Music room'})

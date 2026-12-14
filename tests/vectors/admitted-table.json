@@ -784,6 +784,85 @@
    "pair": "number-keys"
   },
   {
+   "id": "number-key-that-a-double-cannot-keep",
+   "clauses": [
+    "ADP-FTB-2"
+   ],
+   "provenance": {
+    "type": "spec",
+    "note": "9007199254740993 is not I-JSON. Its canonical form is 9007199254740992, a different key."
+   },
+   "changes": [
+    {
+     "path": [
+      "table",
+      "rows"
+     ],
+     "set": [
+      9007199254740993,
+      1,
+      2
+     ]
+    },
+    {
+     "path": [
+      "table",
+      "cells",
+      0,
+      "row"
+     ],
+     "set": 1
+    },
+    {
+     "path": [
+      "table",
+      "cells",
+      1,
+      "row"
+     ],
+     "set": 1
+    },
+    {
+     "path": [
+      "table",
+      "cells",
+      2,
+      "row"
+     ],
+     "set": 2
+    },
+    {
+     "path": [
+      "table",
+      "cells",
+      3,
+      "row"
+     ],
+     "set": 2
+    },
+    {
+     "path": [
+      "table",
+      "cells",
+      4,
+      "row"
+     ],
+     "set": 9007199254740993
+    },
+    {
+     "path": [
+      "table",
+      "cells",
+      5,
+      "row"
+     ],
+     "set": 9007199254740993
+    }
+   ],
+   "expect": "refused",
+   "pair": "number-keys"
+  },
+  {
    "id": "row-with-no-cells",
    "clauses": [
     "ADP-FTB-2"

@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from .admitted import _Batch, _citations, _collections, _integer, _items, _name
-from .jsontext import canonical, digest
+from .jsontext import canonical, digest, is_ijson
 from .store import COVERAGE, Store
 
 PROFILE = 'aavanam/admitted-facts-table/v1'
@@ -10,13 +10,15 @@ CELL = 'aavanam/table-cell/v1'
 
 
 def _key_value(value) -> bool:
-    return _name(value) or (isinstance(value, (int, float)) and not isinstance(value, bool) and value == value)
+    return _name(value) or (isinstance(value, (int, float)) and not isinstance(value, bool))
 
 
 def _cells(table, items: list) -> dict[tuple[str, str], int]:
     """Check the declaration (ADP-FTB-2). Return the item position of each cell."""
     if not isinstance(table, dict) or set(table) != {'key', 'columns', 'rows', 'cells'}:
         raise ValueError('the table declaration needs key, columns, rows and cells')
+    if not is_ijson(table):  # the canonical form changes a number that a double cannot keep
+        raise ValueError('the table declaration must be I-JSON')
     key, columns, rows, cells = table['key'], table['columns'], table['rows'], table['cells']
     if not _name(key) or not isinstance(columns, list) or not columns or not all(_name(c) for c in columns):
         raise ValueError('the key and the value columns need names')
@@ -24,8 +26,8 @@ def _cells(table, items: list) -> dict[tuple[str, str], int]:
         raise ValueError('a column name occurs two times')
     if not isinstance(rows, list) or not rows or not all(_key_value(r) for r in rows):
         raise ValueError('each key value is a nonempty string or a number')
-    names = [canonical(r) for r in rows]
-    if len(set(names)) != len(names):
+    names = {canonical(r) for r in rows}
+    if len(names) != len(rows):
         raise ValueError('two key values are equal')
     if not isinstance(cells, list):
         raise ValueError('the cells must be a list')
@@ -122,6 +124,8 @@ def cell_evidence(store, context: str, resource: str, row: dict, column: str | N
     `row` is the key of the row, for example `{'room': 'Music room'}`. Each support item also has
     its `column` and `supports`, the excerpt. A result with no items has no evidence in the context.
     """
+    if not is_ijson(row):
+        raise ValueError('the row must be I-JSON')
     result = store.call('evidence', {'context': context, 'subject': resource})
     if result['status'] != 'ok':
         return {**result, 'items': []}
