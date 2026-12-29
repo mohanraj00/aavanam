@@ -119,6 +119,7 @@ A changed byte is a new object, so a new table means a new snapshot. A context t
 - [docs/how-to/update-a-device.md](docs/how-to/update-a-device.md): update a device with more than one bundle, and read the last complete set after a restart.
 - [docs/how-to/search-with-vectors.md](docs/how-to/search-with-vectors.md): search with the vectors of an embedding model that your script runs, on a server and on a device.
 - [docs/how-to/write-from-python.md](docs/how-to/write-from-python.md): write the producer section of a server from Python, through the write socket.
+- [docs/how-to/read-from-python.md](docs/how-to/read-from-python.md): read the content of a server from Python, through the read socket.
 - [docs/operations/rotate_statement_keys.md](docs/operations/rotate_statement_keys.md): sign a bundle, and make a device store refuse a bundle that the holder of a signing key did not release.
 - [SPEC.md](SPEC.md): the specification and its 27 contract documents.
 - [examples/](examples/README.md): complete examples, from a clean install of the package.
