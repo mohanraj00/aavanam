@@ -296,6 +296,7 @@ The Go tools read a tag `v1.X.Y` as a promise of compatibility for each exported
 | `reference/device` | Stable | The device store: `Create`, `Open`, `OpenReadOnly` and the methods of `Store` |
 | `backend/core/check`, `backend/core/text` | Experimental | Operations of the core that `reference/device` also uses. `ops.Store.Call` is their stable entry point |
 | `backend/core/memstore`, `backend/core/storagetest` | Experimental | A storage and a test suite for tests |
+| `backend/client` | Experimental | The Go client of the network read binding (#330). It checks each descriptor and each payload against its digest |
 | `backend/conformance` | Experimental | The line protocol between the runner and a driver |
 | `backend/bench/measure`, `backend/bench/suite`, `backend/bench/synth` | Experimental | The budget bench |
 
