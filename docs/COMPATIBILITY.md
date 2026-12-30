@@ -153,7 +153,7 @@ Minor version 25 adds the operation `read_many` (CRD-MANY-1 to CRD-MANY-6), the 
 - The new reason has the status `failed`, which each listing operation, `read` and `compare` can give in 1.0.0. A client treats a reason that it does not know by its status (NET-CMP-1).
 - The first listing in a read context takes more time, because it reads each descriptor of the context. The later listings do not make the check again.
 - The descriptors, the canonical form, the stored forms and the bundle forms do not change. No vector outcome of an earlier release changes.
-- The network read binding has `read_many` and the two fields of its limits from `api_minor` 4 (NET-SCP-1, NET-VER-1). This is a compatible change of `aavanam-read/v1` (NET-VER-2).
+- The network read binding has `read_many` and the three fields of its limits from `api_minor` 4 (NET-SCP-1, NET-VER-1). This is a compatible change of `aavanam-read/v1` (NET-VER-2).
 
 ### Minor version 26 adds the condition of a candidate on the heads of other collections
 

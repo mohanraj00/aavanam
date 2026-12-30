@@ -3,6 +3,7 @@ cannot express (CTX-CHK-1 to CTX-CHK-6, CRD-MANY-4, #331, #337)."""
 from __future__ import annotations
 
 import contextlib
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -111,6 +112,18 @@ class ContextCheckTest(unittest.TestCase):
         self.assertEqual(self.listing()['reasons'][0]['code'], 'context_expired')
         self.assertEqual(self.store.checks, {})
 
+    def test_a_context_that_ends_after_the_last_read_of_the_check_is_expired(self):
+        """Each descriptor agrees, but the context ended during the check. The check has no outcome (CTX-CHK-5)."""
+        agrees = self.store.agrees
+
+        def end(*a):
+            answer = agrees(*a)
+            self.store.db.execute('DELETE FROM contexts WHERE id = ?', (self.context,))
+            return answer
+        self.store.agrees = end
+        self.assertEqual(self.listing()['reasons'][0]['code'], 'context_expired')
+        self.assertEqual(self.store.checks, {})
+
     def test_a_member_with_no_descriptor_gives_an_item(self):
         self.store.db.execute('DELETE FROM objects WHERE ref = ?', (self.books['book:a'],))
         self.store.cache.clear()
@@ -170,7 +183,7 @@ class ContextCheckTest(unittest.TestCase):
 
 
 class ReadManyLimitTest(unittest.TestCase):
-    """The payload sum of CRD-MANY-4 at its exact limit, 16777216 bytes."""
+    """The payload sum and the descriptor sum of CRD-MANY-4 at their exact limit, 16777216 bytes."""
 
     def setUp(self):
         self.store = Store(debug=True)
@@ -188,6 +201,23 @@ class ReadManyLimitTest(unittest.TestCase):
         above = self.read([mib] * 16 + [byte])
         self.assertEqual((above['status'], [r['code'] for r in above['reasons']], above['items']), ('failed', ['incomplete_result'], []))
         self.assertEqual(self.read([mib] * 16 + [byte], descriptors_only=True)['status'], 'ok')
+
+    def test_the_descriptor_sum_counts_each_entry(self):
+        def note(size):  # an artifact whose canonical descriptor has `size` bytes
+            desc = {'descriptor_profile': BASE, 'kind': 'artifact', 'artifact_type': 'sample/document/v1', 'logical_id': '', 'payload': payload('z')[0]}
+            desc['logical_id'] = 'n' * (size - len(json.dumps(desc, separators=(',', ':'))))
+            return put_ref(self.store, desc, payload('z')[1])
+        notes = {'large': note(1 << 20), 'small': note(1 << 10)}
+        bset = put_ref(self.store, {'descriptor_profile': BASE, 'kind': 'binding-set', 'bindings': notes})
+        unit = put_ref(self.store, {'descriptor_profile': BASE, 'kind': 'knowledge-unit', 'binding_set': bset})
+        root = self.store.call('create_snapshot', {'collection': 'sample-library', 'units': [unit]})['items'][0]['ref']
+        self.context = self.store.call('open_context', {'roots': [root]})['context']
+        for only in (True, False):
+            with self.subTest(descriptors_only=only):
+                full = self.read([notes['large']] * 16, descriptors_only=only)
+                self.assertEqual((full['status'], len(full['items'])), ('ok', 16))
+                above = self.read([notes['large']] * 16 + [notes['small']], descriptors_only=only)
+                self.assertEqual((above['status'], [r['code'] for r in above['reasons']], above['items']), ('failed', ['incomplete_result'], []))
 
     def test_the_sum_does_not_count_an_item_that_is_not_ok(self):
         self.store.db.execute('DELETE FROM blobs WHERE digest = ?', (payload('y')[0]['digest'],))

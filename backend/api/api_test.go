@@ -245,7 +245,7 @@ func TestAbout(t *testing.T) {
 		`"operations":["close_context","compare","context_bundle","coverage","evidence","export","get","impact","item_history","list_items",` +
 		`"observations","open_context","publications","query_data","read","read_many","render","search","search_text","snapshot_changes","stale_inputs"],` +
 		`"profile":"aavanam/base/v1","profile_minor":` + strconv.Itoa(kinds.ProfileMinor) + // kinds_test checks the constant against SPEC.md
-		`,"read_many_max_payload_bytes":16777216,"read_many_max_refs":1000}`
+		`,"read_many_max_descriptor_bytes":16777216,"read_many_max_payload_bytes":16777216,"read_many_max_refs":1000}`
 	if status != 200 || kind != "application/json" || body != want {
 		t.Errorf("the description: HTTP %d %s\n got  %s\n want %s", status, kind, body, want)
 	}

@@ -474,6 +474,8 @@ reads/check-search-text-device
 reads/many-check-order
 reads/many-damaged
 reads/many-damaged-none-ok
+reads/many-descriptor-sum
+reads/many-descriptor-sum-ok
 reads/many-descriptors-ok
 reads/many-device-ok
 reads/many-device-unknown
@@ -587,12 +589,14 @@ redistribution/import-complete-ok
 redistribution/import-reexport-withheld-ok
 redistribution/import-withheld-dropped-refused
 redistribution/import-withheld-ok
+redistribution/many-deferred-damaged-parent
 redistribution/many-deferred-ok
 redistribution/many-deferred-refused
 redistribution/output-deferred-excerpt-ok
 redistribution/output-deferred-excerpt-refused
 redistribution/output-preexisting-deferred-ok
 redistribution/output-preexisting-deferred-refused
+redistribution/read-deferred-damaged-parent
 redistribution/read-deferred-descriptor-ok
 redistribution/read-deferred-descriptor-refused
 redistribution/write-deferred-excerpt-ok
