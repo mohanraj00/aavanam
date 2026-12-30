@@ -1,12 +1,16 @@
 # Aavanam constitution
 
-Version 2, 2026-11-09.
+Version 3, 2026-12-29.
 
 This document has authority over the specification.
 
 ## Purpose
 
 Aavanam is a versioned knowledge-store library. It keeps structured documents, typed data, opaque application rule companions, evidence and observations in immutable, citable snapshots. Each consumer reads the same exact inputs from one context.
+
+### The user store
+
+Aavanam can also have one separate profile, the user store. It keeps the changed records of one user. It is not a knowledge store. It has no snapshot. No snapshot, closure, read context, lock or bundle of a knowledge store contains its data.
 
 ### Consumers
 
@@ -29,17 +33,29 @@ Applications own their rule languages. Aavanam does not add a rule language. It 
 
 Access control and security policy are outside the current functional scope. A capability declaration states functional availability. It is not authentication.
 
+A user store can encrypt its bytes at rest with a key that the application supplies. The application owns the key, the access control and the deletion policy. This paragraph does not permit encryption of a knowledge store.
+
 ## Principles
 
 1. **Typed references are the only dependency source.** Each reference field has a permitted set of target kinds. Dependency indexes come from these fields. A second dependency list is not permitted.
 2. **Closed statuses.** Each result uses the closed status set in the spec. Unknown, missing, partial and unsupported never become values, defaults or success.
 3. **Exact before discovery.** Deterministic lookup returns exact typed values and selectors. Search and models never supply a fallback value.
-4. **Immutability.** A changed byte is a new object. Bindings, evidence, metadata, observations and generated outputs stay separate from source content.
+4. **Immutability.** A changed byte is a new object. Bindings, evidence, metadata, observations and generated outputs stay separate from source content. The one exception is the user store, as the section below says.
 5. **Declared completeness is labeled.** An input lock is complete over declared references. Aavanam does not prove semantic completeness, and its results say so.
 6. **Native identities stay.** The identities that a producer gives are kept with a checked mapping. Aavanam does not claim that different hash schemes are equal.
 7. **Uncertainty stays visible.** Coverage, omissions, unknown denominators and freshness are explicit observations in a stated scope.
-8. **Existing storage.** Do not build a database engine. An implementation uses existing storage. The reference implementation uses SQLite and immutable objects.
+8. **Existing storage.** Do not build a database engine. An implementation uses existing storage. The reference implementation uses SQLite and immutable objects. For the user store, it uses SQLite and revisions.
 9. **The reference implementation proves the spec.** The reference implementation in `src/` uses only the Python standard library and SQLite. Its purpose is to show that the spec can be built and that the conformance vectors pass. An implementation that integrates with a host application uses the tech spec of that application. It passes the same conformance vectors.
+
+### Revisions and the erase of a user store
+
+These rules replace principle 4 for a user store. Each other principle applies to it. A user store record is not a descriptor, so it adds no dependency source.
+
+- A write makes a new revision. The earlier revision stays readable until an erase.
+- An erase is the one change in place. It removes each value of one key. It also removes the content that the declared links connect to that key: the sources of a value, the keys that a request affects, and the revisions that a request wrote.
+- The application declares these links. The store does not find a link that the application did not declare, and its results do not claim more.
+- The store keeps the identity of each erased record with the mark `erased`. If a replay needs an erased value, the result says that the value is not available.
+- An erase applies to the store, to each later export and to a restore that uses the erase list. It does not apply to a copy that a person or an operator keeps outside the store, for example an older backup, or storage that a database did not use again.
 
 ## Evidence
 
@@ -80,6 +96,10 @@ Change this constitution when the owner changes direction or evidence changes a 
 Change the governance block only with a new version of the template in `mohanraj00/.github`.
 
 ## Version log
+
+### Version 3, 2026-12-29
+
+Permit a separate user store profile: its purpose, its boundary for encryption, an exception to principle 4 with the rules of revisions and of an erase, and the storage form of principle 8. The rules of a knowledge store do not change. Reason: an application keeps personal data of a user beside its knowledge base, and a store of immutable objects cannot erase a value.
 
 ### Version 2, 2026-11-09
 
