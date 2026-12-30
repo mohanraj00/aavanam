@@ -43,7 +43,11 @@ DECLARED = {'redistributable', 'no_redistribution', 'unknown'}  # BUN-RED-1
 RENDER_PROFILE = 'aavanam/render/v1'
 # The operations whose row in the operation table has `partial` (STS-ENV-3)
 PARTIAL = {'query_data', 'search', 'context_bundle', 'evidence', 'coverage', 'observations', 'render', 'compare', 'impact',
-           'snapshot_changes', 'list_items', 'search_text', 'semantic_search', 'item_history'}
+           'snapshot_changes', 'list_items', 'read_many', 'search_text', 'semantic_search', 'item_history'}
+# The listing operations: the store checks the descriptors of the read context before the first one (CTX-CHK-3)
+LISTINGS = {'query_data', 'search', 'context_bundle', 'evidence', 'coverage', 'observations', 'render', 'impact', 'stale_inputs',
+            'list_items', 'search_text', 'export', 'semantic_search'}
+READ_MANY_REFS, READ_MANY_PAYLOAD, READ_MANY_DESCRIPTORS = 1000, 16777216, 16777216  # the limits of read_many (CRD-MANY-4)
 LOCK_KINDS = {'execution_inputs': 'execution-lock', 'build_inputs': 'build-lock'}
 # The capability table (CTX-PRJ-1): each capability and the operations that need it
 CAPABILITIES = {'aavanam/data/v1': ('query_data',), 'aavanam/lexical/v1': ('search',),
@@ -674,7 +678,9 @@ class Store:
         self.mutex = threading.RLock()  # one connection, one call at a time
         self.called = False  # a gate is declared before the first call (PUB-GAT-1)
         self.parts = None  # the parts of the raw bundle of the current call, from its first run
-        self.cache: dict[str, dict] = {}  # descriptors do not change (IDN-CAN-1)
+        self.cache: dict[str, dict] = {}  # descriptors that agree with their reference; they do not change (IDN-CAN-1, CTX-CHK-1)
+        self.checks: dict[str, bool] = {}  # the outcome of the check of each read context (CTX-CHK-5)
+        self.operation: str | None = None  # the operation that runs
         self.policies: dict[str, object] = {}  # the acceptance policies of the application (PUB-RCP-1)
         if role == 'device':
             try:
@@ -821,12 +827,21 @@ class Store:
             "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", (name,)).fetchone() is not None
 
     def descriptor(self, ref: str) -> dict | None:
+        """The descriptor of a reference, or None. A stored text that is not the canonical form with the revision
+        `ref` gives descriptor_mismatch (CTX-CHK-1, CTX-CHK-2)."""
         if ref not in self.cache:
             row = self.db.execute('SELECT descriptor FROM objects WHERE ref = ?', (ref,)).fetchone()
             if row is None:
                 return self.device.descriptor(ref) if self.device else None  # BUN-IMP-8
+            if not isinstance(row[0], str) or digest(row[0].encode('utf-8', 'surrogatepass')) != ref:
+                raise fail('descriptor_mismatch')
             self.cache[ref] = loads(row[0], parse_float=number_value)  # the same values as parse(), at each depth
         return self.cache[ref]
+
+    def has(self, ref: str) -> bool:
+        """Tell if the store has an object, with no use of its descriptor."""
+        return (self.db.execute('SELECT 1 FROM objects WHERE ref = ?', (ref,)).fetchone() is not None
+                or (self.device is not None and self.device.has(ref)))  # BUN-IMP-8
 
     def kind(self, ref: str) -> str | None:
         desc = self.descriptor(ref)
@@ -1125,7 +1140,7 @@ class Store:
         """Run the call one time. The caller has the mutexes."""
         if self.broken:
             raise sqlite3.DatabaseError('the connection is not usable')
-        self.wrote = False
+        self.wrote, self.operation = False, operation
         self.fresh()
         if self.device:  # the store reads the descriptors of its device store (BUN-IMP-8), also from its cache
             self.device.fresh()
@@ -1180,7 +1195,44 @@ class Store:
         context, members, capabilities = self.context_of(request)
         if operation in self.needs and self.needs[operation] not in capabilities:
             raise Failure('unsupported', [reason('capability_unavailable', (), [self.needs[operation]])])
+        if self.operation in LISTINGS and self.operation != 'export':  # op_export checks after its two contexts
+            self.check_context(context, members)
         return context, members
+
+    def check_context(self, context: str, members: Members) -> None:
+        """The check of the stored descriptors of a read context, one time for each open context (CTX-CHK-3, CTX-CHK-5)."""
+        if context not in self.checks:
+            agrees = self.agrees(context, members)
+            self.still_open(context)  # also after a check that passes: a context that ended has no outcome
+            self.checks[context] = agrees
+        if not self.checks[context]:
+            raise fail('descriptor_mismatch')
+
+    def still_open(self, context: str) -> None:
+        """Raise context_expired if a different open ended the context while the call ran (CTX-LIF-4). Then an absent
+        member is a removed object, and not a damaged store."""
+        if self.db.execute('SELECT 1 FROM contexts WHERE id = ?', (context,)).fetchone() is None:
+            raise fail('context_expired')
+
+    def agrees(self, context: str, members: Members) -> bool:
+        """Tell if each member has a descriptor that agrees with its reference, and if each root and each reference
+        of a member is a member, a removed object or a replaced base member (CTX-CHK-3)."""
+        try:
+            described = [self.descriptor(r) for r in members]
+            replaced = self.replaced(*members.view) if members.view else set()
+        except Failure:  # CTX-CHK-1
+            return False
+        if None in described:
+            return False
+        named = {r for desc in described for _, r in d.references(desc)} | set(self.base_roots(context))
+        gone, seen, todo = self.removed() | members.removed, set(), named - members - replaced
+        while todo:  # the references that are not members
+            ref = todo.pop()
+            if ref not in gone:
+                return False
+            seen.add(ref)
+            todo |= self.targets(ref) - members - replaced - seen  # REL-RMV-8: the kept `refs` of a removed object
+        return True
 
     def context_of(self, request: dict) -> tuple[str, Members, list[str]]:
         """The identity, the content and the capabilities of the read context of the request (CTX-OPN-3, CTX-PRJ-2)."""
@@ -1214,7 +1266,7 @@ class Store:
         if ref in members:
             return None
         layered = getattr(members, 'view', None) is not None
-        return 'not_in_context' if self.descriptor(ref) and not layered else 'unknown_ref'
+        return 'not_in_context' if not layered and self.has(ref) else 'unknown_ref'
 
     def layer_item(self, layer: dict, root: dict) -> dict:
         """The item of the layer of an open_context request: the first check that fails, in order (LYR-OPN-2)."""
@@ -1240,13 +1292,16 @@ class Store:
             return refused(['index_stale'], [ref, root['ref']])
         return item(ref=ref)
 
+    def replaced(self, base: str, layer: str) -> set[str]:
+        """The base members that a layer member replaces (LYR-PRE-1)."""
+        added = self.members_of(layer)
+        keys = {(self.kind(r), self.descriptor(r)['logical_id']) for r in added if 'logical_id' in self.descriptor(r)}
+        return {r for r in self.members_of(base) - added if (self.kind(r), self.descriptor(r).get('logical_id')) in keys}
+
     def layered(self, base: str, layer: str) -> set[str]:
         """The members of a layered context (LYR-PRE-2): the base snapshot, the layer, and each object that a kept
         member or a layer member reaches on a path with no replaced member (LYR-PRE-1)."""
-        added = self.members_of(layer)
-        keys = {(self.kind(r), self.descriptor(r)['logical_id']) for r in added if 'logical_id' in self.descriptor(r)}
-        replaced = {r for r in self.members_of(base) - added
-                    if (self.kind(r), self.descriptor(r).get('logical_id')) in keys}
+        added, replaced = self.members_of(layer), self.replaced(base, layer)
         seen, todo = set(), deque((self.members_of(base) - replaced) | added)
         while todo:
             ref = todo.popleft()
@@ -1352,6 +1407,8 @@ class Store:
     def end_contexts(self, where: str, values=()) -> None:
         """Remove the rows of the read contexts that the condition selects. The caller has the transaction."""
         ended = [(c,) for (c,) in self.db.execute(f'SELECT id FROM contexts WHERE {where}', values)]
+        for (context,) in ended:
+            self.checks.pop(context, None)
         for table, column in (('context_members', 'context'), ('context_removed', 'context'), ('context_views', 'context'),
                               ('context_ends', 'context'), ('contexts', 'id')):
             self.db.executemany(f'DELETE FROM {table} WHERE {column} = ?', ended)
@@ -1602,14 +1659,44 @@ class Store:
         strict(request, {'context': (True, is_str), 'ref': (True, is_digest), 'selector': (False, is_read_selector)})  # CRD-READ-1
         context, members = self.members(request)
         ref, selector = request['ref'], request.get('selector')
-        return self.result('read', [self.read_item(ref, selector, members)], context)
+        return self.result('read', [self.read_item(ref, selector, members, context)], context)
 
-    def read_item(self, ref: str, selector: dict | None, members: set[str]) -> dict:
-        """The checks of CRD-READ-2, in order, and the item of CRD-READ-3."""
+    def op_read_many(self, request: dict) -> dict:
+        strict(request, {'context': (True, is_str), 'refs': (True, lambda v: is_refs(v, empty=True)),
+                         'descriptors_only': (False, lambda v: isinstance(v, bool))}, many=('refs',))  # CRD-MANY-1
+        context, members = self.members(request)
+        refs, only = request['refs'], request.get('descriptors_only', False)
+        if len(refs) > READ_MANY_REFS:
+            raise fail('incomplete_result')  # CRD-MANY-4 limit 1
+        made, sizes, items, payloads, descriptors = {}, {}, [], 0, 0
+        for ref in refs:
+            if ref not in made:
+                made[ref] = one = self.read_item(ref, None, members, context)
+                if one['status'] == 'ok':
+                    desc = one['descriptor']
+                    sizes[ref] = (len(canonical(desc).encode('utf-8')), 0 if only or 'payload' not in desc else desc['payload']['size'])
+                    if only:  # CRD-MANY-3
+                        made[ref] = {k: v for k, v in one.items() if k not in ('selector', 'data', 'row')}
+            text, data = sizes.get(ref, (0, 0))
+            descriptors, payloads = descriptors + text, payloads + data
+            if payloads > READ_MANY_PAYLOAD or descriptors > READ_MANY_DESCRIPTORS:
+                raise fail('incomplete_result')  # CRD-MANY-4 limits 2 and 3: no part of the items
+            items.append(made[ref])
+        return self.result('read_many', items, context)
+
+    def read_item(self, ref: str, selector: dict | None, members: set[str], context: str) -> dict:
+        """The checks of CRD-READ-2, in order, and the item of CRD-READ-3. A damaged descriptor of `ref` changes only
+        its own item (CRD-READ-6). A different damaged descriptor that the read needs stops the operation (CTX-CHK-2)."""
         code = self.locate(ref, members)
         if code:
             return refused([code], [ref])
-        desc = self.descriptor(ref)
+        try:
+            desc = self.descriptor(ref)
+        except Failure:  # descriptor_mismatch
+            desc = None
+        if desc is None:
+            self.still_open(context)
+            return refused(['descriptor_mismatch'], [ref])
         profile = selector['selector_profile'] if selector else None
         target = {d.BYTES: 'payload' in desc, d.NFC_TEXT: desc['kind'] == 'reading',
                   ROW: desc['kind'] == 'data-resource', None: True}
@@ -1856,6 +1943,9 @@ class Store:
             raise fail('field_count')  # KND-SCH-5
         context, members = self.members(request, 'export')
         base = self.base_roots(request['base_context']) if 'base_context' in request else None  # BUN-DLT-1: before the roots
+        self.check_context(context, members)
+        if base is not None:
+            self.check_context(*self.context_of({'context': request['base_context']})[:2])  # CTX-CHK-4
         roots = request['roots']
         located = [(r, code) for r in roots if (code := self.locate(r, members))]
         if located:  # BUN-EXP-1

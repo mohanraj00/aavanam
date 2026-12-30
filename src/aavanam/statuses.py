@@ -82,6 +82,7 @@ REASON_STATUS = {
     'replacement_kind': 'failed',
     'digest_mismatch': 'failed',
     'size_mismatch': 'failed',
+    'descriptor_mismatch': 'failed',  # CTX-CHK-1
     'context_expired': 'failed',
     'deadline_exceeded': 'failed',
     'storage_error': 'failed',
@@ -129,7 +130,7 @@ BASE_OPERATIONS = {
     'put', 'open_context', 'close_context', 'get', 'query_data', 'search', 'context_bundle', 'evidence', 'remove',
     'removals', 'coverage', 'observations', 'execution_inputs', 'build_inputs', 'render', 'compare', 'impact',
     'stale_inputs', 'create_snapshot', 'create_candidate', 'publish', 'publications', 'export', 'import',
-    'activate_set', 'active_set', 'snapshot_changes', 'item_history', 'gc_collect', 'list_items', 'read',
+    'activate_set', 'active_set', 'snapshot_changes', 'item_history', 'gc_collect', 'list_items', 'read', 'read_many',
     'search_text', 'producer_put', 'producer_get', 'producer_forget', 'producer_removals', 'producer_append',
     'producer_read', 'producer_keys', 'producer_logs', 'workspace_open', 'workspace_append', 'workspace_read',
     'lease_acquire', 'lease_release', 'open_cross_catalog_context', 'query_build_inputs', 'semantic_search',

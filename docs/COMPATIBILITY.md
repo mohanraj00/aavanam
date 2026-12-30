@@ -145,6 +145,17 @@ Minor version 24 adds the operations `producer_keys` and `producer_logs` (PRD-LS
 - The network read binding does not have the operations. A producer section is not part of a read context (PRD-ISO-1).
 - The Go interface `ops.Reader` does not change. The lists are the new optional interface `ops.ProducerListing` of a storage. `backend/pg` and `backend/core/memstore` have it. A writer store whose storage does not have it gives `unsupported` with `unsupported_operation` for the two operations, as a store of an earlier minor version does.
 
+### Minor version 25 adds the operation `read_many` and the check of the stored descriptors
+
+Minor version 25 adds the operation `read_many` (CRD-MANY-1 to CRD-MANY-6), the check of the stored descriptors (CTX-CHK-1 to CTX-CHK-6, CRD-READ-6) and the reason `descriptor_mismatch`. This is a compatible addition for 1.x. These are the reasons:
+
+- `read_many` adds one row to the operation table of document 03. A store of an earlier minor version gives `unsupported` with `unsupported_operation` for it (STS-MAL-5). The client then sends one `read` for each reference.
+- The check changes a result only if a stored descriptor does not agree with its reference, or if a member of a read context is lost. An earlier release could give `ok` with a wrong value or with an absent item for such a store. A store with no damage gives the results of minor version 24.
+- The new reason has the status `failed`, which each listing operation, `read` and `compare` can give in 1.0.0. A client treats a reason that it does not know by its status (NET-CMP-1).
+- The first listing in a read context takes more time, because it reads each descriptor of the context. The later listings do not make the check again.
+- The descriptors, the canonical form, the stored forms and the bundle forms do not change. No vector outcome of an earlier release changes.
+- The network read binding has `read_many` and the three fields of its limits from `api_minor` 4 (NET-SCP-1, NET-VER-1). This is a compatible change of `aavanam-read/v1` (NET-VER-2).
+
 ## The bundle forms
 
 Status: stable. Identities: `aavanam-bundle/v1` for the full form and the delta form, and `aavanam-bundle-raw/v1` for the raw form (document 11).

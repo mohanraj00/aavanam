@@ -31,7 +31,10 @@ class Adapter(Protocol):
     `raw_bundle` returns the raw form that the implementation of the given
     store makes from a bundle (BUN-RAW-3). `advance` moves the clock of each
     store forward by a number of seconds (CTX-LIF-2). After `reset`, each store
-    clock is the system clock again. An adapter can have the method `restore`
+    clock is the system clock again. `damage` changes one byte of a stored
+    descriptor and keeps its reference (conformance/README.md, "Vector file").
+    The store then has no copy of a descriptor in memory (CTX-CHK-1).
+    An adapter can have the method `restore`
     (conformance/README.md, "Release stores"). It makes each store from the
     stored form that a release wrote (MIG-VER-1), and it returns the read
     context identities of each store that it made, by the handles of the
@@ -55,6 +58,9 @@ class Adapter(Protocol):
     def declare(self, profiles: list[str]) -> None: ...
 
     def advance(self, seconds: int) -> None: ...
+
+    def damage(self, ref: str, store: str = 'writer') -> None: ...
+
     def raw_bundle(self, bundle: dict, store: str = 'writer') -> bytes: ...
 
 

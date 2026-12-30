@@ -1,0 +1,89 @@
+{
+  "format": "aavanam-vector/v1",
+  "title": "A listing of a layered context gives descriptor_mismatch for a damaged member of the layer",
+  "clauses": [
+    "CTX-CHK-1",
+    "CTX-CHK-3",
+    "CTX-CHK-4",
+    "LYR-PRE-1"
+  ],
+  "provenance": {
+    "type": "fault",
+    "note": "The runner changes one byte of the stored descriptor of a-filter-n before the last step."
+  },
+  "profile": "aavanam/layer/v1",
+  "fixture": "site-handbook",
+  "steps": [
+    {
+      "operation": "open_context",
+      "request": {
+        "roots": [
+          {
+            "$ref": "base"
+          }
+        ],
+        "layer": {
+          "ref": {
+            "$ref": "layer-north"
+          },
+          "scope": "site-north"
+        }
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "base"
+              }
+            }
+          },
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "layer-north"
+              }
+            }
+          }
+        ]
+      },
+      "as_context": "n"
+    },
+    {
+      "operation": "list_items",
+      "request": {
+        "context": {
+          "$context": "n"
+        },
+        "kinds": [
+          "layer"
+        ]
+      },
+      "expect": {
+        "status": "failed",
+        "reasons": [
+          "descriptor_mismatch"
+        ],
+        "items": [],
+        "reason_details": [
+          {
+            "code": "descriptor_mismatch",
+            "refs": [],
+            "capabilities": []
+          }
+        ],
+        "store_unchanged": true
+      },
+      "damage": {
+        "$ref": "a-filter-n"
+      }
+    }
+  ],
+  "pair": "layers/list-replace-add-ok"
+}

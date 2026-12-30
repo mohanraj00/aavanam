@@ -33,3 +33,6 @@ class NullAdapter:
 
     def advance(self, seconds) -> None:
         pass
+
+    def damage(self, ref, store='writer') -> None:
+        pass

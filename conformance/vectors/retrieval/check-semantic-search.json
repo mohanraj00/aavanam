@@ -1,0 +1,87 @@
+{
+  "format": "aavanam-vector/v1",
+  "title": "A semantic search gives descriptor_mismatch for a damaged member",
+  "clauses": [
+    "CTX-CHK-1",
+    "CTX-CHK-3",
+    "CTX-CHK-4",
+    "IDX-SRC-8"
+  ],
+  "provenance": {
+    "type": "fault",
+    "note": "The runner changes one byte of the stored descriptor of s1 before the last step."
+  },
+  "profile": "aavanam/semantic-index/v1",
+  "fixture": "part-notes",
+  "steps": [
+    {
+      "operation": "open_context",
+      "request": {
+        "roots": [
+          {
+            "$ref": "s1"
+          },
+          {
+            "$ref": "i1"
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "s1"
+              }
+            }
+          },
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "i1"
+              }
+            }
+          }
+        ]
+      },
+      "as_context": "c"
+    },
+    {
+      "operation": "semantic_search",
+      "request": {
+        "context": {
+          "$context": "c"
+        },
+        "index": {
+          "$ref": "i1"
+        },
+        "query": "pump bearing"
+      },
+      "expect": {
+        "status": "failed",
+        "reasons": [
+          "descriptor_mismatch"
+        ],
+        "items": [],
+        "reason_details": [
+          {
+            "code": "descriptor_mismatch",
+            "refs": [],
+            "capabilities": []
+          }
+        ],
+        "store_unchanged": true
+      },
+      "damage": {
+        "$ref": "s1"
+      }
+    }
+  ],
+  "pair": "retrieval/search-ok"
+}

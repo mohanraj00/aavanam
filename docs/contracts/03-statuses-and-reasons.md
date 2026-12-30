@@ -120,6 +120,7 @@ The reason table:
 | `replacement_kind` | `failed` | A supersession replacement has a different kind than its target (REL-RET-2) |
 | `digest_mismatch` | `failed` | Bytes do not agree with their digest |
 | `size_mismatch` | `failed` | Bytes do not agree with their size |
+| `descriptor_mismatch` | `failed` | A stored descriptor that the store must have is absent or does not agree with its reference (CTX-CHK-1, CTX-CHK-3) |
 | `context_expired` | `failed` | The read context ended before the operation started, or the store has no read context with the identity (CTX-LIF-5) |
 | `deadline_exceeded` | `failed` | The operation did not complete before its deadline |
 | `storage_error` | `failed` | The storage layer returned an error |
@@ -180,6 +181,7 @@ The operation table:
 | `gc_collect` | 17 | `ok`, `not_found`, `unsupported`, `failed` |
 | `list_items` | 18 | `ok`, `partial`, `unresolved`, `ambiguous`, `incompatible`, `unsupported`, `failed` |
 | `read` | 20 | `ok`, `not_found`, `unsupported`, `failed` |
+| `read_many` | 20 | `ok`, `partial`, `not_found`, `failed` |
 | `search_text` | 20 | `ok`, `partial`, `not_found`, `unresolved`, `ambiguous`, `incompatible`, `unsupported`, `failed` |
 | `producer_put` | 19 | `ok`, `incompatible`, `unsupported`, `failed` |
 | `producer_get` | 19 | `ok`, `not_found`, `unsupported`, `failed` |
