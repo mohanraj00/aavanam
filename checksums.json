@@ -1697,7 +1697,7 @@
   "tests/test_bundle_server.py": "ca4759c6a23688a16929b7119bb4ca0d7d8f2524406b115bf685938dc4afc21c",
   "tests/test_chained_listing.py": "d0a46359755b44ba06ef63e209684e011094651087f1749f4c5835d0520831e9",
   "tests/test_claude_review.py": "49e87f784d4b9e8a4916b3e1164e7baf71a5bda9ccd0915ab166e4adaf4153e9",
-  "tests/test_client.py": "3e45f78ad03875e122fc095e83769f151b3dfb78303c918d179b409cc72b7acd",
+  "tests/test_client.py": "6a0380befc93a2cc49e2549ce7a9abea870e9133da3fba39ee70c5f9747d8cab",
   "tests/test_context_check.py": "40280047ba2ac8620106bcdf84ab3d9aea2467a3919d8f53eaf95ea8fcac97b8",
   "tests/test_counts.py": "bd6b788a63c03bbc6854426f74160c272746fa29d8f461ce374eda93e85f5c5c",
   "tests/test_examples.py": "c32c519a2cb0f376610253030aba004f98a04b58020a29a5acf3a9583568ed7f",

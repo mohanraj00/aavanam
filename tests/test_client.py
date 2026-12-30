@@ -452,6 +452,7 @@ class ReadServerTest(unittest.TestCase):
         self.assertEqual(locked['status'], 'ok', locked)
         calls = {
             'get': {**in_context, 'refs': [unit]}, 'read': {**in_context, 'ref': page},
+            'read_many': {**in_context, 'refs': [page, unit]},
             'list_items': {**in_context, 'kinds': ['artifact']}, 'search_text': {**in_context, 'query': 'opening hours'},
             'search': {**in_context, 'query': 'hours'}, 'context_bundle': {**in_context, 'roots': [unit]},
             'evidence': {**in_context, 'subject': unit}, 'coverage': {**in_context, 'subject': unit},
