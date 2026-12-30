@@ -70,6 +70,7 @@ var reasonStatus = map[string]string{
 	"replacement_kind":            "failed",
 	"digest_mismatch":             "failed",
 	"size_mismatch":               "failed",
+	"descriptor_mismatch":         "failed", // CTX-CHK-1
 	"context_expired":             "failed",
 	"deadline_exceeded":           "failed",
 	"storage_error":               "failed",
