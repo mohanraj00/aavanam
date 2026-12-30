@@ -248,7 +248,7 @@ func envelopeOf(v jsontext.Value, operation, readContext string) (*reply, string
 	if r.status, r.reasons, problem = outcome(v); problem != "" {
 		return nil, problem
 	}
-	if readContext != "" && r.context != readContext && r.status == "ok" { // CTX-OPN-3
+	if readContext != "" && r.context != readContext && (r.status == "ok" || r.status == "partial") { // CTX-OPN-3
 		return nil, "the envelope has a different read context"
 	}
 	items, has := v.Get("items")
