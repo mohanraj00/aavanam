@@ -117,16 +117,18 @@ func Export(c *ops.Call) envelope.Envelope {
 	// The store checks the base context before the roots.
 	var base []string
 	baseContext, hasBase := c.Request.Get("base_context")
+	var bc *ops.ReadContext
 	if hasBase {
-		record, ok := c.S.Context(baseContext.Str)
-		if !ok {
-			ops.Fail("context_expired")
-		}
+		bc = c.Open(baseContext.Str)
 		seen := map[string]struct{}{}
-		for _, r := range record.Roots {
+		for _, r := range append(append(bc.View(), bc.Roots...), bc.Indexes...) {
 			seen[r] = struct{}{}
 		}
 		base = ops.Sorted(seen)
+	}
+	rc.Check() // CTX-CHK-4: the two read contexts
+	if hasBase {
+		bc.Check()
 	}
 	requested := ops.Strings(field(c.Request, "roots"))
 	var located []envelope.Reason

@@ -65,10 +65,7 @@ func Remove(c *ops.Call) envelope.Envelope {
 		if !evidenceKinds[kind] { // step 3
 			ops.FailWith("unsupported", envelope.R("unsupported_target_kind", ref))
 		}
-		desc, err := jsontext.Parse(text, jsontext.Strict)
-		if err != nil {
-			ops.Raise(err)
-		}
+		desc := ops.Stored(ref, text)
 		tx.DeleteObjects([]string{ref}) // REL-RMV-4 action 1. The `refs` stay (REL-RMV-8).
 		var unnamed []string
 		seen := map[string]bool{}
@@ -126,12 +123,8 @@ const chunk = 1024
 
 // payloadsOf adds each payload digest that an object of the list names to the set.
 func payloadsOf(r ops.Reader, refs []string, into set) {
-	add := func(text []byte) {
-		desc, err := jsontext.Parse(text, jsontext.Strict)
-		if err != nil {
-			ops.Raise(err)
-		}
-		for _, p := range check.Payloads(desc) {
+	add := func(ref string, text []byte) {
+		for _, p := range check.Payloads(ops.Stored(ref, text)) {
 			into[p.Digest] = struct{}{}
 		}
 	}
@@ -139,14 +132,14 @@ func payloadsOf(r ops.Reader, refs []string, into set) {
 	for start := 0; start < len(refs); start += chunk {
 		part := refs[start:min(start+chunk, len(refs))]
 		if ok {
-			for _, text := range batch.Objects(part) {
-				add(text)
+			for ref, text := range batch.Objects(part) {
+				add(ref, text)
 			}
 			continue
 		}
 		for _, ref := range part {
 			if _, text, has := r.Object(ref); has {
-				add(text)
+				add(ref, text)
 			}
 		}
 	}

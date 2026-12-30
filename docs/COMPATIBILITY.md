@@ -313,6 +313,8 @@ The Go tools read a tag `v1.X.Y` as a promise of compatibility for each exported
 
 Release 1.3.0 adds the optional interfaces `ops.ContextSourceReader` and `ops.SelectiveReader` of a storage. `ops.Reader` does not change. A storage without them gives the same results with more reads.
 
+Release 1.4.0 adds the optional interface `ops.BlobPresence` of a storage, for `read_many`. `ops.Reader` does not change. A storage without it gives the same results, but the store then reads the payload bytes also for a request with `descriptors_only`.
+
 An application that embeds the store uses only stable packages: `api.Registry` gives the operations, `pg.Open` gives the storage, and `ops.New` makes the store. `backend/pg` is the only stable storage. `backend/core/memstore` stays experimental.
 
 `backend/core/ops` also exports helpers that the operations of the core use, for example `Fail` and `IsRef`. The Go promise applies to them too, so a 1.x release keeps them.

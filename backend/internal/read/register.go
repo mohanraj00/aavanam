@@ -10,6 +10,7 @@ func Register(r *ops.Registry) {
 	r.Handle("close_context", CloseContext)
 	r.Handle("get", Get)
 	r.Handle("read", Read)
+	r.Handle("read_many", ReadMany)
 	r.Handle("evidence", Evidence)
 	r.Handle("observations", Observations)
 	r.Handle("compare", Compare)

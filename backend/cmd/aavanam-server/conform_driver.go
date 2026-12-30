@@ -10,8 +10,8 @@
 // driver, which asks the adapter over the line protocol. The flags of a service apply at its start. Thus the
 // driver starts a new service on a new store at the first call or fingerprint after a reset.
 //
-// Two values do not come from a listener. The driver reads the fingerprint from the storage in memory, and it
-// moves the store clock with prepare (CTX-LIF-2). The command without the tag has a prepare that changes
+// Three parts do not use a listener. The driver reads the fingerprint from the storage in memory, plants a fault
+// in a stored descriptor (CTX-CHK-1), and moves the store clock with prepare (CTX-LIF-2). The command without the tag has a prepare that changes
 // nothing (prepare_default.go), so it has no setter of the store clock. The service has no listener for
 // the raw form of a bundle (BUN-RAW-4), so a raw import fails. backend/conformance/server-mem-skip.txt names
 // each vector that this driver does not pass, with the reason.
@@ -44,8 +44,12 @@ func init() { entry = conformMain }
 // ahead is the time that the store clock is ahead of the system clock, in nanoseconds (CTX-LIF-2).
 var ahead atomic.Int64
 
+// live is the store of the service that runs, for the planted faults of the driver.
+var live atomic.Pointer[ops.Store]
+
 // prepare gives the store of each service the clock of the driver.
 func prepare(store *ops.Store) {
+	live.Store(store)
 	store.Clock = func() time.Time { return time.Now().Add(time.Duration(ahead.Load())) }
 }
 
@@ -319,6 +323,17 @@ func (s *served) Fingerprint(store string) (fingerprint string, err error) {
 		}
 	}()
 	return s.storage.Fingerprint(), nil
+}
+
+// Damage plants a fault in a stored descriptor (conformance.Damager).
+func (s *served) Damage(store, ref string) error {
+	if err := writer(store); err != nil {
+		return err
+	}
+	if err := s.running(); err != nil {
+		return err
+	}
+	return conformance.Damage(live.Load(), ref)
 }
 
 // RawBundle returns a raw form of a bundle (BUN-RAW-3). It reads no store.

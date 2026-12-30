@@ -144,7 +144,7 @@ Each refusal vector has a positive pair, so an implementation that refuses all c
 
 ## Which implementation to use
 
-The repository has three implementations of the spec. Each implementation passes all the conformance vectors, except the vectors that `conformance/pending-go.txt` names for the Go implementations. The vectors, not the code, say what each one does.
+The repository has three implementations of the spec. Each implementation passes all the conformance vectors. The vectors, not the code, say what each one does.
 
 | Implementation | Use it to | Storage | Code |
 |---|---|---|---|

@@ -206,22 +206,31 @@ func TestLayeredMembers(t *testing.T) {
 		n := 2 + rng.Intn(14)
 		objects := map[string]ops.Object{}
 		ids := map[string]string{}
-		name := func(i int) string { return fmt.Sprintf("r%d-n%02d", round, i) }
+		refs, kindOf, texts := make([]string, n), make([]string, n), make([]string, n)
+		for i := range refs { // a store compares a descriptor with its reference (CTX-CHK-1)
+			kindOf[i] = []string{"knowledge-unit", "schema"}[rng.Intn(2)]
+			texts[i] = fmt.Sprintf(`{"kind":"%s","n":"r%d-n%02d"`, kindOf[i], round, i)
+			id := ""
+			if rng.Intn(3) > 0 {
+				id = []string{"a", "b", "c"}[rng.Intn(3)]
+				texts[i] += `,"logical_id":"` + id + `"`
+			}
+			texts[i] += "}"
+			refs[i] = jsontext.Digest([]byte(texts[i]))
+			if id != "" {
+				ids[refs[i]] = id
+			}
+		}
+		name := func(i int) string { return refs[i] }
 		var baseMembers, layerMembers []string
 		for i := 0; i < n; i++ {
-			kind := []string{"knowledge-unit", "schema"}[rng.Intn(2)]
-			text := `{"kind":"` + kind + `"`
-			if rng.Intn(3) > 0 {
-				ids[name(i)] = []string{"a", "b", "c"}[rng.Intn(3)]
-				text += `,"logical_id":"` + ids[name(i)] + `"`
-			}
 			var targets []string
 			for j := i + 1; j < n; j++ { // a reference goes to a later object, so the graph has no cycle
 				if rng.Intn(4) == 0 {
 					targets = append(targets, name(j))
 				}
 			}
-			objects[name(i)] = ops.Object{Ref: name(i), Kind: kind, Text: []byte(text + "}"), Targets: targets}
+			objects[name(i)] = ops.Object{Ref: name(i), Kind: kindOf[i], Text: []byte(texts[i]), Targets: targets}
 			switch rng.Intn(5) {
 			case 0, 1:
 				baseMembers = append(baseMembers, name(i))
@@ -234,9 +243,10 @@ func TestLayeredMembers(t *testing.T) {
 			}
 		}
 		id := fmt.Sprintf("ctx-%d", round)
-		base, layer = fmt.Sprintf("r%d-base", round), fmt.Sprintf("r%d-layer", round)
-		objects[base] = ops.Object{Ref: base, Kind: "snapshot", Text: []byte(`{"kind":"snapshot"}`), Targets: baseMembers}
-		objects[layer] = ops.Object{Ref: layer, Kind: "layer", Text: []byte(`{"kind":"layer"}`), Targets: layerMembers}
+		baseText, layerText := []byte(fmt.Sprintf(`{"kind":"snapshot","n":%d}`, round)), []byte(fmt.Sprintf(`{"kind":"layer","n":%d}`, round))
+		base, layer = jsontext.Digest(baseText), jsontext.Digest(layerText)
+		objects[base] = ops.Object{Ref: base, Kind: "snapshot", Text: baseText, Targets: baseMembers}
+		objects[layer] = ops.Object{Ref: layer, Kind: "layer", Text: layerText, Targets: layerMembers}
 		s.Storage.Session(context.Background()).Update(func(tx ops.Tx) {
 			for _, o := range objects {
 				tx.PutObject(o)
@@ -568,7 +578,8 @@ func (s epochSession) RemovalEpoch() int64 { return s.epoch.Load() }
 // A store keeps parsed descriptors in memory (IDN-CAN-1). If a different open of the storage removes an
 // object, the removal epoch changes, and the store drops what it kept (REL-RMV-7, LIF-GC-5).
 func TestRemovalEpochDropsTheDescriptors(t *testing.T) {
-	const ref = "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+	text := []byte(`{"kind":"source"}`)
+	ref := jsontext.Digest(text)
 	mem := memstore.New()
 	var epoch atomic.Int64
 	var found bool
@@ -579,7 +590,7 @@ func TestRemovalEpochDropsTheDescriptors(t *testing.T) {
 	})
 	s := ops.New(ops.Writer, epochStorage{mem, &epoch}, registry)
 	update := func(fn func(tx ops.Tx)) { mem.Session(context.Background()).Update(fn) }
-	update(func(tx ops.Tx) { tx.PutObject(ops.Object{Ref: ref, Kind: "source", Text: []byte(`{"kind":"source"}`)}) })
+	update(func(tx ops.Tx) { tx.PutObject(ops.Object{Ref: ref, Kind: "source", Text: text}) })
 	if call(s, `"get"`, `{}`); !found {
 		t.Fatal("the store does not read a stored descriptor")
 	}
@@ -591,7 +602,7 @@ func TestRemovalEpochDropsTheDescriptors(t *testing.T) {
 	if call(s, `"get"`, `{}`); found {
 		t.Error("the store reads a removed descriptor after a change of the removal epoch")
 	}
-	update(func(tx ops.Tx) { tx.PutObject(ops.Object{Ref: ref, Kind: "source", Text: []byte(`{"kind":"source"}`)}) })
+	update(func(tx ops.Tx) { tx.PutObject(ops.Object{Ref: ref, Kind: "source", Text: text}) })
 	if call(s, `"get"`, `{}`); !found {
 		t.Error("the store does not read a descriptor that a later write added again (REL-RMV-11)")
 	}

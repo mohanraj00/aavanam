@@ -79,6 +79,9 @@ producer/device-keys-refused
 producer/device-logs-refused
 producer/device-put-refused
 producer/device-removals-refused
+reads/check-search-text-device
+reads/many-device-ok
+reads/many-device-unknown
 reads/read-device-evidence
 reads/read-device-ok
 reads/search-device-ok
