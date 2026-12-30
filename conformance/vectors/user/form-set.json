@@ -1,0 +1,42 @@
+{
+  "format": "aavanam-vector/v1",
+  "title": "A set has no entry two times",
+  "clauses": [
+    "USR-PRF-7"
+  ],
+  "provenance": {
+    "type": "spec",
+    "note": "Derived from the cited clauses."
+  },
+  "profile": "aavanam/user-store/v1",
+  "steps": [
+    {
+      "operation": "user_intent",
+      "request": {
+        "request": "req-1",
+        "type": "sample/request/v1",
+        "input": {
+          "$text": "north"
+        },
+        "affects": [
+          "a",
+          "a"
+        ],
+        "sources": []
+      },
+      "expect": {
+        "status": "failed",
+        "reasons": [
+          "field_type"
+        ],
+        "items": [],
+        "fields": {
+          "sequence": 0
+        },
+        "store_unchanged": true
+      },
+      "store": "user"
+    }
+  ],
+  "pair": "user/intent-ok"
+}

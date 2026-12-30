@@ -91,6 +91,21 @@ REASON_STATUS = {
     'storage_error': 'failed',
     'incomplete_result': 'failed',
     'batch_aborted': 'failed',
+    'unknown_user_key': 'not_found',  # the profile aavanam/user-store/v1 (USR-PRF-2)
+    'unknown_revision': 'not_found',
+    'record_erased': 'not_found',
+    'unknown_request': 'not_found',
+    'request_erased': 'not_found',
+    'intent_missing': 'not_found',
+    'receipt_missing': 'not_found',
+    'source_missing': 'not_found',
+    'source_erased': 'incompatible',
+    'request_conflict': 'incompatible',
+    'revision_moved': 'incompatible',
+    'number_moved': 'incompatible',
+    'writer_busy': 'incompatible',
+    'writer_lost': 'incompatible',
+    'repeated_key': 'failed',
 }
 
 RESERVED = {  # the profile of each reserved operation (RSV-LST-1)
@@ -113,3 +128,16 @@ RESERVED = {  # the profile of each reserved operation (RSV-LST-1)
 
 # The order of rule 6 of STS-ENV-3
 ORDER = ('failed', 'unsupported', 'incompatible', 'ambiguous', 'unresolved', 'not_found')
+
+# Each operation of the operation table of document 03, for the role check of a user store (USR-PRF-4)
+BASE_OPERATIONS = {
+    'put', 'open_context', 'close_context', 'get', 'query_data', 'search', 'context_bundle', 'evidence', 'remove',
+    'removals', 'coverage', 'observations', 'execution_inputs', 'build_inputs', 'render', 'compare', 'impact',
+    'stale_inputs', 'create_snapshot', 'create_candidate', 'publish', 'publications', 'export', 'import',
+    'activate_set', 'active_set', 'snapshot_changes', 'item_history', 'gc_collect', 'list_items', 'read', 'read_many',
+    'search_text', 'producer_put', 'producer_get', 'producer_forget', 'producer_removals', 'producer_append',
+    'producer_read', 'producer_keys', 'producer_logs', 'workspace_open', 'workspace_append', 'workspace_read',
+    'lease_acquire', 'lease_release', 'open_cross_catalog_context', 'query_build_inputs', 'semantic_search',
+    'declare_signed_collection', 'rotate_key_set', 'publish_signed', 'rotate_root', 'mark_compromise',
+    'declare_statement_root', 'rotate_statement_keys',
+}

@@ -1,0 +1,68 @@
+{
+  "format": "aavanam-vector/v1",
+  "title": "A grant with no role cannot release it",
+  "clauses": [
+    "USR-WRT-5"
+  ],
+  "provenance": {
+    "type": "spec",
+    "note": "Derived from the cited clauses."
+  },
+  "profile": "aavanam/user-store/v1",
+  "steps": [
+    {
+      "operation": "user_acquire",
+      "request": {
+        "life": 60
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [],
+        "fields": {
+          "sequence": 0
+        }
+      },
+      "store": "user",
+      "as_grant": "g"
+    },
+    {
+      "operation": "user_release",
+      "request": {
+        "grant": {
+          "$grant": "g"
+        }
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [],
+        "fields": {
+          "sequence": 0
+        }
+      },
+      "store": "user"
+    },
+    {
+      "operation": "user_release",
+      "request": {
+        "grant": {
+          "$grant": "g"
+        }
+      },
+      "expect": {
+        "status": "incompatible",
+        "reasons": [
+          "writer_lost"
+        ],
+        "items": [],
+        "fields": {
+          "sequence": 0
+        },
+        "store_unchanged": true
+      },
+      "store": "user"
+    }
+  ],
+  "pair": "user/acquire-after-release"
+}
