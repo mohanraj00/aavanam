@@ -45,11 +45,16 @@ func (c *Call) On(store *Store) *Call {
 // DescriptorIn returns the normal descriptor of a reference from a reader, for example from an update. A stored
 // descriptor that does not agree with its reference stops the call with `descriptor_mismatch` (CTX-CHK-2).
 func DescriptorIn(r Reader, ref string) (jsontext.Value, bool) {
+	value, _, ok := readDescriptor(r, ref)
+	return value, ok
+}
+
+func readDescriptor(r Reader, ref string) (jsontext.Value, int64, bool) {
 	_, text, ok := r.Object(ref)
 	if !ok {
-		return jsontext.Value{}, false
+		return jsontext.Value{}, 0, false
 	}
-	return Stored(ref, text), true
+	return Stored(ref, text), int64(len(text)), true
 }
 
 // Descriptor returns the normal descriptor of a reference in the store. The caller does not change it. The
@@ -62,15 +67,13 @@ func (c *Call) Descriptor(ref string) (jsontext.Value, bool) {
 	if ok {
 		return value, true
 	}
-	if value, ok = DescriptorIn(c.S, ref); !ok {
+	value, size, ok := readDescriptor(c.S, ref)
+	if !ok {
 		return jsontext.Value{}, false
 	}
 	s.mu.Lock()
 	if s.epoch == c.epoch {
-		if len(s.cache) >= cacheLimit {
-			s.cache = map[string]jsontext.Value{}
-		}
-		s.cache[ref] = value
+		s.keepDescriptor(ref, value, size)
 	}
 	s.mu.Unlock()
 	return value, true
@@ -90,42 +93,21 @@ func (c *Call) Env() check.Env {
 	return check.Env{Lookup: c.Descriptor, Data: c.S.Blob}
 }
 
-// Preload reads the descriptors of a list that the store did not parse before, in one read, if the storage
-// has BatchReader. A later Descriptor call for a reference of the list then makes no read.
+// Preload tries to keep the descriptors of a list for later calls of Descriptor.
+// It reads bounded parts and stops if the cache is full. A later Descriptor
+// call reads a descriptor that the cache did not keep.
 func (c *Call) Preload(refs []string) {
-	batch, ok := c.S.(BatchReader)
-	if !ok {
+	if _, ok := c.S.(BatchReader); !ok {
 		return
 	}
-	s := c.Store
-	var absent []string
-	s.mu.RLock()
-	for _, ref := range refs {
-		if _, ok := s.cache[ref]; !ok {
-			absent = append(absent, ref)
+	for start := 0; start < len(refs); start += descriptorPreloadPart {
+		if c.Store.descriptorCacheFull() {
+			return
 		}
-	}
-	s.mu.RUnlock()
-	if len(absent) == 0 || len(absent) >= cacheLimit {
-		return
-	}
-	texts := batch.Objects(absent)
-	values := make(map[string]jsontext.Value, len(texts))
-	for ref, text := range texts {
-		if value, ok := stored(ref, text); ok { // if not, the call that needs the descriptor stops (CTX-CHK-2)
-			values[ref] = value
+		if err := c.Ctx.Err(); err != nil {
+			Raise(err)
 		}
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.epoch != c.epoch {
-		return
-	}
-	if len(s.cache)+len(values) >= cacheLimit {
-		s.cache = map[string]jsontext.Value{}
-	}
-	for ref, value := range values {
-		s.cache[ref] = value
+		c.DescriptorBatch(refs[start:min(start+descriptorPreloadPart, len(refs))])
 	}
 }
 

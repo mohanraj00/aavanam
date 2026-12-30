@@ -282,7 +282,7 @@ func TestContextEndsDuringACheckThatPasses(t *testing.T) {
 	want(t, "the listing", c.listing(context.Background()), "failed:context_expired")
 }
 
-// read_many reads each part for the full list, and it reads the bytes only for a request that returns them
+// read_many reads bounded descriptor parts, and it reads the bytes only for a request that returns them
 // (CRD-MANY-3, CRD-MANY-4).
 func TestReadManyReads(t *testing.T) {
 	c := newChecked(t, 900)
@@ -296,7 +296,9 @@ func TestReadManyReads(t *testing.T) {
 			t.Fatalf("read_many: %.300s", e.JSON())
 		}
 		blobs := map[bool]int64{true: 0, false: 900}[only]
-		if single, lists := c.counts.single.Load(), c.counts.lists.Load(); single != 0 || lists > 5 || c.counts.blobs.Load() != blobs {
+		parts := (len(c.documents) + readManyDescriptorBatch - 1) / readManyDescriptorBatch
+		maxLists := int64(4*parts + 1) // membership, descriptors, presence, deferred; then the payloads
+		if single, lists := c.counts.single.Load(), c.counts.lists.Load(); single != 0 || lists > maxLists || c.counts.blobs.Load() != blobs {
 			t.Errorf("descriptors_only %v: %d single reads, %d list reads, %d payloads", only, single, lists, c.counts.blobs.Load())
 		}
 	}
