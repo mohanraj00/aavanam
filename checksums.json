@@ -1528,7 +1528,7 @@
   "examples/browse_page/README.md": "f9997de6d737b59a43b217b8ae1f1f4f175ce1b7bcfca67bcef9822b548ec8ce",
   "examples/browse_page/browse.py": "74e9b0a776edf62cc2d40928e20e7eac4fb80a1af2d9db371d3cc68b07cff485",
   "examples/browse_page/fixture.json": "d388faf00b31854cf46af5c692dc86ae3c10007514e6fd2a92d287315b7c6ce9",
-  "examples/browse_page/run.py": "e3e10569d3545317bc21f1be5647a8464ee1dfe47cf3106bac177de1cff943c3",
+  "examples/browse_page/run.py": "824daa397eb78bb07564929cbc97e42b864df1b71be872745de0533dc8c7d349",
   "examples/bundle_server/README.md": "79f6eb23e45e57c9231a8fc1ed01c2144f535d8d760aec87a3f336232898d591",
   "examples/bundle_server/catalog.json": "da75fc05fd8d5c0c6a83bb36cd231d9b437585036cdc0de2685280a187462169",
   "examples/bundle_server/client.py": "a1071695e3f548cd4eb5f9206437b29740e42f91511f63ff329c3212a42b542f",

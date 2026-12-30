@@ -84,7 +84,7 @@ def load(driver: Driver, fixture: dict) -> dict[str, str]:
                                                       'expected_head': heads.get(collection)})['items'][0]['candidate']
         receipt = refs[entry['receipt']]
         # The application owns the acceptance decision (PUB-RCP-2). This one accepts only its own receipt.
-        validators = {policy: lambda _candidate, given, _activation, expected=receipt: given == expected}
+        validators = {policy: lambda _candidate, given, _activation, _condition, expected=receipt: given == expected}
         published = call(driver, 'publish', {'candidate': candidate, 'receipt': receipt}, validators)
         heads[collection] = published['items'][0]['head']
     return refs
