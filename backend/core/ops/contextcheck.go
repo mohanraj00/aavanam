@@ -101,9 +101,7 @@ func (rc *ReadContext) runCheck(current *contextCheck) {
 	rc.call.dropEnded()
 	agrees := false
 	Intact(func() { agrees = rc.agrees() })
-	if !agrees {
-		rc.StillOpen()
-	}
+	rc.StillOpen() // also after a check that passes: a context that ended has no outcome
 	current.agrees, current.completed = agrees, true
 }
 

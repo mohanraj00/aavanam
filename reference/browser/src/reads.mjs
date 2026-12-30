@@ -57,6 +57,7 @@ operations.read = function read(request) {
 // The limits of `read_many` (CRD-MANY-4)
 const READ_MANY_REFS = 1000;
 const READ_MANY_PAYLOAD = 16777216;
+const READ_MANY_DESCRIPTORS = 16777216;
 
 operations.read_many = function readMany(request) {
   strict(request, { context: [true, isStr], refs: [true, (v) => isRefs(v, true)], descriptors_only: [false, (v) => typeof v === 'boolean'] },
@@ -65,35 +66,35 @@ operations.read_many = function readMany(request) {
   if (request.refs.length > READ_MANY_REFS) throw fail('incomplete_result'); // CRD-MANY-4 limit 1
   const only = has(request, 'descriptors_only') && request.descriptors_only;
   const made = new Map();
-  let total = 0;
+  let [payloads, descriptors] = [0, 0];
   const items = request.refs.map((ref) => {
-    if (!made.has(ref)) made.set(ref, readItem(this, ref, null, members, only));
-    const one = made.get(ref);
-    if (!only && one.status === 'ok' && has(one.descriptor, 'payload')) {
-      total += one.descriptor.payload.size;
-      if (total > READ_MANY_PAYLOAD) throw fail('incomplete_result'); // CRD-MANY-4 limit 2: no part of the items
+    if (!made.has(ref)) {
+      const one = readItem(this, ref, null, members, only);
+      made.set(ref, [one, one.status === 'ok' ? encodeUtf8(canonical(one.descriptor)).length : 0]);
+    }
+    const [one, size] = made.get(ref);
+    descriptors += size;
+    if (!only && one.status === 'ok' && has(one.descriptor, 'payload')) payloads += one.descriptor.payload.size;
+    if (payloads > READ_MANY_PAYLOAD || descriptors > READ_MANY_DESCRIPTORS) {
+      throw fail('incomplete_result'); // CRD-MANY-4 limits 2 and 3: no part of the items
     }
     return one;
   });
   return this.result('read_many', items, context);
 };
 
-// The item of a read. A damaged descriptor changes only its own item (CRD-READ-6).
+// The checks of CRD-READ-2, in order, and the item of CRD-READ-3. `only` gives the item of CRD-MANY-3. A damaged
+// descriptor of `ref` changes only its own item (CRD-READ-6). A different one stops the operation (CTX-CHK-2).
 function readItem(store, ref, selector, members, only = false) {
-  try {
-    return checkedItem(store, ref, selector, members, only);
-  } catch (e) {
-    if (isMismatch(e)) return refused(['descriptor_mismatch'], [ref]);
-    throw e;
-  }
-}
-
-// The checks of CRD-READ-2, in order, and the item of CRD-READ-3. `only` gives the item of CRD-MANY-3.
-function checkedItem(store, ref, selector, members, only) {
   const code = store.locate(ref, members);
   if (code) return refused([code], [ref]);
-  const desc = store.descriptor(ref);
-  if (desc === null) throw fail('descriptor_mismatch'); // CRD-READ-6: the store does not have the descriptor of a member
+  let desc = null;
+  try {
+    desc = store.descriptor(ref);
+  } catch (e) {
+    if (!isMismatch(e)) throw e;
+  }
+  if (desc === null) return refused(['descriptor_mismatch'], [ref]);
   const profile = selector ? selector.selector_profile : null;
   const payload = has(desc, 'payload');
   const target = profile === BYTES ? payload : profile === NFC_TEXT ? desc.kind === 'reading'

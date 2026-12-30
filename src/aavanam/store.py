@@ -47,7 +47,7 @@ PARTIAL = {'query_data', 'search', 'context_bundle', 'evidence', 'coverage', 'ob
 # The listing operations: the store checks the descriptors of the read context before the first one (CTX-CHK-3)
 LISTINGS = {'query_data', 'search', 'context_bundle', 'evidence', 'coverage', 'observations', 'render', 'impact', 'stale_inputs',
             'list_items', 'search_text', 'export', 'semantic_search'}
-READ_MANY_REFS, READ_MANY_PAYLOAD = 1000, 16777216  # the limits of read_many (CRD-MANY-4)
+READ_MANY_REFS, READ_MANY_PAYLOAD, READ_MANY_DESCRIPTORS = 1000, 16777216, 16777216  # the limits of read_many (CRD-MANY-4)
 LOCK_KINDS = {'execution_inputs': 'execution-lock', 'build_inputs': 'build-lock'}
 # The capability table (CTX-PRJ-1): each capability and the operations that need it
 CAPABILITIES = {'aavanam/data/v1': ('query_data',), 'aavanam/lexical/v1': ('search',),
@@ -1244,8 +1244,7 @@ class Store:
         """The check of the stored descriptors of a read context, one time for each open context (CTX-CHK-3, CTX-CHK-5)."""
         if context not in self.checks:
             agrees = self.agrees(context, members)
-            if not agrees:
-                self.still_open(context)
+            self.still_open(context)  # also after a check that passes: a context that ended has no outcome
             self.checks[context] = agrees
         if not self.checks[context]:
             raise fail('descriptor_mismatch')
@@ -1710,37 +1709,35 @@ class Store:
         refs, only = request['refs'], request.get('descriptors_only', False)
         if len(refs) > READ_MANY_REFS:
             raise fail('incomplete_result')  # CRD-MANY-4 limit 1
-        made, items, total = {}, [], 0
+        made, sizes, items, payloads, descriptors = {}, {}, [], 0, 0
         for ref in refs:
             if ref not in made:
-                made[ref] = self.read_item(ref, None, members, context)
-                if only and made[ref]['status'] == 'ok':  # CRD-MANY-3
-                    made[ref] = {k: v for k, v in made[ref].items() if k not in ('selector', 'data', 'row')}
-            if not only and 'payload' in made[ref].get('descriptor', ()):
-                total += made[ref]['descriptor']['payload']['size']
-                if total > READ_MANY_PAYLOAD:
-                    raise fail('incomplete_result')  # CRD-MANY-4 limit 2: no part of the items
+                made[ref] = one = self.read_item(ref, None, members, context)
+                if one['status'] == 'ok':
+                    desc = one['descriptor']
+                    sizes[ref] = (len(canonical(desc).encode('utf-8')), 0 if only or 'payload' not in desc else desc['payload']['size'])
+                    if only:  # CRD-MANY-3
+                        made[ref] = {k: v for k, v in one.items() if k not in ('selector', 'data', 'row')}
+            text, data = sizes.get(ref, (0, 0))
+            descriptors, payloads = descriptors + text, payloads + data
+            if payloads > READ_MANY_PAYLOAD or descriptors > READ_MANY_DESCRIPTORS:
+                raise fail('incomplete_result')  # CRD-MANY-4 limits 2 and 3: no part of the items
             items.append(made[ref])
         return self.result('read_many', items, context)
 
     def read_item(self, ref: str, selector: dict | None, members: set[str], context: str) -> dict:
-        """The item of a read. A damaged descriptor changes only its own item (CRD-READ-6)."""
-        try:
-            return self.checked_item(ref, selector, members)
-        except Failure as f:
-            if f.reasons[0]['code'] != 'descriptor_mismatch':
-                raise
-            self.still_open(context)
-            return refused(['descriptor_mismatch'], [ref])
-
-    def checked_item(self, ref: str, selector: dict | None, members: set[str]) -> dict:
-        """The checks of CRD-READ-2, in order, and the item of CRD-READ-3."""
+        """The checks of CRD-READ-2, in order, and the item of CRD-READ-3. A damaged descriptor of `ref` changes only
+        its own item (CRD-READ-6). A different damaged descriptor that the read needs stops the operation (CTX-CHK-2)."""
         code = self.locate(ref, members)
         if code:
             return refused([code], [ref])
-        desc = self.descriptor(ref)
+        try:
+            desc = self.descriptor(ref)
+        except Failure:  # descriptor_mismatch
+            desc = None
         if desc is None:
-            raise fail('descriptor_mismatch')  # CRD-READ-6: the store does not have the descriptor of a member
+            self.still_open(context)
+            return refused(['descriptor_mismatch'], [ref])
         profile = selector['selector_profile'] if selector else None
         target = {d.BYTES: 'payload' in desc, d.NFC_TEXT: desc['kind'] == 'reading',
                   ROW: desc['kind'] == 'data-resource', None: True}

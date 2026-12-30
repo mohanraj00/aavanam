@@ -42,6 +42,9 @@ The status is `partial` if some items are `ok` and some are not. Read the status
 
 - 1000 entries in `refs`.
 - 16777216 bytes for the sum of the payload sizes of the `ok` items. This limit does not apply with `descriptors_only`.
+- 16777216 bytes for the sum of the descriptor sizes of the `ok` items, in the canonical form.
+
+An entry that occurs two times counts two times in each limit.
 
 A request above a limit gives `failed` with no items. Send two or more smaller calls. For one large payload, use `read` with a selector. A server can also declare a limit for the size of each result (NET-LIM-3).
 
@@ -51,6 +54,6 @@ A request above a limit gives `failed` with no items. Send two or more smaller c
 - `not_in_context`: The object is not a member of the context.
 - `unknown_ref`: The store does not have the object.
 - `payload_missing`: The store does not have the payload bytes. An item has this reason also with `descriptors_only`.
-- `descriptor_mismatch`: The stored descriptor does not agree with its reference.
+- `descriptor_mismatch`: The stored descriptor does not agree with its reference. If the store needs a different damaged descriptor to check the payload bytes of an entry, the operation gives `failed` with no items.
 
 Each operation can also give the reasons of a malformed request (STS-MAL-1). See [the index](README.md#typed-reasons).

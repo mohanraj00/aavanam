@@ -71,16 +71,17 @@ The store checks the request in this order, and stops at the first check that fa
 3. If a value does not agree with its type, the result has status `failed` and reason `field_type`.
 4. If the read context expired, the result has status `failed` and reason `context_expired`.
 
-**CRD-MANY-2.** If the request passes the checks of CRD-MANY-1 and the limits of CRD-MANY-4, the result has one item for each entry of `refs`, in the order of `refs`. A reference that occurs two times has two items. The status and the reasons of each item MUST be the status and the reasons that `read` gives for the same `context` and `ref` with no selector (CRD-READ-2, CRD-READ-6). This includes `payload_missing`, also if `descriptors_only` is `true`. An item that is not `ok` does not change a different item.
+**CRD-MANY-2.** If the request passes the checks of CRD-MANY-1 and the limits of CRD-MANY-4, the result has one item for each entry of `refs`, in the order of `refs`. A reference that occurs two times has two items. The status and the reasons of each item MUST be the status and the reasons that `read` gives for the same `context` and `ref` with no selector (CRD-READ-2, CRD-READ-6). This includes `payload_missing`, also if `descriptors_only` is `true`. An item that is not `ok` does not change a different item. If `read` gives a failure of the operation as a whole for an entry (CTX-CHK-2), `read_many` gives this failure, with no items.
 
 **CRD-MANY-3.** An `ok` item has the fields of CRD-READ-3 with the values that `read` gives with no selector. If `descriptors_only` is `true`, an `ok` item has only the fields `ref`, `kind` and `descriptor`. It MUST NOT have `selector`, `data` or `row`, because null in `data` states that the member has no payload. An item that is not `ok` has no other field.
 
-**CRD-MANY-4.** `read_many` has two limits. They are the same for each store.
+**CRD-MANY-4.** `read_many` has three limits. They are the same for each store.
 
 1. The number of entries of `refs` is 1000 or less.
 2. The payload sum is 16777216 bytes or less. The payload sum is the sum of the `size` values of the `payload` fields of the descriptors of the `ok` items. An entry that occurs two times counts two times. If `descriptors_only` is `true`, this limit does not apply.
+3. The descriptor sum is 16777216 bytes or less. The descriptor sum is the sum of the byte lengths of the canonical forms (IDN-CAN-1) of the descriptors of the `ok` items. An entry that occurs two times counts two times. This limit also applies if `descriptors_only` is `true`.
 
-If a request is above a limit, a declared bound stopped the operation. The result has status `failed` and reason `incomplete_result`, with no items (STS-ENV-3 rule 3). The store MUST NOT give a part of the items, and it MUST NOT give `partial` for a limit. The store checks limit 1 after the checks of CRD-MANY-1 and before it reads an entry. It checks limit 2 after the checks of each entry. It can check limit 2 before it loads the payload bytes.
+If a request is above a limit, a declared bound stopped the operation. The result has status `failed` and reason `incomplete_result`, with no items (STS-ENV-3 rule 3). The store MUST NOT give a part of the items, and it MUST NOT give `partial` for a limit. The store checks limit 1 after the checks of CRD-MANY-1 and before it reads an entry. It checks limits 2 and 3 after the checks of each entry. It can check them before it loads the payload bytes.
 
 **CRD-MANY-5.** STS-ENV-3 gives the envelope status. If each item is `ok`, the status is `ok`. If one or more items are `ok` and one or more items are not `ok`, the status is `partial` with reason `items_not_ok`. If no item is `ok`, rule 6 gives the status. A consumer MUST NOT use a `partial` result as a complete result (STS-SET-4). It reads the status of each item.
 
