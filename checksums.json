@@ -34,6 +34,7 @@
   "backend/bench/bulk/main.go": "b74bbb6ef9dd568df4d12d2a8608959fc344c42e59074868767fdb7154609bb7",
   "backend/bench/bulk/workload.json": "389d7684a731599f1a08392e025c96e222aa5f84598769f6fb3112569ad69db0",
   "backend/bench/compete/main.go": "1b9db21da457ae5376dd1e06bf3dd6b9459aaaf84388eb735e5fa9492dfa3c99",
+  "backend/bench/compete/supervise.sh": "c7439aa8ff27febf4e545277edb39e36134aba7a127b7fabd06e1ea8eb302bbc",
   "backend/bench/compete/workload.json": "0ddc34d14bb83427091ac1294c5fe26fe01320d6b5fa46daf99bea922f7cbfe5",
   "backend/bench/find/main.go": "083b24773e6f59ebd372246dab3f9d8b30a4e400caad0637bc6d77fa095edd7d",
   "backend/bench/find/workload.json": "bf9c1e66692cb390c54e753a432639c7b70d3283a93a6259aea0296fdd6831ac",
