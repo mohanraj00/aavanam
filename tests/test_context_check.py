@@ -6,6 +6,7 @@ import contextlib
 import json
 import tempfile
 import unittest
+from datetime import timedelta
 from pathlib import Path
 
 from support import BASE, Store, payload, put_ref
@@ -122,6 +123,18 @@ class ContextCheckTest(unittest.TestCase):
             return answer
         self.store.agrees = end
         self.assertEqual(self.listing()['reasons'][0]['code'], 'context_expired')
+        self.assertEqual(self.store.checks, {})
+
+    def test_a_life_that_ends_during_the_check_gives_context_expired(self):
+        """The end of a declared life removes no row (CTX-LIF-2, CTX-CHK-5)."""
+        clock, agrees = self.store.clock, self.store.agrees
+        opened = self.store.call('open_context', {'roots': [self.root], 'life': 60})
+
+        def late(*a):
+            self.store.clock = lambda: clock() + timedelta(seconds=61)
+            return agrees(*a)
+        self.store.agrees = late
+        self.assertEqual(self.listing(opened['context'])['reasons'][0]['code'], 'context_expired')
         self.assertEqual(self.store.checks, {})
 
     def test_a_member_with_no_descriptor_gives_an_item(self):
