@@ -1,0 +1,217 @@
+{
+  "format": "aavanam-vector/v1",
+  "title": "An erase of a key with no revision removes an open intent that proposes a value",
+  "clauses": [
+    "USR-ERS-1",
+    "USR-ERS-2",
+    "USR-REQ-4"
+  ],
+  "provenance": {
+    "type": "spec",
+    "note": "Derived from the cited clauses."
+  },
+  "profile": "aavanam/user-store/v1",
+  "steps": [
+    {
+      "operation": "user_acquire",
+      "request": {
+        "life": 60
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [],
+        "fields": {
+          "sequence": 0
+        }
+      },
+      "store": "user",
+      "as_grant": "g"
+    },
+    {
+      "operation": "user_intent",
+      "request": {
+        "request": "req-1",
+        "type": "sample/request/v1",
+        "input": {
+          "$text": "north"
+        },
+        "affects": [
+          "home-branch"
+        ],
+        "sources": []
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "request": "req-1",
+              "number": 1,
+              "state": "open",
+              "repeated": false
+            }
+          }
+        ],
+        "fields": {
+          "sequence": 1
+        }
+      },
+      "store": "user"
+    },
+    {
+      "operation": "user_commit",
+      "request": {
+        "grant": {
+          "$grant": "g"
+        },
+        "request": "req-3",
+        "intent": "none",
+        "type": "sample/decision/v1",
+        "decision": {
+          "$text": "done"
+        },
+        "sources": [],
+        "writes": [],
+        "erases": [
+          {
+            "key": "home-branch",
+            "expected": 0
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "request": "req-3",
+              "number": null,
+              "state": "committed",
+              "repeated": false,
+              "receipt": {
+                "type": "sample/decision/v1",
+                "decision": {
+                  "$text": "done"
+                },
+                "sources": [],
+                "writes": [],
+                "erases": [
+                  {
+                    "key": "home-branch",
+                    "revision": 1
+                  }
+                ],
+                "sequence": 2,
+                "generation": {
+                  "$user": "generation"
+                }
+              },
+              "intent": null
+            }
+          }
+        ],
+        "fields": {
+          "sequence": 2
+        }
+      },
+      "store": "user"
+    },
+    {
+      "operation": "user_requests",
+      "request": {},
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "request": "req-1",
+              "number": 1,
+              "state": "erased"
+            },
+            "no_other_fields": [
+              "request",
+              "number",
+              "state"
+            ]
+          }
+        ],
+        "fields": {
+          "sequence": 2
+        },
+        "store_unchanged": true
+      },
+      "store": "user"
+    },
+    {
+      "operation": "user_list",
+      "request": {},
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "key": "home-branch",
+              "revision": 1,
+              "state": "erased"
+            },
+            "no_other_fields": [
+              "key",
+              "revision",
+              "state"
+            ]
+          }
+        ],
+        "fields": {
+          "sequence": 2
+        },
+        "store_unchanged": true
+      },
+      "store": "user"
+    },
+    {
+      "operation": "user_intent",
+      "request": {
+        "request": "req-4",
+        "type": "sample/request/v1",
+        "input": {
+          "$text": "more"
+        },
+        "affects": [],
+        "sources": []
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "request": "req-4",
+              "number": 2,
+              "state": "open",
+              "repeated": false
+            }
+          }
+        ],
+        "fields": {
+          "sequence": 3
+        }
+      },
+      "store": "user"
+    }
+  ]
+}

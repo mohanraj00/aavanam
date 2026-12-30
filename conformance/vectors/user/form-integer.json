@@ -1,0 +1,33 @@
+{
+  "format": "aavanam-vector/v1",
+  "title": "An integer is not more than 9007199254740991",
+  "clauses": [
+    "USR-PRF-7"
+  ],
+  "provenance": {
+    "type": "spec",
+    "note": "Derived from the cited clauses."
+  },
+  "profile": "aavanam/user-store/v1",
+  "steps": [
+    {
+      "operation": "user_acquire",
+      "request": {
+        "life": 9007199254740992
+      },
+      "expect": {
+        "status": "failed",
+        "reasons": [
+          "field_type"
+        ],
+        "items": [],
+        "fields": {
+          "sequence": 0
+        },
+        "store_unchanged": true
+      },
+      "store": "user"
+    }
+  ],
+  "pair": "user/acquire-ok"
+}

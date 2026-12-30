@@ -121,7 +121,7 @@ A changed byte is a new object, so a new table means a new snapshot. A context t
 - [docs/how-to/write-from-python.md](docs/how-to/write-from-python.md): write the producer section of a server from Python, through the write socket.
 - [docs/how-to/read-from-python.md](docs/how-to/read-from-python.md): read the content of a server from Python, through the read socket.
 - [docs/operations/rotate_statement_keys.md](docs/operations/rotate_statement_keys.md): sign a bundle, and make a device store refuse a bundle that the holder of a signing key did not release.
-- [SPEC.md](SPEC.md): the specification and its 27 contract documents.
+- [SPEC.md](SPEC.md): the specification and its 28 contract documents.
 - [examples/](examples/README.md): complete examples, from a clean install of the package.
 - [docs/STATUS.md](docs/STATUS.md): the status and the vector result of each implementation.
 - [CHANGELOG.md](CHANGELOG.md): the contents and the known limits of each release.
@@ -129,13 +129,13 @@ A changed byte is a new object, so a new table means a new snapshot. A context t
 
 ## Where it stands
 
-Version 1.3.0 is the current version. Version 1.0.0 is the first stable release. In version 1.3.0, all 27 contract documents are normative. Version 1.1.0 adds document 26, the signed root statement of a bundle, and document 27, the filter metadata profile. [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md) tells which contracts are stable.
+Version 1.3.0 is the current version. Version 1.0.0 is the first stable release. On the main branch, all 28 contract documents are normative. Document 28, the user store profile, is new after version 1.3.0 and experimental. Version 1.1.0 adds document 26, the signed root statement of a bundle, and document 27, the filter metadata profile. [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md) tells which contracts are stable.
 
 | Fact | Value |
 |---|---|
-| Contract clauses | 658, in 27 documents under `docs/contracts/`. Twenty-seven clauses are withdrawn |
-| Conformance vectors | 1134. The reference implementation passes all of them |
-| Null implementation | Passes 1 vector and fails 1133. The runner exits with 1 |
+| Contract clauses | 710, in 28 documents under `docs/contracts/`. Twenty-seven clauses are withdrawn |
+| Conformance vectors | 1241. The reference implementation passes all of them. The 107 vectors of the user store profile have no Go implementation yet (#318) |
+| Null implementation | Passes 1 vector and fails 1240. The runner exits with 1 |
 | End-to-end acceptance | 9 vectors. Four consumers on two neutral collections, through an export, a device import and a read on the device, plus 1 composed context |
 | Reference implementation | Python over SQLite. The standard library only |
 

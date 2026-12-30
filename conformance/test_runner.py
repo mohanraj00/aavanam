@@ -44,7 +44,7 @@ class Scripted:
         self.advanced = getattr(self, 'advanced', 0) + seconds  # CTX-LIF-2
 
     def reset(self):
-        self.state = {s: 0 for s in runner.check_spec.STORES}
+        self.state = dict.fromkeys((*runner.check_spec.STORES, runner.check_spec.USER_STORE), 0)
         self.created = {s: set() for s in runner.check_spec.STORES}
         self.kept = {s: set() for s in runner.check_spec.STORES}  # the refs of ok put items and of written locks
 
@@ -765,6 +765,7 @@ def echo(vector: dict) -> list[dict]:
     views = {}  # the base snapshot and the layer of each layered context (LYR-LCK-1)
     bases = {}  # the roots of each read context (BUN-DLT-1)
     expander.encode = lambda bundle: b''.join(runner.raw_form(bundle))  # BUN-RAW-3
+    expander.user = {'store_id': 's', 'generation': {'number': 1, 'id': 'g'}, 'sequence': 0}  # USR-PRF-5
     for n, step in enumerate(vector['steps']):
         if step.get('fresh_store'):
             expander.contexts.clear()
@@ -792,6 +793,13 @@ def echo(vector: dict) -> list[dict]:
                 expander.refs[step['as_ref']] = value
         result = envelope(op, e['status'], e['reasons'], items[::-1] if e.get('unordered') else items)
         result.update(expander.value(e.get('fields', {}), {}))
+        if step.get('store') == runner.check_spec.USER_STORE:
+            result.update(operation_profile=runner.check_spec.USER_PROFILE, context=None)
+            if not runner.check_spec.user_refusal(op):
+                expander.user = {**expander.user, 'sequence': result.get('sequence', expander.user['sequence'])}
+                result.update(expander.user)
+            if 'as_grant' in step:
+                result['grant'] = expander.grants[step['as_grant']] = f'grant-{n}'
         if 'reason_details' in e:
             result['reasons'] = [{'code': r['code'], 'refs': r.get('refs', []), 'capabilities': r.get('capabilities', [])}
                                  for r in expander.value(e['reason_details'], {})]
@@ -842,7 +850,8 @@ def echo(vector: dict) -> list[dict]:
             result['document_id'] = runner.digest(runner.canonical(result['document']).encode()) if ok else None
         if op in runner.LOCK_OPERATIONS and e['status'] == 'ok':
             result['lock'] = runner.revision(runner.lock_descriptor(op, request, views.get(request.get('context'))), fields)
-        if op != 'put' and op not in runner.STORE_READS and 'as_context' not in step and 'context' in request:  # LIF-ITM-4
+        if (op != 'put' and op not in runner.STORE_READS and 'as_context' not in step and 'context' in request  # LIF-ITM-4
+                and step.get('store') != runner.check_spec.USER_STORE):  # USR-PRF-5
             result['context'] = request['context']
         results.append(result)
     return results
@@ -1773,6 +1782,52 @@ class SignedTest(unittest.TestCase):
             e.bundles['empty'] = {**x, 'payloads': {}}
             with self.assertRaises(runner.VectorError, msg=bad):
                 e.value(bad, {})
+
+
+class UserStoreTest(unittest.TestCase):
+    """A vector over the user store (conformance/README.md)."""
+    GOOD = {'operation': 'user_info', 'operation_profile': 'aavanam/user-store/v1', 'context': None, 'status': 'ok', 'reasons': [],
+            'items': [], 'store_id': 's', 'generation': {'number': 1, 'id': 'g'}, 'sequence': 3}
+
+    def test_the_envelope_of_a_user_store(self):  # USR-PRF-5, USR-ID-1 to USR-ID-3
+        good, before = self.GOOD, {k: self.GOOD[k] for k in ('store_id', 'generation', 'sequence')}
+        self.assertEqual(runner.user_problems(good, {}), [])
+        self.assertEqual(runner.user_problems({**good, 'sequence': 4}, before), [])
+        refused = {'operation': 'get', 'operation_profile': good['operation_profile'], 'context': None}
+        self.assertEqual(runner.user_problems(refused, before), [])  # USR-PRF-4
+        for change, clause in (({'operation_profile': runner.BASE_PROFILE}, 'USR-PRF-5'), ({'context': 'c'}, 'USR-PRF-5'), ({'store_id': 'other'}, 'USR-ID-1'),
+                               ({'store_id': None}, 'USR-ID-1'), ({'generation': {'number': 1, 'id': 'h'}}, 'USR-ID-2'), ({'generation': None}, 'USR-ID-2'),
+                               ({'sequence': 5}, 'USR-ID-3'), ({'sequence': 2}, 'USR-ID-3'), ({'sequence': True}, 'USR-ID-3'),
+                               ({'sequence': 4, 'status': 'incompatible'}, 'USR-ID-3')):
+            found = runner.user_problems({**good, **change}, before)
+            self.assertTrue(len(found) == 1 and clause in found[0], (change, found))
+
+    def test_wrong_user_vectors_are_a_problem(self):
+        ok = {'status': 'ok', 'reasons': []}
+        info = {'operation': 'user_info', 'request': {}, 'store': 'user', 'expect': ok}
+        refused = {'operation': 'get', 'request': {}, 'store': 'user', 'expect': {'status': 'unsupported', 'reasons': ['unsupported_role'], 'items': []}}
+
+        def problems(*steps, clauses=('USR-ID-4',), profile='aavanam/user-store/v1'):
+            vector = {'format': 'aavanam-vector/v1', 'title': 't', 'clauses': list(clauses), 'provenance': {'type': 'spec', 'note': 'n'},
+                      'profile': profile, 'steps': list(steps), 'pair': 'ok'}
+            with tempfile.TemporaryDirectory() as folder:
+                (Path(folder) / 'ok.json').write_text(json.dumps({**{k: v for k, v in vector.items() if k != 'pair'}, 'steps': [info],
+                                                                  'clauses': ['USR-ID-4'], 'profile': 'aavanam/user-store/v1'}))
+                if steps[-1]['expect']['status'] == 'ok':
+                    del vector['pair']
+                (Path(folder) / 'v.json').write_text(json.dumps(vector))
+                return runner.check_spec.check(Path(folder))
+        self.assertEqual(problems(info), [])
+        self.assertEqual(problems(refused), [])
+        other = {**refused, 'expect': {**refused['expect'], 'reasons': ['unsupported_operation']}}
+        for steps, words in (([{**info, 'store': 'writer'}], 'is on the user store'), ([{**info, 'as_grant': 'g'}], 'only user_acquire has as_grant'),
+                             ([{**info, 'request': {'grant': {'$grant': 'g'}}}], 'grant handle g is not bound'), ([other], 'with the one reason unsupported_role'),
+                             ([{**refused, 'expect': {**refused['expect'], 'items': None}}], 'no items'),
+                             ([{**info, 'expect': {'status': 'partial', 'reasons': ['bounds_reached']}}, info], 'cannot return partial')):
+            found = problems(*steps)
+            self.assertTrue(any(words in p for p in found), (words, found))
+        found = problems(info, clauses=('STS-MAL-5',), profile=runner.BASE_PROFILE)
+        self.assertTrue(any('is on the user store' in p for p in found), found)
 
 
 if __name__ == '__main__':

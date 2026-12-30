@@ -1,0 +1,39 @@
+{
+  "format": "aavanam-vector/v1",
+  "title": "The sources are required, and an absent field comes before a wrong value",
+  "clauses": [
+    "USR-PRF-7",
+    "USR-REC-6"
+  ],
+  "provenance": {
+    "type": "spec",
+    "note": "Derived from the cited clauses."
+  },
+  "profile": "aavanam/user-store/v1",
+  "steps": [
+    {
+      "operation": "user_intent",
+      "request": {
+        "request": "",
+        "type": "sample/request/v1",
+        "input": {
+          "$text": "north"
+        },
+        "affects": []
+      },
+      "expect": {
+        "status": "failed",
+        "reasons": [
+          "field_count"
+        ],
+        "items": [],
+        "fields": {
+          "sequence": 0
+        },
+        "store_unchanged": true
+      },
+      "store": "user"
+    }
+  ],
+  "pair": "user/intent-ok"
+}

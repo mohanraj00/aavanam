@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Add the optional table extension of admitted facts (ADP-FTB-1 to ADP-FTB-6, #325). `aavanam.admitted_table.put_admitted_table` writes the admitted facts of one document as one table, with one `evidence` record for each value cell. It refuses a table with a cell that has no fact, or with two facts for one cell. `cell_evidence` gives the evidence of one row or of one cell. The new selector profile `aavanam/table-cell/v1` names a cell by its key value and its column, and a store keeps it as opaque data. The base profile, the stores and the one-row form of ADP-FACT-3 do not change. The example [examples/room_fees.py](examples/room_fees.py) shows the two functions.
+- Add the experimental user store profile `aavanam/user-store/v1` (document 28, USR-PRF-1 to USR-WRT-6, #318). A user store is a separate store of the changed records of one user. It has numbered revisions, requests with an intent and a receipt, a writer role with an end time, and an erase of a key that follows the declared links. A process with no writer role can add an intent. The Python reference has it in `aavanam.user.UserStore`. No base operation, base reason or stored form of a knowledge store changes. 107 new vectors in `user`. The runner has the new store `user`, the new step field `as_grant` and the new handles `$grant`, `$text` and `$user`. The Go stores do not have the profile yet.
 
 ## 1.3.0 (2026-12-08)
 

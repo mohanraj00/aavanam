@@ -164,6 +164,8 @@ class Expander:
         self.payloads = vector.get('payloads', {})
         self.refs: dict[str, str] = {}
         self.contexts: dict[str, str] = {}
+        self.grants: dict[str, str] = {}
+        self.user: dict = {}  # the last envelope of the user store (USR-PRF-5)
         self.bundles: dict[str, dict] = {}
         self.stored: dict[str, str] = {}
         self.encode = None  # the raw form of a bundle from the implementation of the current step (BUN-RAW-3)
@@ -327,6 +329,14 @@ class Expander:
             if v['$context'] not in self.contexts:
                 raise VectorError(f'{self.vid}: context handle {v["$context"]} is not bound')
             return self.contexts[v['$context']]
+        if '$grant' in v:
+            if v['$grant'] not in self.grants:
+                raise VectorError(f'{self.vid}: grant handle {v["$grant"]} is not bound')
+            return self.grants[v['$grant']]
+        if '$text' in v:  # the base64 text of the UTF-8 bytes (USR-PRF-7)
+            return base64.b64encode(v['$text'].encode()).decode()
+        if '$user' in v:  # a value of the store that the vector cannot know, for example the generation (USR-ID-2)
+            return self.user.get(v['$user'])
         if '$bundle' in v:
             return self.bundle(v['$bundle'], v.get('fault'), v.get('form'), v.get('encoder'), v.get('statement'), v.get('with'),
                                v.get('repeat_roots'))
@@ -353,7 +363,7 @@ class Expander:
     def request(self, operation: str, request: dict) -> tuple[dict, list[str | None]]:
         """Return the adapter request and the handle of each `put` descriptor."""
         sent: dict[str, str] = {}
-        if operation != 'put':
+        if operation != 'put' or 'descriptors' not in request:  # a user store does not check the input of a put (USR-PRF-4)
             return self.value(request, sent), []
         texts, names = [], []
         for entry in request['descriptors']:
@@ -862,6 +872,26 @@ def reserved_problems(operation: str, expect: dict, actual: dict, profiles: dict
 VALUE_FIELDS = {'query_data': ('rows', 'next', 'metadata')}
 
 
+def user_problems(actual: dict, before: dict) -> list[str]:
+    """The envelope of a user store (USR-PRF-5). `before` is its last envelope. The store and its generation stay."""
+    problems = []
+    if actual.get('operation_profile') != check_spec.USER_PROFILE or actual.get('context') is not None:
+        problems.append(f'the operation_profile is not {check_spec.USER_PROFILE}, or the context is not null (USR-PRF-5)')
+    if check_spec.user_refusal(str(actual.get('operation'))):
+        return problems  # USR-PRF-4: the fields of USR-PRF-5 are for the operations of the profile
+    store_id, generation, sequence = (actual.get(f) for f in ('store_id', 'generation', 'sequence'))
+    if not isinstance(store_id, str) or not store_id or before.get('store_id', store_id) != store_id:
+        problems.append('the envelope does not have the store_id of the store (USR-ID-1)')
+    if (not isinstance(generation, dict) or set(generation) != {'number', 'id'} or same(generation['number']) != same(1)
+            or not isinstance(generation['id'], str) or not generation['id'] or before.get('generation', generation) != generation):
+        problems.append('the envelope does not have the generation of the store (USR-ID-2)')
+    if not isinstance(sequence, int) or isinstance(sequence, bool) or sequence - before.get('sequence', sequence) not in (0, 1):
+        problems.append('the envelope does not have the sequence of the store (USR-ID-3)')
+    if actual.get('status') not in ('ok', 'partial') and sequence != before.get('sequence', sequence):
+        problems.append('a refusal changed the sequence (USR-ID-3)')
+    return problems
+
+
 def value_problems(operation: str, actual: dict) -> list[str]:
     """An item that is not ok has no value field (QRY-DAT-3)."""
     items = actual.get('items') if isinstance(actual.get('items'), list) else []
@@ -1075,8 +1105,9 @@ def run_vector(adapter, vid: str, vector: dict) -> list[str]:
             adapter.section(collection, section)  # PUB-SEC-1: before the first call
         except Exception as e:  # noqa: BLE001  a missing declaration fails this vector only
             return [f'the adapter did not declare the section of {collection}: {e!r} (PUB-SEC-1)']
-    kept = {s: set() for s in check_spec.STORES}  # the revisions that each store has, for the lock check (LCK-EXE-4, LCK-BLD-3)
-    known = {s: set() for s in check_spec.STORES}  # the candidate identities that each store has (PUB-CND-4)
+    stores = (check_spec.USER_STORE,) if profile == check_spec.USER_PROFILE else check_spec.STORES  # USR-PRF-1
+    kept = {s: set() for s in stores}  # the revisions that each store has, for the lock check (LCK-EXE-4, LCK-BLD-3)
+    known = {s: set() for s in stores}  # the candidate identities that each store has (PUB-CND-4)
     views: dict[tuple, list] = {}  # the base snapshot and the layer of each layered context (LYR-LCK-1)
     bases: dict[tuple, list] = {}  # the roots of each read context, the base roots of a delta export (BUN-DLT-1)
     for n, step in enumerate(vector['steps'], 1):
@@ -1085,7 +1116,9 @@ def run_vector(adapter, vid: str, vector: dict) -> list[str]:
             if problem := declare_problem(adapter, declared):
                 return [problem]
             expander.contexts.clear()
-            for s in check_spec.STORES:
+            expander.grants.clear()
+            expander.user = {}
+            for s in stores:
                 kept[s].clear()
                 known[s].clear()
             views.clear()
@@ -1114,14 +1147,21 @@ def run_vector(adapter, vid: str, vector: dict) -> list[str]:
                     adapter.advance(step['advance_clock'])  # CTX-LIF-2: the clock of each store, before the call
                 except Exception as e:  # noqa: BLE001  an adapter with no clock fails this vector only
                     return [f'step {n} ({operation}): the adapter did not advance the store clock: {e!r} (CTX-LIF-2)']
-            prints = {s: adapter.fingerprint(store=s) for s in check_spec.STORES}
+            prints = {s: adapter.fingerprint(store=s) for s in stores}
             before = prints[store]
             calls.clear()
             try:
                 actual = adapter.call(operation, copy.deepcopy(request), store=store)  # the checks use the request of the vector
             except Exception as e:  # noqa: BLE001  STS-MAL-1: no raw exception crosses the API
                 return [f'step {n} ({operation}): the adapter raised {type(e).__name__}: {e}']
+            before_user = expander.user
+            if store == check_spec.USER_STORE and isinstance(actual, dict):
+                if not check_spec.user_refusal(operation):
+                    expander.user = {f: actual.get(f) for f in ('store_id', 'generation', 'sequence')}
+                expect = expander.value(step['expect'], {})  # `$user` has the values of this result
             problems = compare(expect, actual, operation)
+            if store == check_spec.USER_STORE and isinstance(actual, dict):
+                problems += user_problems(actual, before_user)
             if isinstance(actual, dict):
                 problems += context_problems(operation, step, request, expect, actual)
                 base = request.get('base_context')
@@ -1145,7 +1185,7 @@ def run_vector(adapter, vid: str, vector: dict) -> list[str]:
                 root = request['roots'][0] if request.get('roots') else actual['items'][0]['ref']  # the head snapshot (CTX-VIW-2)
                 views[(store, actual['context'])] = [root, request['layer']['ref']]
             if expect.get('store_unchanged'):
-                problems += [f'the {s} store changed (STS-MAL-2)' for s in check_spec.STORES if adapter.fingerprint(store=s) != prints[s]]
+                problems += [f'the {s} store changed (STS-MAL-2)' for s in stores if adapter.fingerprint(store=s) != prints[s]]
             if operation in LOCK_OPERATIONS and expect['status'] == 'ok' and not problems:
                 if lock_store != store and adapter.fingerprint(store=store) != prints[store]:
                     problems.append(f'the {store} store changed, but the lock goes to the {lock_store} store (BUN-IMP-7)')
@@ -1170,6 +1210,10 @@ def run_vector(adapter, vid: str, vector: dict) -> list[str]:
             if not isinstance(actual.get('context'), str):
                 return [f'step {n} ({operation}): no context identity for handle {step["as_context"]}']
             expander.contexts[step['as_context']] = actual['context']
+        if 'as_grant' in step:
+            if not isinstance(actual.get('grant'), str) or not actual['grant'] or actual['grant'] in expander.grants.values():
+                return [f'step {n} ({operation}): no new grant for handle {step["as_grant"]} (USR-WRT-1)']
+            expander.grants[step['as_grant']] = actual['grant']
         if 'as_bundle' in step:
             if not isinstance(actual.get('bundle'), dict):
                 return [f'step {n} ({operation}): no bundle for handle {step["as_bundle"]} (BUN-EXP-2)']

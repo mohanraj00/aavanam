@@ -1,0 +1,156 @@
+{
+  "format": "aavanam-vector/v1",
+  "title": "One commit writes two keys, and a source names an earlier write",
+  "clauses": [
+    "USR-CMT-6",
+    "USR-CMT-7"
+  ],
+  "provenance": {
+    "type": "spec",
+    "note": "Derived from the cited clauses."
+  },
+  "profile": "aavanam/user-store/v1",
+  "steps": [
+    {
+      "operation": "user_acquire",
+      "request": {
+        "life": 60
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [],
+        "fields": {
+          "sequence": 0
+        }
+      },
+      "store": "user",
+      "as_grant": "g"
+    },
+    {
+      "operation": "user_commit",
+      "request": {
+        "grant": {
+          "$grant": "g"
+        },
+        "request": "req-1",
+        "intent": "none",
+        "type": "sample/decision/v1",
+        "decision": {
+          "$text": "done"
+        },
+        "sources": [],
+        "writes": [
+          {
+            "key": "a",
+            "expected": 0,
+            "type": "sample/text/v1",
+            "value": {
+              "$text": "one"
+            },
+            "sources": []
+          },
+          {
+            "key": "b",
+            "expected": 0,
+            "type": "sample/text/v1",
+            "value": {
+              "$text": "two"
+            },
+            "sources": [
+              {
+                "key": "a",
+                "revision": 1
+              }
+            ]
+          }
+        ],
+        "erases": []
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "request": "req-1",
+              "number": null,
+              "state": "committed",
+              "repeated": false,
+              "receipt": {
+                "type": "sample/decision/v1",
+                "decision": {
+                  "$text": "done"
+                },
+                "sources": [],
+                "writes": [
+                  {
+                    "key": "a",
+                    "revision": 1
+                  },
+                  {
+                    "key": "b",
+                    "revision": 1
+                  }
+                ],
+                "erases": [],
+                "sequence": 1,
+                "generation": {
+                  "$user": "generation"
+                }
+              },
+              "intent": null
+            }
+          }
+        ],
+        "fields": {
+          "sequence": 1
+        }
+      },
+      "store": "user"
+    },
+    {
+      "operation": "user_get",
+      "request": {
+        "reads": [
+          {
+            "key": "b"
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "key": "b",
+              "revision": 1,
+              "state": "live",
+              "type": "sample/text/v1",
+              "value": {
+                "$text": "two"
+              },
+              "sources": [
+                {
+                  "key": "a",
+                  "revision": 1
+                }
+              ],
+              "request": "req-1"
+            }
+          }
+        ],
+        "fields": {
+          "sequence": 1
+        },
+        "store_unchanged": true
+      },
+      "store": "user"
+    }
+  ]
+}

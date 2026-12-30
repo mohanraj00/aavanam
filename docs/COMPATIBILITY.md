@@ -26,12 +26,13 @@ The three tags of a release have the same `X.Y.Z`. `reference/go.mod` requires t
 
 | Contract | Identity | Status | Vector folders |
 |---|---|---|---|
-| The base profile, at minor version 14 or later | `aavanam/base/v1` | Stable | Each folder of `conformance/vectors/` except `layers`, `retrieval`, `statements` and `filter-metadata` |
+| The base profile, at minor version 14 or later | `aavanam/base/v1` | Stable | Each folder of `conformance/vectors/` except `layers`, `retrieval`, `statements`, `filter-metadata` and `user` |
 | The bundle forms of document 11: the full form, the delta form and the raw form | `aavanam-bundle/v1`, `aavanam-bundle-raw/v1` | Stable | The full form: `filters`, `redistribution`, `regressions`. The delta form: `devices`, `filters`, `migration`. The raw form: `devices`, `migration` |
 | The layer profile (document 23) | `aavanam/layer/v1` | Stable | `layers` |
 | The retrieval index profile (document 24) | `aavanam/semantic-index/v1` | Stable | `retrieval` |
 | The signed bundle profile (document 26), from minor version 19 of the base profile | `aavanam/signed-bundle/v1` | Stable | `statements` |
 | The filter metadata profile (document 27), from release 1.1.0 | `aavanam/filter-metadata/v1` | Stable | `filter-metadata` |
+| The user store profile (document 28) | `aavanam/user-store/v1` | Experimental | `user`. Only the Python reference has it |
 | The device layout (document 21) | `aavanam/device-sqlite/v1` | Stable | `devices`, and `migration/device-*.json`. CI runs each vector on the device store (`make check-device`) |
 | The network read binding (document 22) | `aavanam-read/v1` | Stable | Each folder in `backend/conformance/passing.txt`. CI sends the read operations of these vectors over the binding (`make check-backend-mem`, `make check-backend-pg`) |
 | The Go packages of the section "The Go module APIs" that are marked stable | None | Stable | Each vector runs on these packages through the drivers |
@@ -278,6 +279,14 @@ The evidence: CI runs each vector of `filter-metadata` on the Python reference. 
 Limits: an overlay of the OverlaySet can have keys that are not filter keys. The profile gives no rule for the values of these keys on a device store (FMD-EXP-4). The browser reader of `reference/browser` does not declare the profile.
 
 Deprecation: as for the base profile, in the clauses of the profile document.
+
+## The user store profile
+
+Status: experimental. Identity: `aavanam/user-store/v1` (document 28), at minor version 0.
+
+A store declares the profile in place of the base profile, so it changes no store of the base profile (USR-PRF-1). A 1.x release can change each part of the profile, also in a way that is not compatible. The CHANGELOG then names the change. The stored form of `aavanam.user.UserStore` has no migration rule: a later release can refuse a file of an earlier release. An application must not keep the only copy of its data in such a file.
+
+The evidence: CI runs each vector of `user` on the Python reference. The tests in `tests/test_user_store.py` have two processes, a stop of a process in a commit, the refusal of a file of a different store and the bytes of the file after an erase. No Go implementation and no browser module has the profile. It becomes stable only after a second implementation passes the same vectors.
 
 ## The Go module APIs, the server flags and the environment variables
 

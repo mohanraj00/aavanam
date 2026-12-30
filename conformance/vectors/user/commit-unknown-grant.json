@@ -1,0 +1,68 @@
+{
+  "format": "aavanam-vector/v1",
+  "title": "An unknown grant has no role",
+  "clauses": [
+    "USR-WRT-4"
+  ],
+  "provenance": {
+    "type": "spec",
+    "note": "Derived from the cited clauses."
+  },
+  "profile": "aavanam/user-store/v1",
+  "steps": [
+    {
+      "operation": "user_acquire",
+      "request": {
+        "life": 60
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [],
+        "fields": {
+          "sequence": 0
+        }
+      },
+      "store": "user",
+      "as_grant": "g"
+    },
+    {
+      "operation": "user_commit",
+      "request": {
+        "grant": "other",
+        "request": "req-1",
+        "intent": "none",
+        "type": "sample/decision/v1",
+        "decision": {
+          "$text": "done"
+        },
+        "sources": [],
+        "writes": [
+          {
+            "key": "step",
+            "expected": 0,
+            "type": "sample/text/v1",
+            "value": {
+              "$text": "1"
+            },
+            "sources": []
+          }
+        ],
+        "erases": []
+      },
+      "expect": {
+        "status": "incompatible",
+        "reasons": [
+          "writer_lost"
+        ],
+        "items": [],
+        "fields": {
+          "sequence": 0
+        },
+        "store_unchanged": true
+      },
+      "store": "user"
+    }
+  ],
+  "pair": "user/renew-ok"
+}

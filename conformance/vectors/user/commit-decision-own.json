@@ -1,0 +1,65 @@
+{
+  "format": "aavanam-vector/v1",
+  "title": "With no stored intent, the request of the commit is not a source of its decision",
+  "clauses": [
+    "USR-CMT-7",
+    "USR-REC-6"
+  ],
+  "provenance": {
+    "type": "spec",
+    "note": "Derived from the cited clauses."
+  },
+  "profile": "aavanam/user-store/v1",
+  "steps": [
+    {
+      "operation": "user_acquire",
+      "request": {
+        "life": 60
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [],
+        "fields": {
+          "sequence": 0
+        }
+      },
+      "store": "user",
+      "as_grant": "g"
+    },
+    {
+      "operation": "user_commit",
+      "request": {
+        "grant": {
+          "$grant": "g"
+        },
+        "request": "req-1",
+        "intent": "none",
+        "type": "sample/decision/v1",
+        "decision": {
+          "$text": "done"
+        },
+        "sources": [
+          {
+            "request": "req-1"
+          }
+        ],
+        "writes": [],
+        "erases": []
+      },
+      "expect": {
+        "status": "not_found",
+        "reasons": [
+          "source_missing"
+        ],
+        "items": [],
+        "fields": {
+          "sequence": 0
+        },
+        "store_unchanged": true
+      },
+      "store": "user"
+    }
+  ],
+  "pair": "user/commit-decision-source"
+}
