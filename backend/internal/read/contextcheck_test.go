@@ -16,6 +16,7 @@ import (
 	"github.com/mohanraj00/aavanam/backend/core/jsontext"
 	"github.com/mohanraj00/aavanam/backend/core/memstore"
 	"github.com/mohanraj00/aavanam/backend/core/ops"
+	"github.com/mohanraj00/aavanam/backend/core/text"
 	"github.com/mohanraj00/aavanam/backend/internal/write"
 )
 
@@ -148,6 +149,7 @@ func newChecked(t testing.TB, count int) *checked {
 func (c *checked) open() {
 	registry := ops.NewRegistry()
 	Register(registry)
+	text.Register(registry)
 	write.Register(registry)
 	c.store = ops.New(ops.Writer, observed{c.storage, c.counts}, registry)
 }
