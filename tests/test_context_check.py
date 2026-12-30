@@ -90,6 +90,27 @@ class ContextCheckTest(unittest.TestCase):
                 self.assertMismatch(self.listing(context))
                 self.assertEqual(self.store.call('read', {'context': context, 'ref': self.books['book:b']})['status'], 'ok')
 
+    def test_a_context_that_ends_during_the_check_is_expired(self):
+        """A different open removes a member and ends the context (CTX-LIF-4) after this call read the members."""
+        locate, agrees = self.store.locate, self.store.agrees
+
+        def lose(run):
+            def step(*a):
+                self.store.db.execute('DELETE FROM contexts WHERE id = ?', (self.context,))
+                self.store.db.execute('DELETE FROM objects WHERE ref = ?', (self.books['book:a'],))
+                self.store.cache.clear()
+                return run(*a)
+            return step
+        self.store.locate = lose(locate)
+        self.assertEqual(self.store.call('read', {'context': self.context, 'ref': self.books['book:a']})['reasons'][0]['code'],
+                         'context_expired')
+        self.store.locate = locate
+        artifact(self.store, 'book:a', 'one\n')
+        self.context = self.open()
+        self.store.agrees = lose(agrees)
+        self.assertEqual(self.listing()['reasons'][0]['code'], 'context_expired')
+        self.assertEqual(self.store.checks, {})
+
     def test_a_member_with_no_descriptor_gives_an_item(self):
         self.store.db.execute('DELETE FROM objects WHERE ref = ?', (self.books['book:a'],))
         self.store.cache.clear()

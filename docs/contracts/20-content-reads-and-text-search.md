@@ -52,7 +52,7 @@ The rules of this document use only the members and the roots of the read contex
 
 **CRD-READ-5.** `read` gives exact bytes. It does not decode, parse, convert or normalize the bytes of an `artifact`, `runtime-profile` or `receipt` payload (KND-OPQ-2). It reads the payload of a kind of KND-OPQ-1 only as CRD-SEL-4 and CRD-SEL-5 give. `read` does not change the store.
 
-**CRD-READ-6.** If the reference passes step 1 of CRD-READ-2, the store checks the descriptor of the member before step 2. If the store does not have the descriptor, or the descriptor does not agree with its reference (CTX-CHK-1), the item has status `failed` and reason `descriptor_mismatch`. The `refs` of the reason name `ref`. This check does not need the check of the read context (CTX-CHK-3). Thus a damaged descriptor does not stop the read of a different member. A minor version of the base profile before 25 does not have this check.
+**CRD-READ-6.** If the reference passes step 1 of CRD-READ-2, the store checks the descriptor of the member before step 2. If the store does not have the descriptor, or the descriptor does not agree with its reference (CTX-CHK-1), the item has status `failed` and reason `descriptor_mismatch`. The `refs` of the reason name `ref`. This check does not need the check of the read context (CTX-CHK-3). Thus a damaged descriptor does not stop the read of a different member. In a layered context, a store can need the descriptors of the base snapshot, of the layer and of their members to find the members (LYR-PRE-1). CTX-CHK-2 applies to a damaged descriptor of these. A minor version of the base profile before 25 does not have this check.
 
 ### Content read of many members
 

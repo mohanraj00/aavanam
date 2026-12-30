@@ -1202,9 +1202,18 @@ class Store:
     def check_context(self, context: str, members: Members) -> None:
         """The check of the stored descriptors of a read context, one time for each open context (CTX-CHK-3, CTX-CHK-5)."""
         if context not in self.checks:
-            self.checks[context] = self.agrees(context, members)
+            agrees = self.agrees(context, members)
+            if not agrees:
+                self.still_open(context)
+            self.checks[context] = agrees
         if not self.checks[context]:
             raise fail('descriptor_mismatch')
+
+    def still_open(self, context: str) -> None:
+        """Raise context_expired if a different open ended the context while the call ran (CTX-LIF-4). Then an absent
+        member is a removed object, and not a damaged store."""
+        if self.db.execute('SELECT 1 FROM contexts WHERE id = ?', (context,)).fetchone() is None:
+            raise fail('context_expired')
 
     def agrees(self, context: str, members: Members) -> bool:
         """Tell if each member has a descriptor that agrees with its reference, and if each root and each reference
@@ -1651,7 +1660,7 @@ class Store:
         strict(request, {'context': (True, is_str), 'ref': (True, is_digest), 'selector': (False, is_read_selector)})  # CRD-READ-1
         context, members = self.members(request)
         ref, selector = request['ref'], request.get('selector')
-        return self.result('read', [self.read_item(ref, selector, members)], context)
+        return self.result('read', [self.read_item(ref, selector, members, context)], context)
 
     def op_read_many(self, request: dict) -> dict:
         strict(request, {'context': (True, is_str), 'refs': (True, lambda v: is_refs(v, empty=True)),
@@ -1663,7 +1672,7 @@ class Store:
         made, items, total = {}, [], 0
         for ref in refs:
             if ref not in made:
-                made[ref] = self.read_item(ref, None, members)
+                made[ref] = self.read_item(ref, None, members, context)
                 if only and made[ref]['status'] == 'ok':  # CRD-MANY-3
                     made[ref] = {k: v for k, v in made[ref].items() if k not in ('selector', 'data', 'row')}
             if not only and 'payload' in made[ref].get('descriptor', ()):
@@ -1673,13 +1682,14 @@ class Store:
             items.append(made[ref])
         return self.result('read_many', items, context)
 
-    def read_item(self, ref: str, selector: dict | None, members: set[str]) -> dict:
+    def read_item(self, ref: str, selector: dict | None, members: set[str], context: str) -> dict:
         """The item of a read. A damaged descriptor changes only its own item (CRD-READ-6)."""
         try:
             return self.checked_item(ref, selector, members)
         except Failure as f:
             if f.reasons[0]['code'] != 'descriptor_mismatch':
                 raise
+            self.still_open(context)
             return refused(['descriptor_mismatch'], [ref])
 
     def checked_item(self, ref: str, selector: dict | None, members: set[str]) -> dict:
