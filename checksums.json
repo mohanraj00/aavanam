@@ -181,7 +181,7 @@
   "conformance/signature_cases.py": "af603da49c441c08a1fcc9eb1672a746c0eb82683553a2a26572135088a27a63",
   "conformance/signer.py": "106fb3d7790fec320af159cef91350bc643338fd93ebf063cd706479757b94c9",
   "conformance/store_adapter.py": "c118034b345fb3e5700f3939cd95a70a771606e3d1a4e7bf401d3358ec0f8b3a",
-  "conformance/test_backend_adapter.py": "c410fddc56ba8c8747045378994efdbae3ee963e3927c8c73cd533786ea37643",
+  "conformance/test_backend_adapter.py": "a7ca8632d6cf0bd730b466ce8c71642a413b7d7e5d37fadf092286a78a5cac86",
   "conformance/test_runner.py": "b8b7d2e5d3ff71710fc16f5d04f4226b94bb3886352dd746fbe6b7d8cbda8d4f",
   "conformance/vectors/acceptance/composed.json": "1854d8d517d2486229f8db694d78e2dc5083603671e670398d9e5a213281f0a7",
   "conformance/vectors/acceptance/emitter-handbook.json": "b5832b2bb91ea889e943e6c74a3833e6f790126b5e98de655f3d883e2e90ee48",
