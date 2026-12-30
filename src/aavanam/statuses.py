@@ -99,6 +99,7 @@ REASON_STATUS = {
     'source_erased': 'incompatible',
     'request_conflict': 'incompatible',
     'revision_moved': 'incompatible',
+    'number_moved': 'incompatible',
     'writer_busy': 'incompatible',
     'writer_lost': 'incompatible',
     'repeated_key': 'failed',

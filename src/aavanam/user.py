@@ -115,7 +115,7 @@ FORMS = {
     'user_info': Form(),
     'user_acquire': Form({'grant': text}, life=at_least(1)),
     'user_release': Form(grant=text),
-    'user_intent': Form(request=text, type=text, input=data, affects=texts(), sources=SOURCES),
+    'user_intent': Form({'number': at_least(1)}, request=text, type=text, input=data, affects=texts(), sources=SOURCES),
     'user_commit': Form(grant=text, request=text, intent=one_of('stored', 'none'), type=text, decision=data, sources=SOURCES,
                         writes=Many(Form(key=text, expected=at_least(0), type=text, value=data, sources=SOURCES)),
                         erases=Many(Form(key=text, expected=at_least(0)))),
@@ -289,8 +289,11 @@ class UserStore:
 
     # Reads
 
+    def last_number(self) -> int:
+        return self.db.execute('SELECT last_number FROM store').fetchone()[0]
+
     def user_info(self, request: dict) -> dict:
-        return self.done([])
+        return self.done([], last_number=self.last_number())
 
     REVISION = 'SELECT key, revision, state, type, value, sources, request FROM revisions'
 
@@ -382,8 +385,11 @@ class UserStore:
     def user_intent(self, request: dict) -> dict:
         found = self.find(request['request'])
         if found is None:
+            number = self.last_number() + 1
+            if request.get('number', number) != number:
+                raise Refusal('number_moved')  # USR-REQ-9
             self.check_sources(request['sources'])
-            number = self.db.execute('UPDATE store SET last_number = last_number + 1 RETURNING last_number').fetchone()[0]
+            self.db.execute('UPDATE store SET last_number = ?', (number,))
             self.db.execute('INSERT INTO requests (request, number, state, intent_type, input, affects, intent_sources) '
                             "VALUES (?, ?, 'open', ?, ?, ?, ?)",
                             (request['request'], number, request['type'], base64.b64decode(request['input']),
@@ -393,7 +399,7 @@ class UserStore:
         if found['state'] == 'erased':
             raise Refusal('request_erased')
         intent = found['intent']
-        if (intent is None or (intent['type'], intent['input']) != (request['type'], request['input'])
+        if (intent is None or request.get('number', found['number']) != found['number'] or (intent['type'], intent['input']) != (request['type'], request['input'])
                 or set(intent['affects']) != set(request['affects']) or in_order(intent['sources']) != in_order(request['sources'])):
             raise Refusal('request_conflict')
         return self.done([{k: found[k] for k in ('request', 'number', 'state')} | {'repeated': True}])

@@ -46,6 +46,7 @@ The reason table of the profile:
 | `source_erased` | `incompatible` | An erase removed a source, or the commit itself would erase it (USR-REC-6, USR-ERS-5) |
 | `request_conflict` | `incompatible` | The store has the request key with different content (USR-REQ-3, USR-CMT-3) |
 | `revision_moved` | `incompatible` | The current revision of a key is not the expected revision (USR-CMT-5) |
+| `number_moved` | `incompatible` | The next number of an intent is not the number of the call (USR-REQ-9) |
 | `writer_busy` | `incompatible` | A different grant has the writer role (USR-WRT-2) |
 | `writer_lost` | `incompatible` | The grant of the call does not have the writer role (USR-WRT-4) |
 | `repeated_key` | `failed` | A commit names one key more than one time in `writes` and `erases` (USR-CMT-3) |
@@ -106,7 +107,7 @@ The store does not check the input of such a call. Thus an input that is not val
 
 **USR-ID-3.** `sequence` is an integer. A new store has the sequence 0. Each `user_intent`, `user_commit` and `user_ack` that changes the store increases it by 1. A refusal, a read, an identical retry, `user_acquire` and `user_release` do not change it.
 
-**USR-ID-4.** The request of `user_info` has no fields. The result has no items and the envelope fields of USR-PRF-5. The operation needs no writer role, and it changes nothing. The values are for information only: a different process can change the store after the call. The result of `user_acquire` has the values after the caller has the writer role (USR-WRT-2).
+**USR-ID-4.** The request of `user_info` has no fields. The result has no items, the envelope fields of USR-PRF-5 and the envelope field `last_number`: the number of the last intent (USR-REQ-4), or 0 if the store has none. An erase does not change `last_number`. The operation needs no writer role, and it changes nothing. The values are for information only: a different process can change the store after the call. The result of `user_acquire` has the values after the caller has the writer role (USR-WRT-2).
 
 ### Records
 
@@ -145,7 +146,7 @@ A revision with the state `erased` has only the fields `key`, `revision` and `st
 | `acknowledged` | The request has a receipt and an acknowledgment | `erased` |
 | `erased` | An erase removed the content of the request | None |
 
-**USR-REQ-2.** `user_intent` writes an intent. The request has these fields, and each one is required:
+**USR-REQ-2.** `user_intent` writes an intent. The request can have the field `number` (USR-REQ-9). It has these fields, and each one is required:
 
 | Field | Value |
 |---|---|
@@ -157,10 +158,10 @@ A revision with the state `erased` has only the fields `key`, `revision` and `st
 
 The operation needs no writer role. Thus a process can add an intent while a different process has the writer role, and also while no process has it.
 
-**USR-REQ-3.** If the store does not have the request key, the store checks the sources and writes the intent. If the store has the request key, the first line that applies gives the result, and nothing changes:
+**USR-REQ-3.** If the store does not have the request key, the store checks `number` (USR-REQ-9), checks the sources and writes the intent. If the store has the request key, the first line that applies gives the result, and nothing changes:
 
 1. The state is `erased`: `request_erased`. An erase does not make a request key free again.
-2. The request has an intent with the same `type`, `input`, `affects` and `sources`: status `ok`. The two sets are equal if they have the same entries in any order.
+2. The request has an intent with the same `type`, `input`, `affects` and `sources`, and the call has no `number` or the number of this intent: status `ok`. The two sets are equal if they have the same entries in any order.
 3. In all other cases: `request_conflict`.
 
 An `ok` result has one item with the fields `request`, `number`, `state` and `repeated`. `repeated` is `false` if this call wrote the intent, and `true` for line 2.
@@ -184,6 +185,14 @@ For the state `erased`, the content has only the fields `request`, `number` and 
 **USR-REQ-7.** The request of `user_requests` can have the fields `states`, a set of one or more states of USR-REQ-1, `after`, an integer of 0 or more, and `limit`, an integer of 1 or more. The result has one item for each request with an intent, in the ascending order of `number`. With `states`, only a request in one of these states has an item. With `after`, only a request with a higher number has an item. Each item is `ok` with the fields of USR-REQ-5, also for the state `erased`. `limit` has the rule of USR-REC-5. The operation needs no writer role.
 
 **USR-REQ-8.** The request of `user_ack` has the fields `grant` and `request`. The store checks the grant (USR-WRT-4). If the store does not have the request key, the reason is `unknown_request`. If the state is `erased`, the reason is `request_erased`. If the state is `open`, the reason is `receipt_missing`. If the state is `committed`, the store records the acknowledgment. If the state is `acknowledged`, nothing changes. An `ok` result has one item with the fields `request`, `state` and `repeated`. `repeated` is `true` if the request had the state `acknowledged` before the call.
+
+**USR-REQ-9.** The optional field `number` of `user_intent` is an integer of 1 or more. It is the number that the application expects for the new intent. If the store does not have the request key and `number` is not the number of the last intent plus 1, the reason is `number_moved`, and nothing changes. Thus an input can contain its own number:
+
+1. The application reads `last_number` with `user_info` (USR-ID-4).
+2. It makes the input with `last_number` plus 1, and calls `user_intent` with this `number`.
+3. If the reason is `number_moved`, a different intent has the number. The application starts again at step 1.
+
+If two calls with different request keys expect the same number, one call at most gets it (USR-PRF-8). The check of the request key comes first. Thus an identical retry gives `ok` also after later intents.
 
 ### The commit
 

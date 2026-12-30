@@ -134,6 +134,28 @@ class UserStoreTest(unittest.TestCase):
         self.assertTrue(all(n == sorted(n) for n in numbers))
         self.assertEqual(self.open().call('user_info', {})['sequence'], 100)
 
+    def test_one_of_many_processes_gets_an_expected_number(self):  # USR-REQ-9, USR-PRF-8
+        # Each process puts the number in its input. After `number_moved`, it reads the last number again.
+        self.open()
+        body = ('''
+s = UserStore(path)
+for n in range(10):
+    while True:
+        number = s.call('user_info', {})['last_number'] + 1
+        result = s.call('user_intent', {**t.intent(f'{arg}-{n}', f'event {number}'), 'number': number})
+        if result['status'] == 'ok':
+            break
+        assert t.codes(result) == ['number_moved'], result
+''')
+        runs = [program(body, self.path, str(n)) for n in range(4)]
+        self.assertEqual([p.communicate(timeout=60) and p.returncode for p in runs], [0] * 4)
+        items = self.open().call('user_requests', {})['items']
+        self.assertEqual([(i['number'], i['intent']['input']) for i in items], [(n, data(f'event {n}')) for n in range(1, 41)])
+        # Four processes expect one number: exactly one gets it.
+        body = "print(UserStore(path).call('user_intent', {**t.intent('last-' + arg), 'number': 41})['status'])"
+        runs = [program(body, self.path, str(n)) for n in range(4)]
+        self.assertEqual(sorted(p.communicate(timeout=60)[0].strip() for p in runs), ['incompatible'] * 3 + ['ok'])
+
     def test_one_process_of_many_gets_the_role(self):  # USR-WRT-1, USR-PRF-8
         self.open()
         runs = [program("print(UserStore(path).call('user_acquire', {'life': 60})['status'])", self.path) for _ in range(4)]
