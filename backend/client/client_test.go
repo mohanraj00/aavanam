@@ -324,6 +324,19 @@ func TestAReplyThatIsNotTheResult(t *testing.T) {
 			}
 		})
 	}
+	// The items of a `partial` result also come from the read context of the request (CTX-OPN-3).
+	for name, change := range map[string]func(string, []byte) []byte{
+		"partial of a different context": replace(`"context":"`+id+`"`, `"context":"x`+id+`"`),
+		"partial with no context":        replace(`"context":"`+id+`"`, `"context":null`),
+	} {
+		t.Run(name, func(t *testing.T) {
+			items, err := connect(t, d.handler, change).ListItems(ctx, client.ListRequest{Context: id, Kinds: []string{"artifact"}, Limit: 1})
+			var found *client.ReplyError
+			if items != nil || !errors.As(err, &found) || found.HTTPStatus != http.StatusOK {
+				t.Fatalf("%v %v", items, err)
+			}
+		})
+	}
 	// NET-CMP-1: a field that the client does not know has no effect.
 	c := connect(t, d.handler, replace(`{"context"`, `{"added":[1],"context"`))
 	if _, err := c.Read(ctx, id, d.harbor); err != nil {
