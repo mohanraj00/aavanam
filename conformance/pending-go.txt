@@ -20,6 +20,8 @@ reads/check-search-text
 reads/many-check-order
 reads/many-damaged-none-ok
 reads/many-damaged
+reads/many-descriptor-sum
+reads/many-descriptor-sum-ok
 reads/many-descriptors-ok
 reads/many-device-ok
 reads/many-device-unknown
@@ -41,8 +43,10 @@ reads/many-selector
 reads/many-unknown-ref
 reads/read-damaged
 reads/read-other-damaged-ok
+redistribution/many-deferred-damaged-parent
 redistribution/many-deferred-ok
 redistribution/many-deferred-refused
+redistribution/read-deferred-damaged-parent
 relations/check-evidence
 relations/check-observations
 removal/read-many-kept-ok
