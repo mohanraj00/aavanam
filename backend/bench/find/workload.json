@@ -1,0 +1,291 @@
+{
+ "seed": 348,
+ "calls": 200,
+ "cold_calls": 30,
+ "cell_seconds": 15,
+ "text_bytes": 1024,
+ "cells": [
+  {
+   "units": 100,
+   "mode": "page",
+   "hits": 10,
+   "clients": 1
+  },
+  {
+   "units": 100,
+   "mode": "page",
+   "hits": 100,
+   "clients": 1
+  },
+  {
+   "units": 100,
+   "mode": "filter",
+   "hits": 10,
+   "clients": 1
+  },
+  {
+   "units": 100,
+   "mode": "search",
+   "hits": 10,
+   "clients": 1
+  },
+  {
+   "units": 1000,
+   "mode": "page",
+   "hits": 10,
+   "clients": 1
+  },
+  {
+   "units": 1000,
+   "mode": "page",
+   "hits": 100,
+   "clients": 1
+  },
+  {
+   "units": 1000,
+   "mode": "page",
+   "hits": 1000,
+   "clients": 1
+  },
+  {
+   "units": 1000,
+   "mode": "filter",
+   "hits": 10,
+   "clients": 1
+  },
+  {
+   "units": 1000,
+   "mode": "filter",
+   "hits": 100,
+   "clients": 1
+  },
+  {
+   "units": 1000,
+   "mode": "search",
+   "hits": 10,
+   "clients": 1
+  },
+  {
+   "units": 1000,
+   "mode": "search",
+   "hits": 100,
+   "clients": 1
+  },
+  {
+   "units": 10000,
+   "mode": "page",
+   "hits": 10,
+   "clients": 1
+  },
+  {
+   "units": 10000,
+   "mode": "page",
+   "hits": 100,
+   "clients": 1
+  },
+  {
+   "units": 10000,
+   "mode": "page",
+   "hits": 1000,
+   "clients": 1
+  },
+  {
+   "units": 10000,
+   "mode": "filter",
+   "hits": 10,
+   "clients": 1
+  },
+  {
+   "units": 10000,
+   "mode": "filter",
+   "hits": 100,
+   "clients": 1
+  },
+  {
+   "units": 10000,
+   "mode": "filter",
+   "hits": 1000,
+   "clients": 1
+  },
+  {
+   "units": 10000,
+   "mode": "search",
+   "hits": 10,
+   "clients": 1
+  },
+  {
+   "units": 10000,
+   "mode": "search",
+   "hits": 100,
+   "clients": 1
+  },
+  {
+   "units": 10000,
+   "mode": "search",
+   "hits": 1000,
+   "clients": 1
+  },
+  {
+   "units": 1000,
+   "mode": "ids",
+   "hits": 10,
+   "clients": 1
+  },
+  {
+   "units": 1000,
+   "mode": "ids",
+   "hits": 100,
+   "clients": 1
+  },
+  {
+   "units": 1000,
+   "mode": "search_filter",
+   "hits": 10,
+   "clients": 1
+  },
+  {
+   "units": 1000,
+   "mode": "search",
+   "hits": 0,
+   "clients": 1
+  },
+  {
+   "units": 1000,
+   "mode": "page",
+   "hits": 10,
+   "clients": 4
+  },
+  {
+   "units": 1000,
+   "mode": "page",
+   "hits": 10,
+   "clients": 16
+  },
+  {
+   "units": 1000,
+   "mode": "page",
+   "hits": 10,
+   "clients": 1,
+   "cold": true
+  },
+  {
+   "units": 1000,
+   "mode": "filter",
+   "hits": 10,
+   "clients": 4
+  },
+  {
+   "units": 1000,
+   "mode": "filter",
+   "hits": 10,
+   "clients": 16
+  },
+  {
+   "units": 1000,
+   "mode": "filter",
+   "hits": 10,
+   "clients": 1,
+   "cold": true
+  },
+  {
+   "units": 1000,
+   "mode": "search",
+   "hits": 10,
+   "clients": 4
+  },
+  {
+   "units": 1000,
+   "mode": "search",
+   "hits": 10,
+   "clients": 16
+  },
+  {
+   "units": 1000,
+   "mode": "search",
+   "hits": 10,
+   "clients": 1,
+   "cold": true
+  },
+  {
+   "units": 10000,
+   "mode": "ids",
+   "hits": 10,
+   "clients": 1
+  },
+  {
+   "units": 10000,
+   "mode": "ids",
+   "hits": 100,
+   "clients": 1
+  },
+  {
+   "units": 10000,
+   "mode": "search_filter",
+   "hits": 10,
+   "clients": 1
+  },
+  {
+   "units": 10000,
+   "mode": "search",
+   "hits": 0,
+   "clients": 1
+  },
+  {
+   "units": 10000,
+   "mode": "page",
+   "hits": 10,
+   "clients": 4
+  },
+  {
+   "units": 10000,
+   "mode": "page",
+   "hits": 10,
+   "clients": 16
+  },
+  {
+   "units": 10000,
+   "mode": "page",
+   "hits": 10,
+   "clients": 1,
+   "cold": true
+  },
+  {
+   "units": 10000,
+   "mode": "filter",
+   "hits": 10,
+   "clients": 4
+  },
+  {
+   "units": 10000,
+   "mode": "filter",
+   "hits": 10,
+   "clients": 16
+  },
+  {
+   "units": 10000,
+   "mode": "filter",
+   "hits": 10,
+   "clients": 1,
+   "cold": true
+  },
+  {
+   "units": 10000,
+   "mode": "search",
+   "hits": 10,
+   "clients": 4
+  },
+  {
+   "units": 10000,
+   "mode": "search",
+   "hits": 10,
+   "clients": 16
+  },
+  {
+   "units": 10000,
+   "mode": "search",
+   "hits": 10,
+   "clients": 1,
+   "cold": true
+  }
+ ]
+}
