@@ -90,6 +90,7 @@ func TestCoreStoresAndDeclarations(t *testing.T) {
 	core = newCore(t)
 	steps := map[string]error{
 		"a gate":                 core.Gate(json.RawMessage(`"c"`)),
+		"required names":         core.RequireHeads(json.RawMessage(`"c"`), json.RawMessage(`["d"]`)),
 		"a section":              core.Section(json.RawMessage(`"c"`), json.RawMessage(`"serving"`)),
 		"a policy":               core.Accept(json.RawMessage(`"p"`)),
 		"a second section, same": core.Section(json.RawMessage(`"c"`), json.RawMessage(`"serving"`)),
@@ -102,6 +103,8 @@ func TestCoreStoresAndDeclarations(t *testing.T) {
 	refused := map[string]error{
 		"a gate that is not a string":   core.Gate(json.RawMessage(`7`)),
 		"a section that is not a name":  core.Section(json.RawMessage(`"c"`), json.RawMessage(`"public"`)),
+		"no required name":              core.RequireHeads(json.RawMessage(`"c"`), json.RawMessage(`[]`)),
+		"required names, not a list":    core.RequireHeads(json.RawMessage(`"c"`), json.RawMessage(`"d"`)),
 		"a different section":           core.Section(json.RawMessage(`"c"`), json.RawMessage(`"evidence"`)),
 		"a policy that is not a string": core.Accept(json.RawMessage(`null`)),
 		"a collection that is not JSON": core.Section(json.RawMessage(`c`), json.RawMessage(`"serving"`)),

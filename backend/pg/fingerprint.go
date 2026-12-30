@@ -22,6 +22,9 @@ var fingerprints = []struct{ table, query string }{
 	{"deferred", `SELECT encode(digest, 'hex') || ' ' || encode(ref, 'hex') FROM deferred ORDER BY digest, ref`},
 	{"candidates", `SELECT encode(id, 'hex') || ' ' || encode(snapshot, 'hex') || ' ' || encode(collection, 'hex') || ' ' ||
 		encode(policy, 'hex') || ' ' || coalesce(encode(expected_head, 'hex'), '-') FROM candidates ORDER BY id`},
+	{"conditional_candidates", `SELECT encode(id, 'hex') || ' ' || encode(snapshot, 'hex') || ' ' || encode(collection, 'hex') || ' ' ||
+		encode(policy, 'hex') || ' ' || coalesce(encode(expected_head, 'hex'), '-') || ' ' || encode(condition, 'hex')
+		FROM conditional_candidates ORDER BY id`},
 	{"heads", `SELECT encode(collection, 'hex') || ' ' || encode(snapshot, 'hex') FROM heads ORDER BY collection`},
 	{"publications", `SELECT seq || ' ' || encode(collection, 'hex') || ' ' || encode(candidate, 'hex') || ' ' || encode(receipt, 'hex') ||
 		' ' || coalesce(encode(activation, 'hex'), '-') || ' ' || coalesce(encode(previous_head, 'hex'), '-') || ' ' ||

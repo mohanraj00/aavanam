@@ -42,7 +42,7 @@ REQUIRED_COUNTS = {'1', '1..n', '1..n list'}
 FIXTURE_EXCLUDED_KINDS = {'supersession'}
 DEVICE_LAYOUT = 'aavanam/device-sqlite/v1'
 SIGNED_PROFILE = 'aavanam/signed-bundle/v1'
-VECTOR_FIELDS = {'format', 'title', 'clauses', 'provenance', 'profile', 'other_profiles', 'fixture', 'release', 'device_read_only', 'payloads', 'steps', 'pair', 'acceptance', 'gates', 'sections'}
+VECTOR_FIELDS = {'format', 'title', 'clauses', 'provenance', 'profile', 'other_profiles', 'fixture', 'release', 'device_read_only', 'payloads', 'steps', 'pair', 'acceptance', 'gates', 'required_heads', 'sections'}
 RELEASES = FIXTURES / 'releases'  # the release stores (fixtures/README.md)
 RELEASE_FIELDS = {'format', 'release', 'commit', 'title', 'payloads', 'steps', 'acceptance', 'gates', 'sections'}
 RELEASE_OPERATIONS = {'put', 'create_snapshot', 'create_candidate', 'publish', 'remove', 'open_context', 'export', 'import'}
@@ -564,6 +564,15 @@ def check_gates(where: str, gates) -> list[str]:
     return []
 
 
+def check_required_heads(where: str, required) -> list[str]:
+    """The required names of a vector map a target collection to one or more other collection names (PUB-REQ-1)."""
+    if not (isinstance(required, dict) and required and all(
+            isinstance(names, list) and names and all(isinstance(n, str) and n and n != target for n in names)
+            and len(set(names)) == len(names) for target, names in required.items())):
+        return [f'{where}: required_heads needs an object from a collection name to a list of one or more other collection names']
+    return []
+
+
 def check_sections(where: str, sections) -> list[str]:
     """The sections of a vector map collection names to the sections of PUB-SEC-1."""
     if not (isinstance(sections, dict) and sections and all(s in ('serving', 'evidence') for s in sections.values())):
@@ -575,10 +584,14 @@ def check_acceptance(where: str, acceptance, bound: set[str]) -> list[str]:
     """The test policy of a vector has a name and the accepted pairs of candidate and receipt (PUB-RCP-1)."""
     if not (isinstance(acceptance, dict) and {'policy', 'accept'} <= set(acceptance) <= {'policy', 'accept', 'no_answer'}
             and isinstance(acceptance['policy'], str)
-            and all(isinstance(acceptance.get(f, []), list) and all(isinstance(p, list) and len(p) == 2 for p in acceptance.get(f, []))
-                    for f in ('accept', 'no_answer'))):
+            and all(isinstance(acceptance.get(f, []), list) and all(isinstance(p, list) and len(p) in sizes for p in acceptance.get(f, []))
+                    for f, sizes in (('accept', (2, 3)), ('no_answer', (2,))))):
         return [f'{where}: acceptance needs a policy, a list of accepted [candidate, receipt] pairs and, optionally, a list no_answer of such pairs']
-    members = [m for f in ('accept', 'no_answer') for p in acceptance.get(f, []) for m in p]
+    heads = [p[2] for p in acceptance['accept'] if len(p) == 3]  # the heads that the validator read (PUB-RCP-5)
+    if not all(isinstance(h, dict) for h in heads):
+        return [f'{where}: the third member of an accepted pair is an object from a collection name to a reference or null']
+    members = [m for f in ('accept', 'no_answer') for p in acceptance.get(f, []) for m in p[:2]]
+    members += [m for h in heads for m in h.values() if m is not None]
     if not all(isinstance(m, str) or (isinstance(m, dict) and set(m) == {'$ref'} and isinstance(m['$ref'], str)) for m in members):
         return [f'{where}: each acceptance pair member is a string or a {{"$ref": name}} handle']
     refs = {m['$ref'] for m in members if isinstance(m, dict)}
@@ -774,6 +787,8 @@ def check_vectors(clauses: set[str], withdrawn: set[str], root: Path = VECTORS) 
             errors += check_acceptance(where, v['acceptance'], bound)
         if 'gates' in v:
             errors += check_gates(where, v['gates'])
+        if 'required_heads' in v:
+            errors += check_required_heads(where, v['required_heads'])
         if 'sections' in v:
             errors += check_sections(where, v['sections'])
     for vid, v in vectors.items():
@@ -826,7 +841,7 @@ def with_release(vector: dict, root: Path = RELEASES) -> dict:
         raise ValueError('a vector with a release store needs its own steps')
     if not isinstance(vector.get('payloads', {}), dict):
         raise ValueError('payloads is not a JSON object')
-    for f in ('fixture', 'acceptance', 'gates', 'sections'):
+    for f in ('fixture', 'acceptance', 'gates', 'required_heads', 'sections'):
         if f in vector:
             raise ValueError(f'a vector with a release store has no {f} of its own')
     for clash in sorted(set(vector.get('payloads', {})) & set(definition.get('payloads', {}))):

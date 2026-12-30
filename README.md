@@ -119,6 +119,7 @@ A changed byte is a new object, so a new table means a new snapshot. A context t
 - [docs/how-to/update-a-device.md](docs/how-to/update-a-device.md): update a device with more than one bundle, and read the last complete set after a restart.
 - [docs/how-to/search-with-vectors.md](docs/how-to/search-with-vectors.md): search with the vectors of an embedding model that your script runs, on a server and on a device.
 - [docs/how-to/write-from-python.md](docs/how-to/write-from-python.md): write the producer section of a server from Python, through the write socket.
+- [docs/how-to/read-from-go.md](docs/how-to/read-from-go.md): read the content of a server from Go, with a check of each digest.
 - [docs/how-to/read-from-python.md](docs/how-to/read-from-python.md): read the content of a server from Python, through the read socket.
 - [docs/operations/rotate_statement_keys.md](docs/operations/rotate_statement_keys.md): sign a bundle, and make a device store refuse a bundle that the holder of a signing key did not release.
 - [SPEC.md](SPEC.md): the specification and its 28 contract documents.
@@ -133,9 +134,9 @@ Version 1.3.0 is the current version. Version 1.0.0 is the first stable release.
 
 | Fact | Value |
 |---|---|
-| Contract clauses | 725, in 28 documents under `docs/contracts/`. Twenty-seven clauses are withdrawn |
-| Conformance vectors | 1309. The reference implementation passes all of them. The 124 vectors of the user store profile have no Go implementation yet (#318) |
-| Null implementation | Passes 1 vector and fails 1308. The runner exits with 1 |
+| Contract clauses | 737, in 28 documents under `docs/contracts/`. Twenty-seven clauses are withdrawn |
+| Conformance vectors | 1346. The reference implementation passes all of them. The 124 vectors of the user store profile have no Go implementation yet (#318) |
+| Null implementation | Passes 1 vector and fails 1345. The runner exits with 1 |
 | End-to-end acceptance | 9 vectors. Four consumers on two neutral collections, through an export, a device import and a read on the device, plus 1 composed context |
 | Reference implementation | Python over SQLite. The standard library only |
 
@@ -143,7 +144,7 @@ Each refusal vector has a positive pair, so an implementation that refuses all c
 
 ## Which implementation to use
 
-The repository has three implementations of the spec. Each implementation passes all the conformance vectors, except the vectors that `conformance/pending-go.txt` names for the Go implementations. The vectors, not the code, say what each one does.
+The repository has three implementations of the spec. Each implementation passes all the conformance vectors. The vectors, not the code, say what each one does.
 
 | Implementation | Use it to | Storage | Code |
 |---|---|---|---|

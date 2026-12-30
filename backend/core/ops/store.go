@@ -186,18 +186,22 @@ type Store struct {
 	registry *Registry
 	called   atomic.Bool // a gate or a section is declared before the first call (PUB-GAT-1, PUB-SEC-1)
 	mu       sync.RWMutex
-	policies map[string]Validator
+	policies map[string]HeadsValidator
 	cache    map[string]jsontext.Value // descriptors do not change (IDN-CAN-1)
 	memo     map[memoKey]memoValue     // the content of a context does not change (CTX-OPN-2)
 	memoCost int
 	epoch    int64 // the removal epoch of the storage at the last call, if the storage has one
 	vectors  *vectorsCache
+
+	checksMu sync.Mutex
+	checks   map[string]*contextCheck // the check of each read context (CTX-CHK-5)
 }
 
 // New returns a store. The registry does not change after this call.
 func New(role Role, storage Storage, registry *Registry) *Store {
-	return &Store{Role: role, Storage: storage, registry: registry, policies: map[string]Validator{},
-		cache: map[string]jsontext.Value{}, memo: map[memoKey]memoValue{}, vectors: newVectorsCache()}
+	return &Store{Role: role, Storage: storage, registry: registry, policies: map[string]HeadsValidator{},
+		cache: map[string]jsontext.Value{}, memo: map[memoKey]memoValue{}, vectors: newVectorsCache(),
+		checks: map[string]*contextCheck{}}
 }
 
 // ReadOnly reports whether the backing store opened in read-only mode (BUN-RO-1).
@@ -210,15 +214,27 @@ func (s *Store) ReadOnly() bool {
 func (s *Store) Accept(policy string, validate Validator) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.policies[policy] = validate
+	s.policies[policy] = func(ctx context.Context, candidate, receipt, activation string, _ map[string]string) (Decision, map[string]string) {
+		return validate(ctx, candidate, receipt, activation), nil
+	}
 }
 
-// Policy returns the validator of a policy.
+// Policy returns the validator of a policy. The result has no condition, so it does not accept with the heads
+// of a condition. `publish` uses HeadsPolicy.
 func (s *Store) Policy(policy string) (Validator, bool) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	v, ok := s.policies[policy]
-	return v, ok
+	if !ok {
+		return nil, false
+	}
+	return func(ctx context.Context, candidate, receipt, activation string) Decision {
+		decision, heads := v(ctx, candidate, receipt, activation, nil)
+		if decision == Accepted && len(heads) > 0 {
+			return Rejected
+		}
+		return decision
+	}, true
 }
 
 // Time returns the time of the store clock.

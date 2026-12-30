@@ -1,6 +1,7 @@
 package write
 
 import (
+	"maps"
 	"sort"
 
 	"github.com/mohanraj00/aavanam/backend/core/canon"
@@ -167,6 +168,36 @@ func gateChecks(tx ops.Tx, collection, activation string, removed []string) []en
 	return each("removal_refused", removed)
 }
 
+// conditionAbsent tells if the condition does not have each required name of the target collection (PUB-REQ-3).
+func conditionAbsent(r ops.Reader, candidate ops.ConditionalCandidate) bool {
+	conditions, ok := r.(ops.Conditions)
+	if !ok {
+		return false
+	}
+	has := set{}
+	for _, h := range candidate.ExpectedHeads {
+		has[h.Collection] = struct{}{}
+	}
+	for _, name := range conditions.RequiredHeads(candidate.Collection) {
+		if _, is := has[name]; !is {
+			return true
+		}
+	}
+	return false
+}
+
+// conditionOf returns the condition for the validator, or nil for a candidate without a condition (PUB-RCP-5).
+func conditionOf(candidate ops.ConditionalCandidate) map[string]string {
+	if len(candidate.ExpectedHeads) == 0 {
+		return nil
+	}
+	out := make(map[string]string, len(candidate.ExpectedHeads))
+	for _, h := range candidate.ExpectedHeads {
+		out[h.Collection] = h.Head
+	}
+	return out
+}
+
 // published returns the item of step 3 of PUB-HED-3, if the store published the candidate before
 // (PUB-HED-4, PUB-HED-5).
 func published(r ops.Reader, candidate ops.Candidate) (envelope.Item, bool) {
@@ -182,7 +213,7 @@ func published(r ops.Reader, candidate ops.Candidate) (envelope.Item, bool) {
 		jsontext.M("head", optional(now))), true
 }
 
-// Publish is the operation `publish` (PUB-HED-2 to PUB-HED-6). The validator of the policy decides. The
+// Publish is the operation `publish` (PUB-HED-2 to PUB-HED-8). The validator of the policy decides. The
 // store keeps no update open while the validator runs (PUB-RCP-3).
 func Publish(c *ops.Call) envelope.Envelope {
 	c.Strict([]ops.Field{ops.Req("candidate", ops.IsRef), ops.Req("receipt", ops.IsRef), ops.Opt("activation", ops.IsRef)}, nil, nil) // PUB-HED-2
@@ -192,7 +223,7 @@ func Publish(c *ops.Call) envelope.Envelope {
 		return c.Result([]envelope.Item{{Status: status, Reasons: reasons, Fields: fields}})
 	}
 
-	candidate, known := c.S.Candidate(identity)
+	candidate, known := candidateOf(c.S, identity)
 	refs, wanted := []string{receipt}, []string{"receipt"}
 	if activation != "" {
 		refs, wanted = append(refs, activation), append(wanted, "activation")
@@ -217,15 +248,18 @@ func Publish(c *ops.Call) envelope.Envelope {
 	if len(wrong) > 0 { // step 2
 		return one("unsupported", each("unsupported_target_kind", wrong))
 	}
-	if before, was := published(c.S, candidate); was { // step 3: no validator call and no activation check
+	if before, was := published(c.S, candidate.Candidate); was { // step 3: no validator call and no activation check
 		return c.Result([]envelope.Item{before})
 	}
-	if failed := activationChecks(c, candidate, activation); len(failed) > 0 { // PUB-ACT-3, before step 4
+	if failed := activationChecks(c, candidate.Candidate, activation); len(failed) > 0 { // PUB-ACT-3, before step 4
 		return one("incompatible", failed)
 	}
-	decision := ops.Rejected
-	if validate, registered := c.Store.Policy(candidate.Policy); registered {
-		decision = validate(c.Ctx, identity, receipt, activation) // PUB-RCP-2
+	if conditionAbsent(c.S, candidate) { // PUB-HED-7 check 1
+		return one("incompatible", []envelope.Reason{envelope.R("condition_required")})
+	}
+	decision, heads := ops.Rejected, map[string]string(nil)
+	if validate, registered := c.Store.HeadsPolicy(candidate.Policy); registered {
+		decision, heads = validate(c.Ctx, identity, receipt, activation, conditionOf(candidate)) // PUB-RCP-2, PUB-RCP-5
 	}
 	switch decision {
 	case ops.Accepted:
@@ -233,6 +267,9 @@ func Publish(c *ops.Call) envelope.Envelope {
 		ops.Fail("deadline_exceeded")
 	default: // step 4
 		return one("incompatible", []envelope.Reason{envelope.R("receipt_rejected", receipt)})
+	}
+	if !maps.Equal(heads, conditionOf(candidate)) { // PUB-HED-7 check 2: nil and an empty map are equal
+		return one("incompatible", []envelope.Reason{envelope.R("condition_mismatch")})
 	}
 
 	var removed []string // an update reads the store only through its own view
@@ -243,10 +280,10 @@ func Publish(c *ops.Call) envelope.Envelope {
 	}
 	var out envelope.Envelope
 	c.S.Update(func(tx ops.Tx) { // step 5, one atomic step
-		tx.LockCollections([]string{candidate.Collection})
+		tx.LockCollections(collectionsOf(candidate.Collection, candidate.ExpectedHeads))
 		// A `gc_collect` can remove the candidate or an object of the request while the validator runs
 		// (LIF-GC-5). The call runs again, and step 1 gives the result.
-		if _, has := tx.Candidate(identity); !has {
+		if _, has := candidateOf(tx, identity); !has {
 			ops.Raise(ops.ErrRemoved)
 		}
 		for _, ref := range refs {
@@ -254,7 +291,7 @@ func Publish(c *ops.Call) envelope.Envelope {
 				ops.Raise(ops.ErrRemoved)
 			}
 		}
-		if again, was := published(tx, candidate); was { // 5.1
+		if again, was := published(tx, candidate.Candidate); was { // 5.1
 			out = c.Result([]envelope.Item{again})
 			return
 		}
@@ -263,9 +300,17 @@ func Publish(c *ops.Call) envelope.Envelope {
 			out = one("incompatible", failed)
 			return
 		}
+		if conditionAbsent(tx, candidate) { // PUB-HED-7 check 3
+			out = one("incompatible", []envelope.Reason{envelope.R("condition_required")})
+			return
+		}
 		now := head(tx, candidate.Collection)
 		if now != candidate.ExpectedHead { // 5.2
 			out = one("incompatible", []envelope.Reason{envelope.R("head_moved")}, jsontext.M("head", optional(now)))
+			return
+		}
+		if headsMoved(tx, candidate.ExpectedHeads) { // PUB-HED-7 check 4
+			out = one("incompatible", []envelope.Reason{envelope.R("other_head_moved")})
 			return
 		}
 		tx.Publish(ops.Publication{Candidate: identity, Receipt: receipt, Activation: activation, Collection: candidate.Collection,

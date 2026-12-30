@@ -61,8 +61,9 @@ func TestRequestFormsAreMadeOneTime(t *testing.T) {
 	var refs, members []string
 	for n := range candidates {
 		ref := fmt.Sprintf("unit-%d", n)
-		refs, members = append(refs, ref), append(members, "overlay-"+ref)
-		texts["overlay-"+ref] = `{"kind":"overlay","subject":"` + ref + `","origin":"o","values":{"tag":"red"}}`
+		text := `{"kind":"overlay","subject":"` + ref + `","origin":"o","values":{"tag":"red"}}`
+		refs, members = append(refs, ref), append(members, jsontext.Digest([]byte(text)))
+		texts[jsontext.Digest([]byte(text))] = text
 	}
 	long := strings.Repeat("x", 256<<10)
 	list := `"blue"` + strings.Repeat(`,"blue and green"`, 16<<10)
@@ -123,11 +124,12 @@ func TestOutcomes(t *testing.T) {
 	} {
 		texts := map[string]string{}
 		var members []string
-		for n, body := range []string{c.first, c.second} {
+		for _, body := range []string{c.first, c.second} {
 			if body != "" {
-				ref := fmt.Sprintf("overlay-%d", n)
+				text := `{"kind":"overlay","subject":"unit","origin":"o",` + body + `}`
+				ref := jsontext.Digest([]byte(text))
 				members = append(members, ref)
-				texts[ref] = `{"kind":"overlay","subject":"unit","origin":"o",` + body + `}`
+				texts[ref] = text
 			}
 		}
 		out := Filtered(callWith(context.Background(), texts), parsed(t, c.filter), []string{"unit"}, members)

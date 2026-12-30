@@ -156,6 +156,17 @@ Minor version 25 adds the operation `read_many` (CRD-MANY-1 to CRD-MANY-6), the 
 - The descriptors, the canonical form, the stored forms and the bundle forms do not change. No vector outcome of an earlier release changes.
 - The network read binding has `read_many` and the three fields of its limits from `api_minor` 4 (NET-SCP-1, NET-VER-1). This is a compatible change of `aavanam-read/v1` (NET-VER-2).
 
+### Minor version 26 adds the condition of a candidate on the heads of other collections
+
+Minor version 26 adds the optional request field `expected_heads` of `create_candidate`, the heads that a validator read, the declaration of required names and three reasons (PUB-CND-6 to PUB-CND-8, PUB-RCP-5, PUB-REQ-1 to PUB-REQ-3, PUB-HED-7). This is a compatible addition for 1.x. These are the reasons:
+
+- The field is optional. A request without it gives the same candidate identity and the same results as in an earlier minor version. A store of an earlier minor version gives `failed` with `unknown_field` for the field.
+- A validator of an earlier release stays correct for each candidate without a condition. It cannot accept a candidate with a condition, because it gives no heads (PUB-RCP-5).
+- The three reasons have the status `incompatible`, which `create_candidate` and `publish` can give in 1.0.0. A client treats a reason that it does not know by its status (NET-CMP-1). The reasons occur only for a candidate with a condition, for a validator that gives heads or for a collection with required names.
+- A store keeps a candidate with a condition in a table of its own. Thus a program of an earlier release that has the store open gives `unknown_candidate`, and it does not publish the candidate without the comparison (MIG-STG-8).
+
+CAUTION: Stop each program of an earlier release that writes to the store before you declare required names. Such a program does not know the declaration, so it can publish a candidate without the condition.
+
 ## The bundle forms
 
 Status: stable. Identities: `aavanam-bundle/v1` for the full form and the delta form, and `aavanam-bundle-raw/v1` for the raw form (document 11).
@@ -316,10 +327,15 @@ The Go tools read a tag `v1.X.Y` as a promise of compatibility for each exported
 | `reference/device` | Stable | The device store: `Create`, `Open`, `OpenReadOnly` and the methods of `Store` |
 | `backend/core/check`, `backend/core/text` | Experimental | Operations of the core that `reference/device` also uses. `ops.Store.Call` is their stable entry point |
 | `backend/core/memstore`, `backend/core/storagetest` | Experimental | A storage and a test suite for tests |
+| `backend/client` | Experimental | The Go client of the network read binding (#330). It checks each descriptor and each payload against its digest |
 | `backend/conformance` | Experimental | The line protocol between the runner and a driver |
 | `backend/bench/measure`, `backend/bench/suite`, `backend/bench/synth` | Experimental | The budget bench |
 
 Release 1.3.0 adds the optional interfaces `ops.ContextSourceReader` and `ops.SelectiveReader` of a storage. `ops.Reader` does not change. A storage without them gives the same results with more reads.
+
+Release 1.4.0 adds the optional interfaces `ops.Conditions` and `ops.ConditionsTx` of a storage, for a candidate with a condition and for required names. `ops.Reader`, `ops.Tx` and `ops.Validator` do not change. A storage without the interfaces gives `unsupported` with `capability_unavailable` for a `create_candidate` with `expected_heads`. `Store.AcceptHeads` registers a validator that knows a condition. `Reader.Candidate` does not give a candidate with a condition.
+
+Release 1.4.0 adds the optional interface `ops.BlobPresence` of a storage, for `read_many`. `ops.Reader` does not change. A storage without it gives the same results, but the store then reads the payload bytes also for a request with `descriptors_only`.
 
 An application that embeds the store uses only stable packages: `api.Registry` gives the operations, `pg.Open` gives the storage, and `ops.New` makes the store. `backend/pg` is the only stable storage. `backend/core/memstore` stays experimental.
 

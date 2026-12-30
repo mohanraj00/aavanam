@@ -413,6 +413,10 @@ func TestSearchStopsAtTheDeadline(t *testing.T) {
 		if opened.Status != "ok" {
 			t.Fatalf("open_context: %s", opened.JSON())
 		}
+		// The check of the context (CTX-CHK-3) comes before the first search. This test stops the search itself.
+		if e := call(context.Background(), "coverage", `{"context":"`+opened.Context.Str+`","subject":"`+target+`"}`); e.Status != "ok" {
+			t.Fatalf("coverage: %s", e.JSON())
+		}
 		request := `{"context":"` + opened.Context.Str + `","index":"` + target + `","limit":3,` + query + `}`
 		reads = 0
 		stops := 0

@@ -42,25 +42,18 @@ func (c *Call) On(store *Store) *Call {
 	return &Call{Ctx: c.Ctx, Store: store, S: session, Operation: c.Operation, Request: c.Request, epoch: c.epoch, synced: c.synced}
 }
 
-// parse returns the value of a stored descriptor. The store wrote the text, so it is canonical.
-func parse(text []byte) jsontext.Value {
-	value, err := jsontext.Parse(text, jsontext.Strict)
-	if err != nil {
-		Raise(err)
-	}
-	return value
-}
-
-// DescriptorIn returns the normal descriptor of a reference from a reader, for example from an update.
+// DescriptorIn returns the normal descriptor of a reference from a reader, for example from an update. A stored
+// descriptor that does not agree with its reference stops the call with `descriptor_mismatch` (CTX-CHK-2).
 func DescriptorIn(r Reader, ref string) (jsontext.Value, bool) {
 	_, text, ok := r.Object(ref)
 	if !ok {
 		return jsontext.Value{}, false
 	}
-	return parse(text), true
+	return Stored(ref, text), true
 }
 
-// Descriptor returns the normal descriptor of a reference in the store. The caller does not change it.
+// Descriptor returns the normal descriptor of a reference in the store. The caller does not change it. The
+// store keeps only descriptors that agree with their reference (CTX-CHK-1).
 func (c *Call) Descriptor(ref string) (jsontext.Value, bool) {
 	s := c.Store
 	s.mu.RLock()
@@ -119,7 +112,9 @@ func (c *Call) Preload(refs []string) {
 	texts := batch.Objects(absent)
 	values := make(map[string]jsontext.Value, len(texts))
 	for ref, text := range texts {
-		values[ref] = parse(text)
+		if value, ok := stored(ref, text); ok { // if not, the call that needs the descriptor stops (CTX-CHK-2)
+			values[ref] = value
+		}
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -169,6 +164,21 @@ func (c *Call) Blobs(digests []string) map[string][]byte {
 	for _, digest := range digests {
 		if data, ok := c.S.Blob(digest); ok {
 			out[digest] = data
+		}
+	}
+	return out
+}
+
+// HasBlobs returns each digest of a list whose bytes the store has, with no deferred check. A storage with
+// BlobPresence reads no bytes.
+func (c *Call) HasBlobs(digests []string) map[string]bool {
+	if presence, ok := c.S.(BlobPresence); ok {
+		return presence.HasBlobs(digests)
+	}
+	out := make(map[string]bool, len(digests))
+	for _, digest := range digests {
+		if _, ok := c.S.Blob(digest); ok {
+			out[digest] = true
 		}
 	}
 	return out
@@ -630,8 +640,10 @@ func (rc *ReadContext) Locate(ref string) string {
 	if rc.Has(ref) {
 		return ""
 	}
-	if _, ok := rc.call.Descriptor(ref); ok && rc.Layer == "" {
-		return "not_in_context"
+	if rc.Layer == "" {
+		if _, _, ok := rc.call.S.Object(ref); ok { // a damaged descriptor is also in the store
+			return "not_in_context"
+		}
 	}
 	return "unknown_ref"
 }
@@ -646,14 +658,31 @@ func (c *Call) Context() *ReadContext {
 	if id.Kind != jsontext.String {
 		Fail("field_type")
 	}
-	record, ok := c.S.Context(id.Str)
+	rc := c.Open(id.Str)
+	if capability, ok := needs[c.Operation]; ok && !contains(rc.Capabilities, capability) {
+		FailWith("unsupported", envelope.Reason{Code: "capability_unavailable", Capabilities: []string{capability}})
+	}
+	if listings[c.Operation] {
+		rc.Check() // CTX-CHK-4
+	}
+	return rc
+}
+
+// openRecord returns the record of an open read context. An identity of a context that ended, also by the end of
+// its declared life, stops the call with `context_expired` (CTX-LIF-2, CTX-LIF-5).
+func (c *Call) openRecord(id string) ContextRecord {
+	record, ok := c.S.Context(id)
 	if !ok || (record.Expires != 0 && c.Store.Millis() >= record.Expires) {
 		Fail("context_expired")
 	}
-	if capability, ok := needs[c.Operation]; ok && !contains(record.Capabilities, capability) {
-		FailWith("unsupported", envelope.Reason{Code: "capability_unavailable", Capabilities: []string{capability}})
-	}
-	rc := &ReadContext{ID: id.Str, Roots: record.Roots, Capabilities: record.Capabilities, call: c}
+	return record
+}
+
+// Open returns the open read context with an identity, with no check of a capability and of the stored
+// descriptors. For example, `export` opens its base context (BUN-DLT-1).
+func (c *Call) Open(id string) *ReadContext {
+	record := c.openRecord(id)
+	rc := &ReadContext{ID: id, Roots: record.Roots, Capabilities: record.Capabilities, call: c}
 	if c.layered(record) {
 		rc.Roots, rc.Layer, rc.Indexes = record.Roots[:1:1], record.Roots[1], record.Roots[2:]
 	}
@@ -664,7 +693,17 @@ func (c *Call) Context() *ReadContext {
 // and then each index of `indexes` (IDX-LAY-1). Only a layered context has a root of kind `layer`:
 // `open_context` refuses that kind as a root (CTX-OPN-1).
 func (c *Call) layered(record ContextRecord) bool {
-	return len(record.Roots) >= 2 && c.Kind(record.Roots[1]) == "layer"
+	if len(record.Roots) < 2 {
+		return false
+	}
+	c.Store.mu.RLock()
+	desc, ok := c.Store.cache[record.Roots[1]]
+	c.Store.mu.RUnlock()
+	if ok {
+		return check.Kind(desc) == "layer"
+	}
+	kind, _, _ := c.S.Object(record.Roots[1]) // a damaged root does not stop the read of a different member (CRD-READ-6)
+	return kind == "layer"
 }
 
 func contains(list []string, s string) bool {

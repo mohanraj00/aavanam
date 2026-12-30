@@ -700,6 +700,18 @@ func (v view) Blobs(digests []string) map[string][]byte {
 	return v.pairs(`SELECT digest, data FROM {s}.payloads WHERE digest IN (SELECT unhex(value) FROM json_each(?))`, digests)
 }
 
+// HasBlobs returns each digest of a list whose bytes the store has, with no read of the bytes (ops.BlobPresence).
+func (v view) HasBlobs(digests []string) map[string]bool {
+	out := make(map[string]bool, len(digests))
+	if len(digests) == 0 {
+		return out
+	}
+	for _, digest := range v.keys(`SELECT digest AS k FROM {s}.payloads WHERE digest IN (SELECT unhex(value) FROM json_each(?1))`, hexList(digests)) {
+		out[digest] = true
+	}
+	return out
+}
+
 // Deferred returns each descriptor of a list that a deferred record names (ops.BatchReader).
 func (v view) Deferred(refs []string) map[string]bool {
 	out := map[string]bool{}

@@ -81,6 +81,9 @@ The reason table:
 | `unmatched_dependency` | `incompatible` | The closure of a matched candidate of a filtered export has a candidate that does not match the filter (BUN-FLT-2) |
 | `binding_skew` | `incompatible` | Two collections pin different revisions of one shared input, and the skew policy rejects this (CTX-SKW-4) |
 | `head_moved` | `incompatible` | An expected head is not the current head |
+| `other_head_moved` | `incompatible` | A head of the condition of a candidate is not the current head of its collection (PUB-CND-8, PUB-HED-7) |
+| `condition_mismatch` | `incompatible` | The heads that a validator read are not the heads of the condition of the candidate (PUB-RCP-5) |
+| `condition_required` | `incompatible` | The condition of the candidate does not have each required name of the target collection (PUB-REQ-3) |
 | `check_outside_snapshot` | `incompatible` | The subject of a check is not in the closure of the snapshot of the candidate (PUB-CND-2) |
 | `receipt_rejected` | `incompatible` | The validator of the policy did not accept the receipt for the candidate (PUB-RCP-2) |
 | `activation_required` | `incompatible` | The collection of the candidate is gated, and the `publish` request has no activation (PUB-GAT-3) |
