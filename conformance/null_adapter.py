@@ -25,6 +25,9 @@ class NullAdapter:
     def gate(self, collection) -> None:
         pass
 
+    def require_heads(self, collection, names) -> None:
+        pass
+
     def section(self, collection, section) -> None:
         pass
 

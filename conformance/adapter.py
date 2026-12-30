@@ -17,11 +17,13 @@ class Adapter(Protocol):
     `fingerprint` returns a text that changes if the content of the given
     store changes. `accept`
     registers an acceptance policy (PUB-RCP-1): a validator of a candidate
-    identity, a receipt reference and an activation reference or None. The
-    validator raises TimeoutError if it does not answer before its deadline
+    identity, a receipt reference, an activation reference or None, and the
+    condition of the candidate or None. It returns False, True, or the heads
+    that it read, a dict (PUB-RCP-5). The validator raises TimeoutError if it does not answer before its deadline
     (PUB-RCP-4).
     `gate` declares a collection as gated
-    (PUB-GAT-1). `section` declares the storage section of a collection
+    (PUB-GAT-1). `require_heads` declares the required names of the condition
+    of a target collection (PUB-REQ-1). `section` declares the storage section of a collection
     (PUB-SEC-1). `declare` makes each of the three stores declare the given
     profiles, for example the layer profile (LYR-PRF-1). The runner calls it
     after `reset`, only for a vector whose profile is not the base profile.
@@ -49,9 +51,11 @@ class Adapter(Protocol):
 
     def fingerprint(self, store: str = 'writer') -> str: ...
 
-    def accept(self, policy: str, validate: Callable[..., bool]) -> None: ...
+    def accept(self, policy: str, validate: Callable[..., bool | dict]) -> None: ...
 
     def gate(self, collection: str) -> None: ...
+
+    def require_heads(self, collection: str, names: list[str]) -> None: ...
 
     def section(self, collection: str, section: str) -> None: ...
 

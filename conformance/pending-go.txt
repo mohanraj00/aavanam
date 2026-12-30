@@ -1,3 +1,41 @@
 # The vectors that a Go implementation does not pass yet. The reference implementation in src/ passes each of them.
 # tools/check_project.py reads this file: a vector must be in the lists of each Go implementation or in this file.
 # A line that ends with /** names each vector of a folder. Remove a line when each Go implementation lists its vectors.
+# The condition of a candidate on the heads of other collections (#336)
+devices/output-heads-moved
+devices/output-heads-ok
+devices/output-req-no-condition
+lifecycle/gc-heads-candidate-ok
+lifecycle/gc-heads-candidate-removed
+publication/heads-create-moved
+publication/heads-create-null-moved
+publication/heads-create-order
+publication/heads-create-reference-absent
+publication/heads-create-repeat-ok
+publication/heads-empty
+publication/heads-list
+publication/heads-mismatch-order
+publication/heads-name-noncharacter
+publication/heads-null-ok
+publication/heads-ok
+publication/heads-publish-created
+publication/heads-publish-field
+publication/heads-publish-moved
+publication/heads-publish-order
+publication/heads-rejected
+publication/heads-repeat-ok
+publication/heads-target-different
+publication/heads-target-ok
+publication/heads-two-ok
+publication/heads-validator-different
+publication/heads-validator-more
+publication/heads-validator-no-condition
+publication/heads-validator-none
+publication/heads-validator-null
+publication/heads-value-type
+publication/req-name-absent
+publication/req-no-condition
+publication/req-null-ok
+publication/req-ok
+publication/req-order
+publication/req-repeat-ok

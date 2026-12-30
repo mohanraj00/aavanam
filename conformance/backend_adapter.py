@@ -171,7 +171,10 @@ def decide(call, validators: dict) -> dict:
     if validate is None:
         return {'accepted': False}  # the store has no decision of an unknown policy, so it does not accept
     try:
-        return {'accepted': validate(call.get('candidate'), call.get('receipt'), call.get('activation')) is True}
+        answer = validate(call.get('candidate'), call.get('receipt'), call.get('activation'), call.get('expected_heads'))
+        if isinstance(answer, dict):
+            return {'accepted': True, 'heads': answer}  # PUB-RCP-5
+        return {'accepted': answer is True}
     except TimeoutError:
         return {'no_answer': True}
 
@@ -325,7 +328,7 @@ class BackendAdapter:
     def accept(self, policy, validate) -> None:
         self.validators[policy] = validate
         for store in {id(s): s for s in self.local.values()}.values():
-            store.accept(policy, validate)
+            store.accept(policy, validate, heads=True)  # PUB-RCP-5
         for driver in self.processes():
             driver.request({'cmd': 'accept', 'policy': policy})
 
@@ -334,6 +337,12 @@ class BackendAdapter:
             store.gate(collection)  # PUB-GAT-1
         for driver in self.processes():
             driver.request({'cmd': 'gate', 'collection': collection})
+
+    def require_heads(self, collection, names) -> None:
+        for store in {id(s): s for s in self.local.values()}.values():
+            store.require_heads(collection, names)  # PUB-REQ-1
+        for driver in self.processes():
+            driver.request({'cmd': 'require_heads', 'collection': collection, 'names': names})
 
     def section(self, collection, section) -> None:
         if 'writer' in self.local:
