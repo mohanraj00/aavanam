@@ -341,7 +341,7 @@ class Expander:
             except VectorError as e:
                 raise VectorError(f'{self.vid}: {e}') from None
         if '$repeat' in v:  # a list with one value many times, for example a vector with the largest dimensions
-            return [v['$repeat']] * v['count']
+            return [self.value(v['$repeat'], sent)] * v['count']
         if '$absent' in v:
             return digest(f'aavanam-vector absent {v["$absent"]}'.encode())
         if '$payload' in v:
@@ -870,6 +870,34 @@ def value_problems(operation: str, actual: dict) -> list[str]:
             for f in VALUE_FIELDS.get(operation, ()) if f in i]
 
 
+def read_many_problems(adapter, operation: str, request: dict, actual: dict, store: str) -> list[str]:
+    """A completed `read_many` has one item for each entry of `refs`, in order, with the status, the reasons and the
+    fields that `read` gives for the same reference (CRD-MANY-2, CRD-MANY-3)."""
+    items = actual.get('items')
+    if operation != 'read_many' or not isinstance(items, list) or not items and actual.get('status') not in ('ok', 'partial'):
+        return []  # the operation did not complete, so it has no items
+    refs = request['refs']
+    if len(items) != len(refs):
+        return [f'read_many gave {len(items)} items for {len(refs)} references (CRD-MANY-2)']
+    single, problems = {}, []
+    for n, (ref, found) in enumerate(zip(refs, items)):
+        if ref not in single:
+            try:
+                result = adapter.call('read', {'context': request['context'], 'ref': ref}, store=store)
+                single[ref] = result['items'][0]
+            except Exception as e:  # noqa: BLE001  STS-MAL-1: no raw exception crosses the API
+                return [f'the read of {ref} gave no item: {type(e).__name__}: {e}']
+        want = dict(single[ref])
+        if request.get('descriptors_only') is True:
+            for f in ('selector', 'data', 'row'):
+                want.pop(f, None)
+        got, want = ({k: [{f: r[f] for f in ('code', 'refs', 'capabilities')} for r in v] if k == 'reasons' else v
+                      for k, v in x.items()} for x in (found, want))
+        if same(got) != same(want):
+            problems.append(f'item {n} of read_many is not the item of read for {ref} (CRD-MANY-2, CRD-MANY-3)')
+    return problems
+
+
 def lock_problems(operation: str, request: dict, expect: dict, actual: dict, view=None) -> list[str]:
     """An ok lock result has the reference of the lock. Any other result has no lock (LCK-EXE-4, LCK-EXE-6, LCK-BLD-3, LCK-BLD-5)."""
     if operation not in LOCK_OPERATIONS or NOT_READ & set(expect['reasons']):
@@ -1114,6 +1142,11 @@ def run_vector(adapter, vid: str, vector: dict) -> list[str]:
                     adapter.advance(step['advance_clock'])  # CTX-LIF-2: the clock of each store, before the call
                 except Exception as e:  # noqa: BLE001  an adapter with no clock fails this vector only
                     return [f'step {n} ({operation}): the adapter did not advance the store clock: {e!r} (CTX-LIF-2)']
+            if 'damage' in step:
+                try:
+                    adapter.damage(expander.value(step['damage'], {}), store=store)  # CTX-CHK-1: before the call and its fingerprint
+                except Exception as e:  # noqa: BLE001  an adapter that cannot damage a descriptor fails this vector only
+                    return [f'step {n} ({operation}): the adapter did not damage the stored descriptor: {e!r} (CTX-CHK-1)']
             prints = {s: adapter.fingerprint(store=s) for s in check_spec.STORES}
             before = prints[store]
             calls.clear()
@@ -1130,6 +1163,8 @@ def run_vector(adapter, vid: str, vector: dict) -> list[str]:
                 view = views.get((store, request.get('context')))  # LYR-LCK-1
                 problems += lock_problems(operation, request, expect, actual, view)
                 problems += value_problems(operation, actual)
+                if not problems:
+                    problems += read_many_problems(adapter, operation, request, actual, store)
                 problems += revision_problems(operation, request, expect, actual)
                 problems += created_problems(operation, request, expect, actual)
                 problems += reserved_problems(operation, expect, actual, profiles)

@@ -4,7 +4,7 @@ This page describes release 1.3.0. Version 1.3.0 is the current version. The spe
 
 ## Implementations
 
-Each implementation passes all the conformance vectors. The count comes from the vector files. A Go implementation passes each vector of its lists, and its lists have each vector. `conformance/pending-go.txt` names the vectors that a Go implementation does not pass yet. It has no vector line now (#132). `make check` fails if a vector is in no list of an implementation and not in the pending file, or if a list holds a vector twice.
+Each implementation passes all the conformance vectors. The count comes from the vector files. A Go implementation passes each vector of its lists, and its lists have each vector. `conformance/pending-go.txt` names the vectors that a Go implementation does not pass yet. It names the vectors of `read_many` and of the check of the stored descriptors (#337, #331). `make check` fails if a vector is in no list of an implementation and not in the pending file, or if a list holds a vector twice.
 
 | Implementation | Result | Command |
 |---|---|---|
