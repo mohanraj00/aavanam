@@ -1,6 +1,6 @@
 # Status
 
-This page describes release 1.3.0. Version 1.3.0 is the current version. The specification has 27 contract documents in the `normative` state. Document 25, the migration rules between versions, is new in version 1.0.0 (#159). Document 26, the signed root statement of a bundle, is new in version 1.1.0 (#197). Document 27, the filter metadata profile, is new in version 1.1.0 (#203). [COMPATIBILITY.md](COMPATIBILITY.md) tells which contracts are stable. No topic is in the `draft` state (#146). The reference implementation in `src/`, the backend in `backend/` and the device store in `reference/` each pass all conformance vectors. The null implementation fails, as it must.
+This page describes release 1.4.0. Version 1.4.0 is the current version. The specification has 27 contract documents in the `normative` state. Document 25, the migration rules between versions, is new in version 1.0.0 (#159). Document 26, the signed root statement of a bundle, is new in version 1.1.0 (#197). Document 27, the filter metadata profile, is new in version 1.1.0 (#203). [COMPATIBILITY.md](COMPATIBILITY.md) tells which contracts are stable. No topic is in the `draft` state (#146). The reference implementation in `src/`, the backend in `backend/` and the device store in `reference/` each pass all conformance vectors. The null implementation fails, as it must.
 
 ## Implementations
 
@@ -45,6 +45,14 @@ Release 1.3.0 adds:
 - A Python client of the write socket (#284).
 - Less work for the same results: the storage queries of the first read of a layered context (#308), the failed filter checks of the Go stores (#302) and the closure walks of the device store (#299).
 - An activation record with `requires` in the activation mapping example (#281).
+
+Release 1.4.0 adds:
+
+- The operation `read_many`, which reads up to 1000 members of a read context in one call (document 20, #337). The network read binding has it from `api_minor` 4.
+- The check of the stored descriptors before the first listing in a read context (document 08, #331).
+- The condition of a candidate on the heads of other collections, and the required names of a target collection (document 13, #336). The base profile is at minor version 26.
+- The optional table extension of admitted facts (#325).
+- A Python client of the read socket (#335) and a Go client of the network read binding (#330).
 
 ## Next
 
