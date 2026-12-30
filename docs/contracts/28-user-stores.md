@@ -48,7 +48,7 @@ The reason table of the profile:
 | `revision_moved` | `incompatible` | The current revision of a key is not the expected revision (USR-CMT-5) |
 | `number_moved` | `incompatible` | The next number of an intent is not the number of the call (USR-REQ-9) |
 | `writer_busy` | `incompatible` | A different grant has the writer role (USR-WRT-2) |
-| `writer_lost` | `incompatible` | The grant of the call does not have the writer role (USR-WRT-4) |
+| `writer_lost` | `incompatible` | The grant of the call does not have the writer role (USR-WRT-3 to USR-WRT-5) |
 | `repeated_key` | `failed` | A commit names one key more than one time in `writes` and `erases` (USR-CMT-3) |
 
 **USR-PRF-3.** A user store has the operations of the operation table of this clause. The table has the form of the operation table of document 03.
@@ -146,7 +146,7 @@ A revision with the state `erased` has only the fields `key`, `revision` and `st
 | `acknowledged` | The request has a receipt and an acknowledgment | `erased` |
 | `erased` | An erase removed the content of the request | None |
 
-**USR-REQ-2.** `user_intent` writes an intent. The request can have the field `number` (USR-REQ-9). It has these fields, and each one is required:
+**USR-REQ-2.** `user_intent` writes an intent. The request can have the fields `number` (USR-REQ-9) and `grant` (USR-REQ-10). It has these fields, and each one is required:
 
 | Field | Value |
 |---|---|
@@ -156,9 +156,9 @@ A revision with the state `erased` has only the fields `key`, `revision` and `st
 | `affects` | A set of keys. The input contains a proposed value for each of these keys |
 | `sources` | The declared sources of the input (USR-REC-6) |
 
-The operation needs no writer role. Thus a process can add an intent while a different process has the writer role, and also while no process has it.
+With no `grant`, the operation needs no writer role. Thus a process can add an intent while a different process has the writer role, and also while no process has it.
 
-**USR-REQ-3.** If the store does not have the request key, the store checks `number` (USR-REQ-9), checks the sources and writes the intent. If the store has the request key, the first line that applies gives the result, and nothing changes:
+**USR-REQ-3.** If the call has a `grant`, the store checks it first (USR-REQ-10). If the store does not have the request key, the store checks `number` (USR-REQ-9), checks the sources and writes the intent. If the store has the request key, the first line that applies gives the result, and nothing changes:
 
 1. The state is `erased`: `request_erased`. An erase does not make a request key free again.
 2. The request has an intent with the same `type`, `input`, `affects` and `sources`, and the call has no `number` or the number of this intent: status `ok`. The two sets are equal if they have the same entries in any order.
@@ -193,6 +193,10 @@ For the state `erased`, the content has only the fields `request`, `number` and 
 3. If the reason is `number_moved`, a different intent has the number. The application starts again at step 1.
 
 If two calls with different request keys expect the same number, one call at most gets it (USR-PRF-8). The check of the request key comes first. Thus an identical retry gives `ok` also after later intents.
+
+**USR-REQ-10.** The optional field `grant` of `user_intent` states that the application adds this intent only as the holder of the writer role, for example for the result of its own action. The store checks the grant as USR-WRT-4 says, after the form of the request and before the check of the request key. If the grant does not have the role, the reason is `writer_lost`, and nothing changes, also for a known request key. The grant is not a part of the intent. Thus the intent does not keep it, and a retry with a different grant or with no grant is identical (USR-REQ-3).
+
+This check stops a slow holder that lost the role. Without it, this holder could write a value again after a new holder erased it.
 
 ### The commit
 
@@ -296,17 +300,17 @@ Thus an intent for an erase does not have the key in `affects`, and its input co
 
 **USR-WRT-3.** With `grant`, `user_acquire` sets a new life of this grant. If the grant has the role, its life starts again at the time of the call with the new `life`, which can be shorter. The result has the same `grant`. If the grant does not have the role, the reason is `writer_lost`. The store does not give the role back to it, also if no other grant has the role.
 
-**USR-WRT-4.** `user_commit` and `user_ack` have the field `grant`. In the transaction of the change, the store MUST check that this grant has the role. If it does not, the reason is `writer_lost`, and nothing changes. An unknown grant has the same result.
+**USR-WRT-4.** `user_commit` and `user_ack` have the field `grant`, and `user_intent` can have it (USR-REQ-10). In the transaction of the change, the store MUST check that this grant has the role. If it does not, the reason is `writer_lost`, and nothing changes. An unknown grant has the same result.
 
 **USR-WRT-5.** A grant loses the role at the first of these events, and at no other event:
 
 - `user_release` with this grant. The request has only the field `grant`. The result has no items. If the grant does not have the role, the reason is `writer_lost`.
-- The end of its life: an operation of the writer role finds the store clock at the start of the life plus `life` seconds, or later. The operations of the writer role are `user_acquire`, `user_release`, `user_commit` and `user_ack`.
+- The end of its life: an operation of the writer role finds the store clock at the start of the life plus `life` seconds, or later. The operations of the writer role are `user_acquire`, `user_release`, `user_commit`, `user_ack` and `user_intent` with a `grant`.
 - The end of its holder, if the store can know it. For example, a store in a file can hold a lock of the operating system for the process that got the grant. An implementation states if it has this rule.
 
 A new `user_acquire` with no grant does not take the role from a grant. After the event, the grant does not get the role again. An operation that finds the end of a life records it, also if the operation gives `writer_lost`. Thus a clock that goes back does not give the role back. If an operation of the writer role finds that the store clock is before the start of a life, the life starts again at the present time. Thus a clock that goes back makes a life longer by one `life` at most from this operation.
 
-**USR-WRT-6.** The operations with no grant are `user_info`, `user_intent`, `user_get`, `user_list`, `user_request`, `user_requests` and `user_erases`. Each of them uses one state of the store, or one transaction for `user_intent`. A holder of the role does not stop them.
+**USR-WRT-6.** The operations with no grant are `user_info`, `user_intent` without the field `grant`, `user_get`, `user_list`, `user_request`, `user_requests` and `user_erases`. Each of them uses one state of the store, or one transaction for `user_intent`. A holder of the role does not stop them.
 
 ## Limits
 

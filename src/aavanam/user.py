@@ -115,7 +115,7 @@ FORMS = {
     'user_info': Form(),
     'user_acquire': Form({'grant': text}, life=at_least(1)),
     'user_release': Form(grant=text),
-    'user_intent': Form({'number': at_least(1)}, request=text, type=text, input=data, affects=texts(), sources=SOURCES),
+    'user_intent': Form({'number': at_least(1), 'grant': text}, request=text, type=text, input=data, affects=texts(), sources=SOURCES),
     'user_commit': Form(grant=text, request=text, intent=one_of('stored', 'none'), type=text, decision=data, sources=SOURCES,
                         writes=Many(Form(key=text, expected=at_least(0), type=text, value=data, sources=SOURCES)),
                         erases=Many(Form(key=text, expected=at_least(0)))),
@@ -209,7 +209,7 @@ class UserStore:
             try:
                 self.db.execute('BEGIN IMMEDIATE' if operation in WRITES else 'BEGIN')
                 try:
-                    if operation in OF_WRITER:
+                    if operation in OF_WRITER or operation == 'user_intent' and isinstance(request, dict) and 'grant' in request:
                         self.end_life()
                     self.db.execute('SAVEPOINT change')
                     out = self.answer(operation, request)
@@ -383,6 +383,8 @@ class UserStore:
     # Writes
 
     def user_intent(self, request: dict) -> dict:
+        if 'grant' in request:
+            self.hold(request['grant'])  # USR-REQ-10
         found = self.find(request['request'])
         if found is None:
             number = self.last_number() + 1

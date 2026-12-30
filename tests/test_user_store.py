@@ -195,6 +195,11 @@ for n in range(10):
         now[0] = 0  # the store recorded the end, so the grant does not get the role back
         self.assertEqual(codes(store.call('user_commit', commit(grant, 'r'))), ['writer_lost'])
         grant = store.call('user_acquire', {'life': 60})['grant']
+        now[0] = 100  # an intent with the grant also records the end (USR-REQ-10)
+        self.assertEqual(codes(store.call('user_intent', {**intent('i'), 'grant': grant})), ['writer_lost'])
+        now[0] = 0
+        self.assertEqual(codes(store.call('user_intent', {**intent('i'), 'grant': grant})), ['writer_lost'])
+        grant = store.call('user_acquire', {'life': 60})['grant']
         now[0] = -10 ** 6
         self.assertEqual(codes(store.call('user_acquire', {'life': 60})), ['writer_busy'])
         now[0] += 61  # the life started again at the time that the last call found
