@@ -13,6 +13,7 @@ The rules of this document use only the members and the roots of the read contex
 | Topic | Subject |
 |---|---|
 | `READ` | The content read of one member |
+| `MANY` | The content read of many members in one call |
 | `SEL` | The selector forms of a read |
 | `TXT` | The text search, its candidates and its match rules |
 | `ORD` | The order and the pages of a text search |
@@ -30,7 +31,7 @@ The rules of this document use only the members and the roots of the read contex
 3. If a value does not agree with its type, the result has status `failed` and reason `field_type`. If `selector` has a profile of the table of CRD-SEL-1, and its fields do not agree with that profile, the reason is also `field_type`.
 4. If the read context expired, the result has status `failed` and reason `context_expired`.
 
-**CRD-READ-2.** If the request passes the checks of CRD-READ-1, the result has one item. The store checks the item in these steps, in this order. It stops at the first check that fails, and the item has the reason of that check only. The `refs` of the reason name `ref`. STS-ENV-3 gives the envelope status.
+**CRD-READ-2.** If the request passes the checks of CRD-READ-1, the result has one item. The store checks the item in these steps, in this order. It stops at the first check that fails, and the item has the reason of that check only. The `refs` of the reason name `ref`. STS-ENV-3 gives the envelope status. CRD-READ-6 adds the check of the stored descriptor after step 1.
 
 1. Reference: QRY-GET-2 gives `unknown_ref` or `not_in_context`.
 2. Selector: CRD-SEL-2 gives `unsupported_selector`.
@@ -50,6 +51,41 @@ The rules of this document use only the members and the roots of the read contex
 **CRD-READ-4.** `read` does not need a capability (CTX-PRJ-1). A projection does not hide a member (CTX-PRJ-5). `read` reads only the member that the request names. It does not read a reference of the member, and it gives no item for one. A consumer reads a referenced object with a second `read`.
 
 **CRD-READ-5.** `read` gives exact bytes. It does not decode, parse, convert or normalize the bytes of an `artifact`, `runtime-profile` or `receipt` payload (KND-OPQ-2). It reads the payload of a kind of KND-OPQ-1 only as CRD-SEL-4 and CRD-SEL-5 give. `read` does not change the store.
+
+**CRD-READ-6.** If the reference passes step 1 of CRD-READ-2, the store checks the descriptor of the member before step 2. If the store does not have the descriptor, or the descriptor does not agree with its reference (CTX-CHK-1), the item has status `failed` and reason `descriptor_mismatch`. The `refs` of the reason name `ref`. This check does not need the check of the read context (CTX-CHK-3). Thus a damaged descriptor does not stop the read of a different member. In a layered context, a store can need the descriptors of the base snapshot, of the layer and of their members to find the members (LYR-PRE-1). CTX-CHK-2 applies to a damaged descriptor of these. A minor version of the base profile before 25 does not have this check.
+
+### Content read of many members
+
+**CRD-MANY-1.** The request of `read_many` has these fields. The operation is in the base profile from minor version 25.
+
+| Field | Value | Count |
+|---|---|---|
+| `context` | The identity of a read context (CTX-OPN-3) | `1` |
+| `refs` | A list of references. A reference can occur more than one time | `1..n` |
+| `descriptors_only` | `true` or `false`. The default is `false` | `0..1` |
+
+The store checks the request in this order, and stops at the first check that fails. In each case, the result has no items (STS-ENV-3 rule 1).
+
+1. If the request has a field that is not in the table, the result has status `failed` and reason `unknown_field`. The operation has no selector.
+2. If the request does not have `context` or `refs`, or `refs` is an empty list, the result has status `failed` and reason `field_count`.
+3. If a value does not agree with its type, the result has status `failed` and reason `field_type`.
+4. If the read context expired, the result has status `failed` and reason `context_expired`.
+
+**CRD-MANY-2.** If the request passes the checks of CRD-MANY-1 and the limits of CRD-MANY-4, the result has one item for each entry of `refs`, in the order of `refs`. A reference that occurs two times has two items. The status and the reasons of each item MUST be the status and the reasons that `read` gives for the same `context` and `ref` with no selector (CRD-READ-2, CRD-READ-6). This includes `payload_missing`, also if `descriptors_only` is `true`. An item that is not `ok` does not change a different item. If `read` gives a failure of the operation as a whole for an entry (CTX-CHK-2), `read_many` gives this failure, with no items.
+
+**CRD-MANY-3.** An `ok` item has the fields of CRD-READ-3 with the values that `read` gives with no selector. If `descriptors_only` is `true`, an `ok` item has only the fields `ref`, `kind` and `descriptor`. It MUST NOT have `selector`, `data` or `row`, because null in `data` states that the member has no payload. An item that is not `ok` has no other field.
+
+**CRD-MANY-4.** `read_many` has three limits. They are the same for each store.
+
+1. The number of entries of `refs` is 1000 or less.
+2. The payload sum is 16777216 bytes or less. The payload sum is the sum of the `size` values of the `payload` fields of the descriptors of the `ok` items. An entry that occurs two times counts two times. If `descriptors_only` is `true`, this limit does not apply.
+3. The descriptor sum is 16777216 bytes or less. The descriptor sum is the sum of the byte lengths of the canonical forms (IDN-CAN-1) of the descriptors of the `ok` items. An entry that occurs two times counts two times. This limit also applies if `descriptors_only` is `true`.
+
+If a request is above a limit, a declared bound stopped the operation. The result has status `failed` and reason `incomplete_result`, with no items (STS-ENV-3 rule 3). The store MUST NOT give a part of the items, and it MUST NOT give `partial` for a limit. The store checks limit 1 after the checks of CRD-MANY-1 and before it reads an entry. It checks limits 2 and 3 after the checks of each entry. It can check them before it loads the payload bytes.
+
+**CRD-MANY-5.** STS-ENV-3 gives the envelope status. If each item is `ok`, the status is `ok`. If one or more items are `ok` and one or more items are not `ok`, the status is `partial` with reason `items_not_ok`. If no item is `ok`, rule 6 gives the status. A consumer MUST NOT use a `partial` result as a complete result (STS-SET-4). It reads the status of each item.
+
+**CRD-MANY-6.** `read_many` does not need a capability, and it reads only the members that the request names (CRD-READ-4). It gives exact bytes, and it does not change the store (CRD-READ-5). Where a clause tells a consumer to use `read` for the content of a location, for example DSC-LOC-1 and CRD-LOC-1, the consumer can use `read_many`.
 
 ### Selector forms
 

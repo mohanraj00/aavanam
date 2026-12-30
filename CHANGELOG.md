@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add the operation `read_many` (document 20, CRD-MANY-1 to CRD-MANY-6, #337). It reads up to 1000 members of a read context in one call, and each item has the status and the reasons of `read`. With `descriptors_only`, the items have no payload bytes. The base profile is at minor version 25. The Python reference has the operation.
+- Add the check of the stored descriptors (document 08, CTX-CHK-1 to CTX-CHK-6, and CRD-READ-6, #331). Before the first listing in a read context, the store compares each descriptor of the context with its reference. A damaged or lost descriptor gives `failed` with the new reason `descriptor_mismatch`, and a listing does not leave out the item with the status `ok`. The Python reference has the check.
 - Add the optional table extension of admitted facts (ADP-FTB-1 to ADP-FTB-6, #325). `aavanam.admitted_table.put_admitted_table` writes the admitted facts of one document as one table, with one `evidence` record for each value cell. It refuses a table with a cell that has no fact, or with two facts for one cell. `cell_evidence` gives the evidence of one row or of one cell. The new selector profile `aavanam/table-cell/v1` names a cell by its key value and its column, and a store keeps it as opaque data. The base profile, the stores and the one-row form of ADP-FACT-3 do not change. The example [examples/room_fees.py](examples/room_fees.py) shows the two functions.
 
 ## 1.3.0 (2026-12-08)

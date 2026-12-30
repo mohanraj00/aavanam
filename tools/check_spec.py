@@ -54,7 +54,7 @@ PROVENANCE = {'spec', 'spike', 'fault'}
 EXPECT_FIELDS = {'status', 'reasons', 'items', 'store_unchanged', 'unordered', 'reason_details', 'fields'}
 UNORDERED_OPERATIONS = {'evidence', 'observations', 'coverage', 'execution_inputs', 'build_inputs', 'export', 'import', 'render', 'gc_collect'}  # REL-EVD-4, OBS-SUB-4, OBS-COV-3, LCK-EXE-4, LCK-BLD-3, BUN-EXP-3, BUN-IMP-3, RND-DOC-5, LIF-GC-6
 ITEM_FIELDS = {'status', 'reasons', 'fields', 'reason_details', 'no_other_fields'}
-STEP_FIELDS = {'operation', 'request', 'expect', 'as_context', 'as_bundle', 'as_ref', 'fresh_store', 'store', 'lock_store', 'advance_clock'}
+STEP_FIELDS = {'operation', 'request', 'expect', 'as_context', 'as_bundle', 'as_ref', 'fresh_store', 'store', 'lock_store', 'advance_clock', 'damage'}
 STORES = ('writer', 'device', 'output')  # the stores of one vector (conformance/README.md)
 PRECEDENCE = ['failed', 'unsupported', 'incompatible', 'ambiguous', 'unresolved', 'not_found']
 EXT_CODE = re.compile(r'^ext:[^/]+/[^/]+/v[1-9][0-9]*#[a-z_]+$')
@@ -658,6 +658,14 @@ def check_vectors(clauses: set[str], withdrawn: set[str], root: Path = VECTORS) 
             clock = step.get('advance_clock', 1)
             if not isinstance(clock, int) or isinstance(clock, bool) or clock < 1:
                 errors.append(f'{at}: advance_clock is not an integer of 1 or more')
+            if 'damage' in step:
+                damage = step['damage']
+                if not (isinstance(damage, dict) and set(damage) == {'$ref'} and isinstance(damage['$ref'], str)):
+                    errors.append(f'{at}: damage is not a {{"$ref": name}} handle')
+                elif damage['$ref'] not in bound:
+                    errors.append(f'{at}: damage handle {damage["$ref"]} is not bound by an earlier step')
+                if not (isinstance(prov, dict) and prov.get('type') == 'fault'):
+                    errors.append(f'{at}: damage needs the provenance type fault')
             expect = step.get('expect') if isinstance(step.get('expect'), dict) else {}
             if step['operation'] == 'publish' and expect.get('status') == 'ok':
                 items = expect.get('items')

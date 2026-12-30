@@ -274,6 +274,13 @@ class BackendAdapter:
         for driver in self.processes():
             driver.request({'cmd': 'clock', 'advance': seconds})
 
+    def damage(self, ref: str, store: str = 'writer') -> None:
+        if store in self.local:
+            from store_adapter import damage_descriptor
+            damage_descriptor(self.local[store], ref)
+        else:
+            self.drivers[store].request({'cmd': 'damage', 'store': store, 'ref': ref})
+
     def call(self, operation: str, request: dict, store: str = 'writer') -> dict:
         raw = operation == 'import' and isinstance(request.get('bundle'), bytes)
         if store in self.local:

@@ -133,9 +133,9 @@ Version 1.3.0 is the current version. Version 1.0.0 is the first stable release.
 
 | Fact | Value |
 |---|---|
-| Contract clauses | 658, in 27 documents under `docs/contracts/`. Twenty-seven clauses are withdrawn |
-| Conformance vectors | 1134. The reference implementation passes all of them |
-| Null implementation | Passes 1 vector and fails 1133. The runner exits with 1 |
+| Contract clauses | 671, in 27 documents under `docs/contracts/`. Twenty-seven clauses are withdrawn |
+| Conformance vectors | 1185. The reference implementation passes all of them |
+| Null implementation | Passes 1 vector and fails 1184. The runner exits with 1 |
 | End-to-end acceptance | 9 vectors. Four consumers on two neutral collections, through an export, a device import and a read on the device, plus 1 composed context |
 | Reference implementation | Python over SQLite. The standard library only |
 
@@ -143,7 +143,7 @@ Each refusal vector has a positive pair, so an implementation that refuses all c
 
 ## Which implementation to use
 
-The repository has three implementations of the spec. Each implementation passes all the conformance vectors. The vectors, not the code, say what each one does.
+The repository has three implementations of the spec. Each implementation passes all the conformance vectors, except the vectors that `conformance/pending-go.txt` names for the Go implementations. The vectors, not the code, say what each one does.
 
 | Implementation | Use it to | Storage | Code |
 |---|---|---|---|

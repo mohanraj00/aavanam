@@ -45,6 +45,7 @@ var table = map[string]row{
 	"gc_collect":        {"17", false},
 	"list_items":        {"18", true},
 	"read":              {"20", false},
+	"read_many":         {"20", true},
 	"search_text":       {"20", true},
 	"producer_put":      {"19", false},
 	"producer_get":      {"19", false},
@@ -56,13 +57,20 @@ var table = map[string]row{
 	"producer_logs":     {"19", false},
 }
 
+// The limits of `read_many` (CRD-MANY-4). They are the same for each store.
+const (
+	ReadManyMaxRefs            = 1000
+	ReadManyMaxPayloadBytes    = 16777216
+	ReadManyMaxDescriptorBytes = 16777216
+)
+
 // readBinding has the operations of the network read binding, which do not write or remove content
 // (NET-SCP-1). The binding has `semantic_search` only for a store that declares the retrieval index profile. For
 // each other store, the operation is a reserved operation (NET-SCP-2).
 var readBinding = map[string]bool{
 	"open_context": true, "close_context": true, "get": true, "query_data": true, "search": true, "context_bundle": true, "evidence": true,
 	"coverage": true, "observations": true, "render": true, "compare": true, "impact": true, "stale_inputs": true, "list_items": true,
-	"read": true, "search_text": true, "snapshot_changes": true, "item_history": true, "publications": true, "export": true,
+	"read": true, "read_many": true, "search_text": true, "snapshot_changes": true, "item_history": true, "publications": true, "export": true,
 	"semantic_search": true,
 }
 

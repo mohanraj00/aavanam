@@ -42,6 +42,7 @@ Each operation can give these reasons for a malformed request (STS-MAL-1):
 - `field_type`: a value does not agree with its type.
 - `context_expired`: the read context ended, or the store has no context with the identity.
 - `storage_error`: the storage failed. The status is `failed`.
+- `descriptor_mismatch`: a stored descriptor is absent or does not agree with its reference. The first listing in a read context checks each descriptor of the context, and a listing does not give `ok` after a failed check (CTX-CHK-3). To find the damaged object, call [`read_many`](read_many.md) with `descriptors_only` for the references of the context.
 
 Each operation page gives the reasons that are specific to it.
 
@@ -63,6 +64,7 @@ Each operation page gives the reasons that are specific to it.
 | [`close_context`](close_context.md) | End a read context |
 | [`get`](get.md) | Check exact references |
 | [`read`](read.md) | Read the descriptor and the bytes of a member |
+| [`read_many`](read_many.md) | Read the descriptors, or the descriptors and the bytes, of many members |
 | [`list_items`](list_items.md) | List the members by kind, logical ID or metadata |
 | [`context_bundle`](context_bundle.md) | List the closure of roots with a budget |
 | [`query_data`](query_data.md) | Read typed rows |
