@@ -36,6 +36,9 @@ REASON_STATUS = {
     'key_set_version': 'incompatible',  # SGN-PRF-2, SGN-KEY-6
     'requirement_missing': 'incompatible',  # SGN-PRF-2, SGN-SET-3
     'head_moved': 'incompatible',
+    'other_head_moved': 'incompatible',
+    'condition_mismatch': 'incompatible',
+    'condition_required': 'incompatible',
     'check_outside_snapshot': 'incompatible',
     'receipt_rejected': 'incompatible',
     'activation_required': 'incompatible',

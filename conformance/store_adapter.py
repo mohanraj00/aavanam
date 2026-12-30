@@ -92,11 +92,15 @@ class StoreAdapter:
 
     def accept(self, policy, validate) -> None:
         for store in self.stores.values():
-            store.accept(policy, validate)
+            store.accept(policy, validate, heads=True)  # PUB-RCP-5
 
     def gate(self, collection) -> None:
         for store in self.stores.values():
             store.gate(collection)  # PUB-GAT-1
+
+    def require_heads(self, collection, names) -> None:
+        for store in self.stores.values():
+            store.require_heads(collection, names)  # PUB-REQ-1
 
     def advance(self, seconds: int) -> None:
         for store in self.stores.values():  # CTX-LIF-2: each store clock moves forward

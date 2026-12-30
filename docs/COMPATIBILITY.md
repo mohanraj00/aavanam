@@ -155,6 +155,17 @@ Minor version 25 adds the operation `read_many` (CRD-MANY-1 to CRD-MANY-6), the 
 - The descriptors, the canonical form, the stored forms and the bundle forms do not change. No vector outcome of an earlier release changes.
 - The network read binding has `read_many` and the two fields of its limits from `api_minor` 4 (NET-SCP-1, NET-VER-1). This is a compatible change of `aavanam-read/v1` (NET-VER-2).
 
+### Minor version 26 adds the condition of a candidate on the heads of other collections
+
+Minor version 26 adds the optional request field `expected_heads` of `create_candidate`, the heads that a validator read, the declaration of required names and three reasons (PUB-CND-6 to PUB-CND-8, PUB-RCP-5, PUB-REQ-1 to PUB-REQ-3, PUB-HED-7). This is a compatible addition for 1.x. These are the reasons:
+
+- The field is optional. A request without it gives the same candidate identity and the same results as in an earlier minor version. A store of an earlier minor version gives `failed` with `unknown_field` for the field.
+- A validator of an earlier release stays correct for each candidate without a condition. It cannot accept a candidate with a condition, because it gives no heads (PUB-RCP-5).
+- The three reasons have the status `incompatible`, which `create_candidate` and `publish` can give in 1.0.0. A client treats a reason that it does not know by its status (NET-CMP-1). The reasons occur only for a candidate with a condition, for a validator that gives heads or for a collection with required names.
+- A store keeps a candidate with a condition in a table of its own. Thus a program of an earlier release that has the store open gives `unknown_candidate`, and it does not publish the candidate without the comparison (MIG-STG-8).
+
+CAUTION: Stop each program of an earlier release that writes to the store before you declare required names. Such a program does not know the declaration, so it can publish a candidate without the condition.
+
 ## The bundle forms
 
 Status: stable. Identities: `aavanam-bundle/v1` for the full form and the delta form, and `aavanam-bundle-raw/v1` for the raw form (document 11).

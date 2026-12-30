@@ -82,6 +82,9 @@ FAKE = textwrap.dedent('''
         elif m['cmd'] == 'gate':
             state['gates'].append(m['collection'])
             reply = {'ok': True}
+        elif m['cmd'] == 'require_heads':
+            state['required'] = {m['collection']: m['names']}
+            reply = {'ok': True}
         elif m['cmd'] == 'section':
             state['sections'].append([m['collection'], m['section']])
             reply = {'ok': True}
@@ -127,10 +130,12 @@ class BackendAdapterTest(unittest.TestCase):
         adapter = self.adapter()
         adapter.gate('c')
         adapter.section('c', 'serving')
+        adapter.require_heads('c', ['d'])  # PUB-REQ-1
         adapter.accept('p', lambda *_: True)
         writer, device = adapter.call('get', {})['state'], adapter.call('get', {}, store='output')['state']
         self.assertEqual((writer['gates'], writer['sections'], writer['policies']), (['c'], [['c', 'serving']], ['p']))
         self.assertEqual((device['gates'], device['sections'], device['policies']), (['c'], [], ['p']))  # PUB-SEC-1
+        self.assertEqual((writer['required'], device['required']), ({'c': ['d']}, {'c': ['d']}))
         adapter.reset()
         self.assertEqual(adapter.call('get', {})['state']['policies'], [])
         self.assertEqual(adapter.validators, {})
@@ -164,7 +169,9 @@ class BackendAdapterTest(unittest.TestCase):
         adapter.accept('truthy', lambda *_: 1)  # only True accepts (PUB-RCP-2)
         adapter.accept('late', late)
         self.assertEqual(adapter.call('publish', {'policy': 'yes'})['decision'], {'accepted': True})
-        self.assertEqual(seen, [('k', 'r', None)])
+        self.assertEqual(seen, [('k', 'r', None, None)])
+        adapter.accept('heads', lambda *_: {'c': None})
+        self.assertEqual(adapter.call('publish', {'policy': 'heads'})['decision'], {'accepted': True, 'heads': {'c': None}})  # PUB-RCP-5
         self.assertEqual(adapter.call('publish', {'policy': 'no'})['decision'], {'accepted': False})
         self.assertEqual(adapter.call('publish', {'policy': 'truthy'})['decision'], {'accepted': False})
         self.assertEqual(adapter.call('publish', {'policy': 'late'})['decision'], {'no_answer': True})  # PUB-RCP-4

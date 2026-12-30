@@ -17,6 +17,7 @@ The store keeps a receipt as opaque content (KND-OPQ-2). An acceptance policy is
 | `RCP` | Acceptance receipt validation |
 | `HED` | Head updates, idempotency and dispositions |
 | `GAT` | Gated collections |
+| `REQ` | The other collections that a target collection requires in a condition |
 | `SEC` | Storage sections |
 | `LOG` | Publication history |
 | `ACT` | Activations |
@@ -43,6 +44,7 @@ The store keeps a receipt as opaque content (KND-OPQ-2). An acceptance policy is
 | `checks` | A set of references to `check` records (KND-SCH-5) | `0..n` |
 | `policy` | The name of an acceptance policy (PUB-RCP-1), a string | `1` |
 | `expected_head` | The reference of the snapshot that the candidate expects as the head of its collection, or null for no head | `1` |
+| `expected_heads` | The condition on the heads of other collections (PUB-CND-6). A minor version of the base profile before 26 does not have this field | `0..1` |
 
 If the request has a different field, a field with a count that the table does not permit, or a value of a different type, the result has status `failed` with reason `unknown_field`, `field_count` or `field_type`. The result has no items.
 
@@ -52,14 +54,21 @@ If the request has a different field, a field with a count that the table does n
 2. `snapshot` has kind `snapshot`, and each reference in `checks` has kind `check`. If not, the status is `unsupported` with reason `unsupported_target_kind`.
 3. `policy` is the name of a registered policy (PUB-RCP-1). If not, the status is `unsupported` with reason `unsupported_profile`.
 4. The `subject` of each check is in the closure of the snapshot (KND-DEP-3). If not, the status is `incompatible` with reason `check_outside_snapshot`.
-5. If the catalog has a candidate with the identity of the request (PUB-CND-3), the status is `ok`. The store does not apply step 6.
+5. If the catalog has a candidate with the identity of the request (PUB-CND-3), the status is `ok`. The store does not apply steps 6 and 7.
 6. `expected_head` is the current head of the collection of the snapshot (PUB-HED-1). Null agrees only with a collection that has no head. If not, the status is `incompatible` with reason `head_moved`.
+7. The heads of the condition agree, if the request has a condition (PUB-CND-8).
 
-**PUB-CND-3.** The identity of a candidate is `sha256:` and the 64 lowercase hexadecimal digits of the SHA-256 digest of one JSON object, encoded with RFC 8785 in UTF-8. The object has `format` with the value `aavanam-candidate/v1`, and the request fields `snapshot`, `checks`, `policy` and `expected_head`. `checks` is the list of the check references in ascending string order. An absent `checks` is an empty list. If the result has status `ok`, the item has the fields `candidate`, the identity, and `collection`, the `collection` value of the snapshot.
+**PUB-CND-3.** The identity of a candidate is `sha256:` and the 64 lowercase hexadecimal digits of the SHA-256 digest of one JSON object, encoded with RFC 8785 in UTF-8. The object has `format` with the value `aavanam-candidate/v1`, and the request fields `snapshot`, `checks`, `policy` and `expected_head`. `checks` is the list of the check references in ascending string order. An absent `checks` is an empty list. A candidate with a condition has one more field in the object (PUB-CND-7). If the result has status `ok`, the item has the fields `candidate`, the identity, and `collection`, the `collection` value of the snapshot.
 
 **PUB-CND-4.** A candidate is a catalog record, not a descriptor (KND-REG-5). It does not change after the store writes it. A change of the snapshot, a check, the policy or the expected head gives a new candidate. A second call with the same request gives the same identity and does not change the store, also after a `publish` changed the head (step 5 of PUB-CND-2). If the result is not `ok`, the store does not change (STS-ENV-4).
 
 **PUB-CND-5.** The store does not run a check, and it does not read the `outcome` of a check. Thus a candidate can have a check with any outcome. The policy decides if it accepts the candidate (PUB-RCP-2).
+
+**PUB-CND-6.** The condition of a candidate states the heads of other collections that the candidate expects. An application uses it if the content of the snapshot, or the decision of the validator, depends on the current content of a different collection of the same catalog. The value of `expected_heads` is an object with one or more fields. The key of each field is a collection name. The value is the reference of the snapshot that the candidate expects as the head of that collection, or null for no head. An empty object gives `field_count`. A value that is not an object, or a field whose value is not a reference or null, gives `field_type`. The store does not check that a reference of the condition is in the store, because the reference is only a value for the comparison with a head. Such a reference is not in a closure, and it does not keep an object in the store (LIF-GC-2). The condition can have the name of the collection of the snapshot. Then the head of that collection must agree with the two fields.
+
+**PUB-CND-7.** If the request has `expected_heads`, the object of PUB-CND-3 also has the field `expected_heads` with the value of the request. If the request does not have it, the object does not have the field. Thus the identity of a candidate without a condition does not change, and a different condition gives a different candidate. No operation changes the condition of a candidate.
+
+**PUB-CND-8.** Step 7 of PUB-CND-2 applies to a request with a condition: each head of the condition is the current head of its collection. Null agrees only with a collection that has no head. If not, the status is `incompatible` with one reason `other_head_moved`. The store applies steps 5 to 7 and the write as one atomic step. A candidate that the catalog has gives the outcome of step 5, also if a head of its condition moved.
 
 ### Acceptance receipt validation
 
@@ -71,13 +80,17 @@ If the request has a different field, a field with a count that the table does n
 
 **PUB-RCP-4.** A store can give a validator a deadline. The deadline is store configuration. If the validator does not give its output before the deadline, the store has no decision. Then the result of `publish` has status `failed` and reason `deadline_exceeded`, with no items (STS-ENV-3 rule 1), and the store MUST NOT change (STS-ENV-4). The store MUST NOT publish the candidate, and it MUST NOT give `receipt_rejected`, because the validator did not decide. An output that comes after the deadline has no effect. A later `publish` with the same request calls the validator again.
 
+**PUB-RCP-5.** For a candidate with a condition (PUB-CND-6), the input of the validator also has the condition. If the validator accepts such a candidate, its output also has the heads that the validator read. The heads have the form of a condition. They MUST have the same collection names and the same values as the condition. If they do not agree, or if the output has no heads, the status of `publish` is `incompatible` with one reason `condition_mismatch`. Thus a validator that does not know the condition cannot accept the candidate. For a candidate without a condition, the validator gives no heads. If it gives one or more heads, the result is also `condition_mismatch`, because the store does not compare these heads. A validator that gives no heads keeps its output of PUB-RCP-2 for a candidate without a condition.
+
+**PUB-RCP-6.** The store compares the heads of the validator with the condition only. It does not prove that the validator read these collections. The validator reads the snapshots that the condition names. If it reads the current heads of the collections, it gives the heads that it read, and PUB-RCP-5 finds a difference.
+
 ### Head updates, idempotency and dispositions
 
 **PUB-HED-1.** The base profile has one catalog for each store. The catalog has zero or one head for each collection. A head is the reference of one snapshot of that collection. An empty store has no head. Only `publish` changes a head.
 
 **PUB-HED-2.** The request of `publish` has the fields `candidate`, a candidate identity (PUB-CND-3), and `receipt`, a reference. It can also have the field `activation`, a reference. If the request has a different field, does not have `candidate` or `receipt`, or has a value of a different type, the result has status `failed` with reason `unknown_field`, `field_count` or `field_type`. The result has no items.
 
-**PUB-HED-3.** If the request form is correct, the store applies these steps in order. It stops at the first step that gives an outcome. The result has one item with the field `candidate`. STS-ENV-3 rule 6 gives the envelope status.
+**PUB-HED-3.** If the request form is correct, the store applies these steps in order. It stops at the first step that gives an outcome. PUB-HED-7 adds checks for a candidate with a condition and for a collection with required names. The result has one item with the field `candidate`. STS-ENV-3 rule 6 gives the envelope status.
 
 1. If the catalog has no candidate with the identity, the status is `not_found` with reason `unknown_candidate`. If `receipt` or `activation` is not in the store, the status is `not_found` with reason `unknown_ref`, one reason for each reference that is not in the store. If more than one applies, the item has each reason.
 2. If `receipt` does not have kind `receipt`, or `activation` does not have kind `activation`, the status is `unsupported` with reason `unsupported_target_kind`, one reason for each such reference.
@@ -102,6 +115,17 @@ An item with reason `head_moved` also has the field `head`, the current head.
 
 **PUB-HED-6.** `publish` is a complete operation. If the result is not `ok`, the store does not change (STS-ENV-4). A head of a collection in a different catalog is not in the scope of `publish`. Cross-catalog contexts are reserved (document 16).
 
+**PUB-HED-7.** For a candidate with a condition, or for a target collection with required names (PUB-REQ-1), `publish` has these additional checks. The other steps of PUB-HED-3 do not change.
+
+1. After step 3, and after the activation checks, the store applies PUB-REQ-3. If the check fails, the store does not call the validator.
+2. In step 4, after the validator accepts, the store applies PUB-RCP-5.
+3. In action 1 of step 5, after the activation checks, the store applies PUB-REQ-3 again, because a declaration can start during the validation.
+4. After action 2 of step 5, the store compares each head of the condition with the current head of its collection. Null agrees only with a collection that has no head. If one or more heads do not agree, the status is `incompatible` with one reason `other_head_moved`.
+
+Each reason of these checks has empty `refs` and empty `capabilities`. If a check fails, the item has only the field `candidate`, and the store does not change (STS-ENV-4). A repeat `publish` of a published candidate gives the outcome of step 3, also if a head of its condition moved (PUB-HED-5).
+
+**PUB-HED-8.** The comparison of the heads of the condition and the head update of the target collection are one atomic step. A `publish` in a collection of the condition MUST NOT change its head between the comparison and the update, also if that collection had no head. Two candidates can each have the target collection of the other in their condition. If two calls publish them at the same time, the two calls MUST end. If the first call changes its head, the second call gives `other_head_moved`.
+
 ### Gated collections
 
 **PUB-GAT-1.** A gated collection is a collection name that the application declares as gated. The application makes the declaration when it opens the store, before the first call of that open. The declaration is store configuration. It is not a request field, a descriptor or a catalog record. The base profile declares no gated collection. A declaration can name a collection that has no snapshot or no head.
@@ -109,6 +133,14 @@ An item with reason `head_moved` also has the field `head`, the current head.
 **PUB-GAT-2.** The store MUST keep each declaration for the life of the store. A later open of the store keeps it, also if the application does not declare it again. The base profile has no operation that removes a declaration. A gate is on a collection, not on a policy, so a candidate with a different policy does not avoid it.
 
 **PUB-GAT-3.** The gate check of `publish` is check 1 of the activation checks (PUB-ACT-3): if the collection of the snapshot of the candidate is gated and the request has no activation, the item has status `incompatible` and reason `activation_required`. The item has no other reason, and the store does not change (STS-ENV-4). The store applies the activation checks after step 3 of PUB-HED-3 and before step 4. Thus a repeat `publish` of a published candidate gives the outcome of step 3 without the gate check, and the store does not call the validator if the gate check fails. An open can declare a gate while a `publish` of a different open runs its validator. Action 1 of step 5 applies the activation checks again in the atomic step (PUB-RCP-3). Thus that `publish` gives the outcome of the checks in the gated collection, and the store does not change if a check fails.
+
+### Required names of a condition
+
+**PUB-REQ-1.** The application can declare the required names of a target collection. They are the names of the collections that the condition of each candidate of the target collection must have. The application makes the declaration when it opens the store, before the first call of that open. The declaration is store configuration, as the declaration of PUB-GAT-1. It names one target collection and one or more other collections. The base profile has no declaration of required names. A declaration can have a name of a collection that has no snapshot or no head.
+
+**PUB-REQ-2.** The store MUST keep each required name for the life of the store. A later open of the store keeps it, also if the application does not declare it again. A later declaration for the same target collection adds its names to the names that the store has. The base profile has no operation that removes a required name.
+
+**PUB-REQ-3.** If the target collection has required names, the condition of the candidate has each of them. A name with the value null is in the condition. The condition can have more names. If a name is absent, or if the candidate has no condition, the status of `publish` is `incompatible` with one reason `condition_required`. `create_candidate` does not apply this check, as for a gate (PUB-GAT-3).
 
 ### Storage sections
 
