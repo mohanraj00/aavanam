@@ -1,3 +1,5 @@
 # The vectors that a Go implementation does not pass yet. The reference implementation in src/ passes each of them.
 # tools/check_project.py reads this file: a vector must be in the lists of each Go implementation or in this file.
 # A line that ends with /** names each vector of a folder. Remove a line when each Go implementation lists its vectors.
+# The user store profile (#318)
+user/**

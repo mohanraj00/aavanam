@@ -1,0 +1,31 @@
+{
+  "format": "aavanam-vector/v1",
+  "title": "A user store refuses a read of the base profile",
+  "clauses": [
+    "USR-PRF-4"
+  ],
+  "provenance": {
+    "type": "spec",
+    "note": "Derived from the cited clauses."
+  },
+  "profile": "aavanam/user-store/v1",
+  "steps": [
+    {
+      "operation": "get",
+      "request": {
+        "context": "ctx-1",
+        "refs": []
+      },
+      "expect": {
+        "status": "unsupported",
+        "reasons": [
+          "unsupported_role"
+        ],
+        "items": [],
+        "store_unchanged": true
+      },
+      "store": "user"
+    }
+  ],
+  "pair": "user/info-new"
+}

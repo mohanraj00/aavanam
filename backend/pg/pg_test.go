@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+
 	"github.com/mohanraj00/aavanam/backend/core/canon"
 	"github.com/mohanraj00/aavanam/backend/core/envelope"
 	"github.com/mohanraj00/aavanam/backend/core/jsontext"
@@ -55,6 +57,25 @@ func TestStorageContract(t *testing.T) {
 	storagetest.Removal(t, func(t *testing.T) storagetest.Backing { return open(t) }, true, true)
 }
 
+// The operations of the core on a database with a different default isolation level (PUB-HED-8).
+func TestCoreWithRepeatableReadAsTheDefault(t *testing.T) {
+	storagetest.Core(t, func(t *testing.T) storagetest.Backing {
+		s := open(t)
+		config := s.pool.Config()
+		config.ConnConfig.RuntimeParams["default_transaction_isolation"] = "repeatable read"
+		pool, err := pgxpool.NewWithConfig(context.Background(), config)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(pool.Close)
+		var level string
+		if err := pool.QueryRow(context.Background(), `SHOW default_transaction_isolation`).Scan(&level); err != nil || level != "repeatable read" {
+			t.Fatalf("the default isolation level is %q: %v", level, err)
+		}
+		return &Store{pool: pool}
+	})
+}
+
 // The reads and the export with a filter give the result of a full evaluation.
 func TestFilterPaths(t *testing.T) {
 	store := ops.New(ops.Writer, open(t), storagetest.FilterRegistry())
@@ -89,6 +110,7 @@ func TestContentTablesRefuseUpdateAndDelete(t *testing.T) {
 		tx.PutCandidate(ops.Candidate{ID: refA, Snapshot: refA, Collection: "c", Policy: "p"})
 		tx.Publish(ops.Publication{Candidate: refA, Receipt: refB, Collection: "c", Head: refA})
 		tx.DeclareGate("c")
+		tx.(ops.ConditionsTx).DeclareRequiredHeads("c", []string{"d"})
 		tx.DeclareSection("c", "serving")
 		tx.PutProducerEntry("p", "l", ops.Entry{Sequence: 1})
 		tx.PutProducerRemoval("p", ops.Removal{Sequence: 1, Key: "k", Time: "t", Reason: "r"})
@@ -98,7 +120,7 @@ func TestContentTablesRefuseUpdateAndDelete(t *testing.T) {
 		`UPDATE objects SET canonical = 'x'`, `DELETE FROM objects`, `DELETE FROM edges`, `UPDATE payloads SET data = 'x'`,
 		`DELETE FROM payloads`, `UPDATE candidates SET policy = 'x'`, `DELETE FROM publications`, `DELETE FROM gates`,
 		`UPDATE sections SET section = 'evidence'`, `DELETE FROM producer_entries`, `UPDATE producer_removals SET reason = 'x'`,
-		`DELETE FROM candidates`, `UPDATE removals SET reason = 'x'`, `DELETE FROM removals`,
+		`DELETE FROM candidates`, `DELETE FROM conditional_candidates`, `DELETE FROM required_heads`, `UPDATE removals SET reason = 'x'`, `DELETE FROM removals`,
 	} {
 		if _, err := s.pool.Exec(context.Background(), statement); err == nil || !strings.Contains(err.Error(), "takes inserts only") {
 			t.Errorf("%s: %v", statement, err)

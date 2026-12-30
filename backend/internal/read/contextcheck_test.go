@@ -184,7 +184,7 @@ func want(t *testing.T, what string, e envelope.Envelope, expected string) {
 
 // Calls at the same time make one check, and a later call makes none (CTX-CHK-5).
 func TestOneCheckForCallsAtTheSameTime(t *testing.T) {
-	c := newChecked(t, 600) // 1801 members, so the check reads four lists
+	c := newChecked(t, 600) // 1801 members, so the check reads several descriptor parts
 	var wait sync.WaitGroup
 	for range 16 {
 		wait.Go(func() { want(t, "a listing", c.listing(context.Background()), "ok") })
@@ -280,6 +280,26 @@ func TestContextEndsDuringACheckThatPasses(t *testing.T) {
 		})
 	}
 	want(t, "the listing", c.listing(context.Background()), "failed:context_expired")
+}
+
+// The end of a declared life during a check removes no record, and the check has no outcome (CTX-LIF-2, CTX-CHK-5).
+func TestLifeEndsDuringTheCheck(t *testing.T) {
+	c := newChecked(t, 3)
+	opened := c.call("open_context", object{"roots": []string{c.snapshot}, "life": 60})
+	want(t, "the context", opened, "ok")
+	c.id = opened.Context.Str
+	var late atomic.Bool
+	c.store.Clock = func() time.Time {
+		if late.Load() {
+			return time.Now().Add(61 * time.Second)
+		}
+		return time.Now()
+	}
+	c.counts.before = func() { late.Store(true) }
+	want(t, "the listing", c.listing(context.Background()), "failed:context_expired")
+	late.Store(false)
+	c.counts.before = nil
+	want(t, "a listing at an earlier time makes the check again", c.listing(context.Background()), "ok")
 }
 
 // read_many reads bounded descriptor parts, and it reads the bytes only for a request that returns them

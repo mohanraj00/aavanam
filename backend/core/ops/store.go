@@ -195,7 +195,7 @@ type Store struct {
 	registry *Registry
 	called   atomic.Bool // a gate or a section is declared before the first call (PUB-GAT-1, PUB-SEC-1)
 	mu       sync.RWMutex
-	policies map[string]Validator
+	policies map[string]HeadsValidator
 	cache    map[string]jsontext.Value // descriptors do not change (IDN-CAN-1)
 	memo     map[memoKey]memoValue     // the content of a context does not change (CTX-OPN-2)
 	memoCost int
@@ -211,7 +211,7 @@ type Store struct {
 
 // New returns a store. The registry does not change after this call.
 func New(role Role, storage Storage, registry *Registry) *Store {
-	return &Store{Role: role, Storage: storage, registry: registry, policies: map[string]Validator{},
+	return &Store{Role: role, Storage: storage, registry: registry, policies: map[string]HeadsValidator{},
 		cache: map[string]jsontext.Value{}, memo: map[memoKey]memoValue{}, vectors: newVectorsCache(),
 		checks: map[string]*contextCheck{}}
 }
@@ -226,15 +226,27 @@ func (s *Store) ReadOnly() bool {
 func (s *Store) Accept(policy string, validate Validator) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.policies[policy] = validate
+	s.policies[policy] = func(ctx context.Context, candidate, receipt, activation string, _ map[string]string) (Decision, map[string]string) {
+		return validate(ctx, candidate, receipt, activation), nil
+	}
 }
 
-// Policy returns the validator of a policy.
+// Policy returns the validator of a policy. The result has no condition, so it does not accept with the heads
+// of a condition. `publish` uses HeadsPolicy.
 func (s *Store) Policy(policy string) (Validator, bool) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	v, ok := s.policies[policy]
-	return v, ok
+	if !ok {
+		return nil, false
+	}
+	return func(ctx context.Context, candidate, receipt, activation string) Decision {
+		decision, heads := v(ctx, candidate, receipt, activation, nil)
+		if decision == Accepted && len(heads) > 0 {
+			return Rejected
+		}
+		return decision
+	}, true
 }
 
 // Time returns the time of the store clock.

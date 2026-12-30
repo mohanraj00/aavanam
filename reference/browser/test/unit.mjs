@@ -206,6 +206,11 @@ check('an ended context gives context_expired', refusedWith(() => ctxStore.conte
   const [u, short] = make();
   u.db.run('DELETE FROM context_members WHERE ref = ?', [revision(two)]);
   check('a listing finds a member that the context lost', code(u.call('list_items', { context: short })) === 'descriptor_mismatch');
+  const [x] = make();
+  const brief = x.call('open_context', { roots: [revision(root)], life: 60 }).context;
+  const agrees = x.agrees.bind(x);
+  x.agrees = (...a) => { x.later += 61; return agrees(...a); };
+  check('a life that ends during the check gives no outcome', code(x.call('list_items', { context: brief })) === 'context_expired' && x.checks.size === 0);
   // CRD-MANY-4 limit 3: one unit whose canonical descriptor has more than 1 MiB and less than 1.05 MiB.
   const large = made('knowledge-unit', { logical_id: 'n'.repeat(1 << 20), binding_set: revision(set) });
   const top = made('snapshot', { collection: 'notes', units: [revision(large)] });

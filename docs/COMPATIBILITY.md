@@ -26,12 +26,13 @@ The three tags of a release have the same `X.Y.Z`. `reference/go.mod` requires t
 
 | Contract | Identity | Status | Vector folders |
 |---|---|---|---|
-| The base profile, at minor version 14 or later | `aavanam/base/v1` | Stable | Each folder of `conformance/vectors/` except `layers`, `retrieval`, `statements` and `filter-metadata` |
+| The base profile, at minor version 14 or later | `aavanam/base/v1` | Stable | Each folder of `conformance/vectors/` except `layers`, `retrieval`, `statements`, `filter-metadata` and `user` |
 | The bundle forms of document 11: the full form, the delta form and the raw form | `aavanam-bundle/v1`, `aavanam-bundle-raw/v1` | Stable | The full form: `filters`, `redistribution`, `regressions`. The delta form: `devices`, `filters`, `migration`. The raw form: `devices`, `migration` |
 | The layer profile (document 23) | `aavanam/layer/v1` | Stable | `layers` |
 | The retrieval index profile (document 24) | `aavanam/semantic-index/v1` | Stable | `retrieval` |
 | The signed bundle profile (document 26), from minor version 19 of the base profile | `aavanam/signed-bundle/v1` | Stable | `statements` |
 | The filter metadata profile (document 27), from release 1.1.0 | `aavanam/filter-metadata/v1` | Stable | `filter-metadata` |
+| The user store profile (document 28) | `aavanam/user-store/v1` | Experimental | `user`. Only the Python reference has it |
 | The device layout (document 21) | `aavanam/device-sqlite/v1` | Stable | `devices`, and `migration/device-*.json`. CI runs each vector on the device store (`make check-device`) |
 | The network read binding (document 22) | `aavanam-read/v1` | Stable | Each folder in `backend/conformance/passing.txt`. CI sends the read operations of these vectors over the binding (`make check-backend-mem`, `make check-backend-pg`) |
 | The Go packages of the section "The Go module APIs" that are marked stable | None | Stable | Each vector runs on these packages through the drivers |
@@ -154,6 +155,17 @@ Minor version 25 adds the operation `read_many` (CRD-MANY-1 to CRD-MANY-6), the 
 - The first listing in a read context takes more time, because it reads each descriptor of the context. The later listings do not make the check again.
 - The descriptors, the canonical form, the stored forms and the bundle forms do not change. No vector outcome of an earlier release changes.
 - The network read binding has `read_many` and the three fields of its limits from `api_minor` 4 (NET-SCP-1, NET-VER-1). This is a compatible change of `aavanam-read/v1` (NET-VER-2).
+
+### Minor version 26 adds the condition of a candidate on the heads of other collections
+
+Minor version 26 adds the optional request field `expected_heads` of `create_candidate`, the heads that a validator read, the declaration of required names and three reasons (PUB-CND-6 to PUB-CND-8, PUB-RCP-5, PUB-REQ-1 to PUB-REQ-3, PUB-HED-7). This is a compatible addition for 1.x. These are the reasons:
+
+- The field is optional. A request without it gives the same candidate identity and the same results as in an earlier minor version. A store of an earlier minor version gives `failed` with `unknown_field` for the field.
+- A validator of an earlier release stays correct for each candidate without a condition. It cannot accept a candidate with a condition, because it gives no heads (PUB-RCP-5).
+- The three reasons have the status `incompatible`, which `create_candidate` and `publish` can give in 1.0.0. A client treats a reason that it does not know by its status (NET-CMP-1). The reasons occur only for a candidate with a condition, for a validator that gives heads or for a collection with required names.
+- A store keeps a candidate with a condition in a table of its own. Thus a program of an earlier release that has the store open gives `unknown_candidate`, and it does not publish the candidate without the comparison (MIG-STG-8).
+
+CAUTION: Stop each program of an earlier release that writes to the store before you declare required names. Such a program does not know the declaration, so it can publish a candidate without the condition.
 
 ## The bundle forms
 
@@ -290,6 +302,14 @@ Limits: an overlay of the OverlaySet can have keys that are not filter keys. The
 
 Deprecation: as for the base profile, in the clauses of the profile document.
 
+## The user store profile
+
+Status: experimental. Identity: `aavanam/user-store/v1` (document 28), at minor version 0.
+
+A store declares the profile in place of the base profile, so it changes no store of the base profile (USR-PRF-1). A 1.x release can change each part of the profile, also in a way that is not compatible. The CHANGELOG then names the change. The stored form of `aavanam.user.UserStore` has no migration rule: a later release can refuse a file of an earlier release. An application must not keep the only copy of its data in such a file.
+
+The evidence: CI runs each vector of `user` on the Python reference. The tests in `tests/test_user_store.py` have two processes, a stop of a process in a commit, the refusal of a file of a different store and the bytes of the file after an erase. No Go implementation and no browser module has the profile. It becomes stable only after a second implementation passes the same vectors.
+
 ## The Go module APIs, the server flags and the environment variables
 
 The Go tools read a tag `v1.X.Y` as a promise of compatibility for each exported package of the module: a 1.x release keeps each exported identifier, and an incompatible change needs the module path `/v2`. This project keeps this promise for the stable packages below. The vectors check these packages through the drivers `aavanam-conform` and `aavanam-device`.
@@ -312,6 +332,8 @@ The Go tools read a tag `v1.X.Y` as a promise of compatibility for each exported
 | `backend/bench/measure`, `backend/bench/suite`, `backend/bench/synth` | Experimental | The budget bench |
 
 Release 1.3.0 adds the optional interfaces `ops.ContextSourceReader` and `ops.SelectiveReader` of a storage. `ops.Reader` does not change. A storage without them gives the same results with more reads.
+
+Release 1.4.0 adds the optional interfaces `ops.Conditions` and `ops.ConditionsTx` of a storage, for a candidate with a condition and for required names. `ops.Reader`, `ops.Tx` and `ops.Validator` do not change. A storage without the interfaces gives `unsupported` with `capability_unavailable` for a `create_candidate` with `expected_heads`. `Store.AcceptHeads` registers a validator that knows a condition. `Reader.Candidate` does not give a candidate with a condition.
 
 Release 1.4.0 adds the optional interface `ops.BlobPresence` of a storage, for `read_many`. `ops.Reader` does not change. A storage without it gives the same results, but the store then reads the payload bytes also for a request with `descriptors_only`.
 

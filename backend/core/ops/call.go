@@ -650,13 +650,20 @@ func (c *Call) Context() *ReadContext {
 	return rc
 }
 
-// Open returns the open read context with an identity, with no check of a capability and of the stored
-// descriptors. For example, `export` opens its base context (BUN-DLT-1).
-func (c *Call) Open(id string) *ReadContext {
+// openRecord returns the record of an open read context. An identity of a context that ended, also by the end of
+// its declared life, stops the call with `context_expired` (CTX-LIF-2, CTX-LIF-5).
+func (c *Call) openRecord(id string) ContextRecord {
 	record, ok := c.S.Context(id)
 	if !ok || (record.Expires != 0 && c.Store.Millis() >= record.Expires) {
 		Fail("context_expired")
 	}
+	return record
+}
+
+// Open returns the open read context with an identity, with no check of a capability and of the stored
+// descriptors. For example, `export` opens its base context (BUN-DLT-1).
+func (c *Call) Open(id string) *ReadContext {
+	record := c.openRecord(id)
 	rc := &ReadContext{ID: id, Roots: record.Roots, Capabilities: record.Capabilities, call: c}
 	if c.layered(record) {
 		rc.Roots, rc.Layer, rc.Indexes = record.Roots[:1:1], record.Roots[1], record.Roots[2:]

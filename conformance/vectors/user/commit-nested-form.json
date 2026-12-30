@@ -1,0 +1,48 @@
+{
+  "format": "aavanam-vector/v1",
+  "title": "The form of a nested object comes before the grant",
+  "clauses": [
+    "USR-PRF-7",
+    "USR-CMT-3"
+  ],
+  "provenance": {
+    "type": "spec",
+    "note": "Derived from the cited clauses."
+  },
+  "profile": "aavanam/user-store/v1",
+  "steps": [
+    {
+      "operation": "user_commit",
+      "request": {
+        "grant": "other",
+        "request": "req-9",
+        "intent": "none",
+        "type": "sample/decision/v1",
+        "decision": {
+          "$text": "done"
+        },
+        "sources": [],
+        "writes": [
+          {
+            "key": "a",
+            "expected": 0
+          }
+        ],
+        "erases": []
+      },
+      "expect": {
+        "status": "failed",
+        "reasons": [
+          "field_count"
+        ],
+        "items": [],
+        "fields": {
+          "sequence": 0
+        },
+        "store_unchanged": true
+      },
+      "store": "user"
+    }
+  ],
+  "pair": "user/renew-ok"
+}

@@ -38,7 +38,9 @@ const (
 
 // Validate asks the adapter for the decision of a policy. Each argument is a raw JSON value.
 // The activation is the JSON value null if the request has none.
-type Validate func(policy, candidate, receipt, activation json.RawMessage) (Decision, error)
+// The condition is empty if the candidate has none. The result has the heads that the validator read, or no
+// bytes (PUB-RCP-5).
+type Validate func(policy, candidate, receipt, activation, condition json.RawMessage) (Decision, json.RawMessage, error)
 
 // Store is the implementation that a driver connects to the runner. Each string argument that comes
 // from a vector is a raw JSON value. Call returns the result envelope as one JSON text.
@@ -79,6 +81,7 @@ type message struct {
 	Policy     json.RawMessage `json:"policy"`
 	Collection json.RawMessage `json:"collection"`
 	Section    json.RawMessage `json:"section"`
+	Names      json.RawMessage `json:"names"`
 	Profiles   []string        `json:"profiles"`
 	Advance    *int64          `json:"advance"`
 	Ref        string          `json:"ref"`
@@ -101,6 +104,31 @@ type RawStore interface {
 	RawBundle(bundle json.RawMessage) ([]byte, error)
 }
 
+// HeadsRequirer is a Store that keeps the required names of a target collection (PUB-REQ-1).
+type HeadsRequirer interface {
+	// RequireHeads declares the list of names for the target collection on each store of the driver.
+	RequireHeads(collection, names json.RawMessage) error
+}
+
+// RequiredNames reads the target collection and the list of required names of the command `require_heads`.
+func RequiredNames(collection, names json.RawMessage) (string, []string, error) {
+	target, err := name(collection, "a collection")
+	if err != nil {
+		return "", nil, err
+	}
+	var list []json.RawMessage
+	if err := json.Unmarshal(names, &list); err != nil {
+		return "", nil, errors.New("the required names are a list")
+	}
+	out := make([]string, len(list))
+	for i, raw := range list {
+		if out[i], err = name(raw, "a required name"); err != nil {
+			return "", nil, err
+		}
+	}
+	return target, out, nil
+}
+
 // Restorer is a Store that can make its stores from a stored form that an earlier release wrote (MIG-VER-1).
 type Restorer interface {
 	// Restore makes each store of the driver from the stored form at path. Each store keeps its declared
@@ -109,8 +137,9 @@ type Restorer interface {
 }
 
 type answer struct {
-	Accepted *bool `json:"accepted"`
-	NoAnswer bool  `json:"no_answer"`
+	Accepted *bool           `json:"accepted"`
+	NoAnswer bool            `json:"no_answer"`
+	Heads    json.RawMessage `json:"heads"`
 }
 
 var stores = map[string]bool{"writer": true, "device": true, "output": true}
@@ -138,31 +167,35 @@ func Serve(in io.Reader, out io.Writer, s Store, hello Hello) error {
 		}
 		return send(b)
 	}
-	validate := func(policy, candidate, receipt, activation json.RawMessage) (Decision, error) {
+	validate := func(policy, candidate, receipt, activation, condition json.RawMessage) (Decision, json.RawMessage, error) {
 		if len(activation) == 0 {
 			activation = json.RawMessage("null")
 		}
-		if err := send([]byte(`{"validate":{"policy":`), policy, []byte(`,"candidate":`), candidate,
-			[]byte(`,"receipt":`), receipt, []byte(`,"activation":`), activation, []byte(`}}`)); err != nil {
-			return Rejected, err
+		parts := [][]byte{[]byte(`{"validate":{"policy":`), policy, []byte(`,"candidate":`), candidate,
+			[]byte(`,"receipt":`), receipt, []byte(`,"activation":`), activation}
+		if len(condition) > 0 {
+			parts = append(parts, []byte(`,"expected_heads":`), condition)
+		}
+		if err := send(append(parts, []byte(`}}`))...); err != nil {
+			return Rejected, nil, err
 		}
 		line, err := r.ReadBytes('\n')
 		if err != nil {
-			return Rejected, fmt.Errorf("no answer line for a validator call: %w", err)
+			return Rejected, nil, fmt.Errorf("no answer line for a validator call: %w", err)
 		}
 		var a answer
 		if err := json.Unmarshal(line, &a); err != nil {
-			return Rejected, fmt.Errorf("the answer line of a validator call is not JSON: %w", err)
+			return Rejected, nil, fmt.Errorf("the answer line of a validator call is not JSON: %w", err)
 		}
 		switch {
 		case a.NoAnswer:
-			return NoAnswer, nil
+			return NoAnswer, nil, nil
 		case a.Accepted != nil && *a.Accepted:
-			return Accepted, nil
+			return Accepted, a.Heads, nil
 		case a.Accepted != nil:
-			return Rejected, nil
+			return Rejected, nil, nil
 		}
-		return Rejected, errors.New("the answer line of a validator call has no decision")
+		return Rejected, nil, errors.New("the answer line of a validator call has no decision")
 	}
 	if err := sendValue(hello); err != nil {
 		return err
@@ -258,6 +291,12 @@ func handle(s Store, line []byte, validate Validate) ([][]byte, error) {
 			return nil, errors.New("gate needs collection")
 		}
 		return ok, s.Gate(m.Collection)
+	case "require_heads":
+		requirer, has := s.(HeadsRequirer)
+		if !has || len(m.Collection) == 0 || len(m.Names) == 0 {
+			return nil, errors.New("require_heads needs collection and names, and a store that keeps required names")
+		}
+		return ok, requirer.RequireHeads(m.Collection, m.Names)
 	case "section":
 		if len(m.Collection) == 0 || len(m.Section) == 0 {
 			return nil, errors.New("section needs collection and section")
