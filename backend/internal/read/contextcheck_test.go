@@ -16,6 +16,7 @@ import (
 	"github.com/mohanraj00/aavanam/backend/core/jsontext"
 	"github.com/mohanraj00/aavanam/backend/core/memstore"
 	"github.com/mohanraj00/aavanam/backend/core/ops"
+	"github.com/mohanraj00/aavanam/backend/core/text"
 	"github.com/mohanraj00/aavanam/backend/internal/write"
 )
 
@@ -148,6 +149,7 @@ func newChecked(t testing.TB, count int) *checked {
 func (c *checked) open() {
 	registry := ops.NewRegistry()
 	Register(registry)
+	text.Register(registry)
 	write.Register(registry)
 	c.store = ops.New(ops.Writer, observed{c.storage, c.counts}, registry)
 }
@@ -184,7 +186,7 @@ func want(t *testing.T, what string, e envelope.Envelope, expected string) {
 
 // Calls at the same time make one check, and a later call makes none (CTX-CHK-5).
 func TestOneCheckForCallsAtTheSameTime(t *testing.T) {
-	c := newChecked(t, 600) // 1801 members, so the check reads four lists
+	c := newChecked(t, 600) // 1801 members, so the check reads several descriptor parts
 	var wait sync.WaitGroup
 	for range 16 {
 		wait.Go(func() { want(t, "a listing", c.listing(context.Background()), "ok") })
@@ -302,7 +304,7 @@ func TestLifeEndsDuringTheCheck(t *testing.T) {
 	want(t, "a listing at an earlier time makes the check again", c.listing(context.Background()), "ok")
 }
 
-// read_many reads each part for the full list, and it reads the bytes only for a request that returns them
+// read_many reads bounded descriptor parts, and it reads the bytes only for a request that returns them
 // (CRD-MANY-3, CRD-MANY-4).
 func TestReadManyReads(t *testing.T) {
 	c := newChecked(t, 900)
@@ -316,7 +318,9 @@ func TestReadManyReads(t *testing.T) {
 			t.Fatalf("read_many: %.300s", e.JSON())
 		}
 		blobs := map[bool]int64{true: 0, false: 900}[only]
-		if single, lists := c.counts.single.Load(), c.counts.lists.Load(); single != 0 || lists > 5 || c.counts.blobs.Load() != blobs {
+		parts := (len(c.documents) + readManyDescriptorBatch - 1) / readManyDescriptorBatch
+		maxLists := int64(4*parts + 1) // membership, descriptors, presence, deferred; then the payloads
+		if single, lists := c.counts.single.Load(), c.counts.lists.Load(); single != 0 || lists > maxLists || c.counts.blobs.Load() != blobs {
 			t.Errorf("descriptors_only %v: %d single reads, %d list reads, %d payloads", only, single, lists, c.counts.blobs.Load())
 		}
 	}
