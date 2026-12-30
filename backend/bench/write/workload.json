@@ -1,0 +1,569 @@
+{
+ "seed": 348,
+ "calls": 200,
+ "cell_seconds": 15,
+ "cell_bytes": 536870912,
+ "flight_bytes": 268435456,
+ "cells": [
+  {
+   "form": "put",
+   "count": 1,
+   "payload": 1024,
+   "descriptor": 0,
+   "clients": 1,
+   "case": ""
+  },
+  {
+   "form": "put",
+   "count": 10,
+   "payload": 1024,
+   "descriptor": 0,
+   "clients": 1,
+   "case": ""
+  },
+  {
+   "form": "put",
+   "count": 100,
+   "payload": 1024,
+   "descriptor": 0,
+   "clients": 1,
+   "case": ""
+  },
+  {
+   "form": "put",
+   "count": 500,
+   "payload": 1024,
+   "descriptor": 0,
+   "clients": 1,
+   "case": ""
+  },
+  {
+   "form": "put",
+   "count": 1,
+   "payload": 65536,
+   "descriptor": 0,
+   "clients": 1,
+   "case": ""
+  },
+  {
+   "form": "put",
+   "count": 10,
+   "payload": 65536,
+   "descriptor": 0,
+   "clients": 1,
+   "case": ""
+  },
+  {
+   "form": "put",
+   "count": 100,
+   "payload": 65536,
+   "descriptor": 0,
+   "clients": 1,
+   "case": ""
+  },
+  {
+   "form": "put",
+   "count": 1,
+   "payload": 1048576,
+   "descriptor": 0,
+   "clients": 1,
+   "case": ""
+  },
+  {
+   "form": "put",
+   "count": 10,
+   "payload": 1048576,
+   "descriptor": 0,
+   "clients": 1,
+   "case": ""
+  },
+  {
+   "form": "put",
+   "count": 100,
+   "payload": 1024,
+   "descriptor": 4096,
+   "clients": 1,
+   "case": ""
+  },
+  {
+   "form": "put",
+   "count": 10,
+   "payload": 1024,
+   "descriptor": 65536,
+   "clients": 1,
+   "case": ""
+  },
+  {
+   "form": "put",
+   "count": 10,
+   "payload": 1024,
+   "descriptor": 0,
+   "clients": 4,
+   "case": ""
+  },
+  {
+   "form": "put",
+   "count": 10,
+   "payload": 1024,
+   "descriptor": 0,
+   "clients": 16,
+   "case": ""
+  },
+  {
+   "form": "put",
+   "count": 100,
+   "payload": 65536,
+   "descriptor": 0,
+   "clients": 4,
+   "case": ""
+  },
+  {
+   "form": "put",
+   "count": 100,
+   "payload": 1024,
+   "descriptor": 0,
+   "clients": 1,
+   "case": "repeat"
+  },
+  {
+   "form": "put",
+   "count": 100,
+   "payload": 1024,
+   "descriptor": 0,
+   "clients": 1,
+   "case": "wrong"
+  },
+  {
+   "form": "put",
+   "count": 100,
+   "payload": 1024,
+   "descriptor": 0,
+   "clients": 1,
+   "case": "missing"
+  },
+  {
+   "form": "put",
+   "count": 100,
+   "payload": 1024,
+   "descriptor": 0,
+   "clients": 1,
+   "case": "corrupt"
+  },
+  {
+   "form": "put",
+   "count": 100,
+   "payload": 1024,
+   "descriptor": 0,
+   "clients": 4,
+   "case": "repeat"
+  },
+  {
+   "form": "put",
+   "count": 100,
+   "payload": 1024,
+   "descriptor": 0,
+   "clients": 4,
+   "case": "corrupt"
+  },
+  {
+   "form": "import",
+   "count": 1,
+   "payload": 1024,
+   "descriptor": 0,
+   "clients": 1,
+   "case": ""
+  },
+  {
+   "form": "import",
+   "count": 10,
+   "payload": 1024,
+   "descriptor": 0,
+   "clients": 1,
+   "case": ""
+  },
+  {
+   "form": "import",
+   "count": 100,
+   "payload": 1024,
+   "descriptor": 0,
+   "clients": 1,
+   "case": ""
+  },
+  {
+   "form": "import",
+   "count": 500,
+   "payload": 1024,
+   "descriptor": 0,
+   "clients": 1,
+   "case": ""
+  },
+  {
+   "form": "import",
+   "count": 1,
+   "payload": 65536,
+   "descriptor": 0,
+   "clients": 1,
+   "case": ""
+  },
+  {
+   "form": "import",
+   "count": 10,
+   "payload": 65536,
+   "descriptor": 0,
+   "clients": 1,
+   "case": ""
+  },
+  {
+   "form": "import",
+   "count": 100,
+   "payload": 65536,
+   "descriptor": 0,
+   "clients": 1,
+   "case": ""
+  },
+  {
+   "form": "import",
+   "count": 1,
+   "payload": 1048576,
+   "descriptor": 0,
+   "clients": 1,
+   "case": ""
+  },
+  {
+   "form": "import",
+   "count": 10,
+   "payload": 1048576,
+   "descriptor": 0,
+   "clients": 1,
+   "case": ""
+  },
+  {
+   "form": "import",
+   "count": 100,
+   "payload": 1024,
+   "descriptor": 4096,
+   "clients": 1,
+   "case": ""
+  },
+  {
+   "form": "import",
+   "count": 10,
+   "payload": 1024,
+   "descriptor": 65536,
+   "clients": 1,
+   "case": ""
+  },
+  {
+   "form": "import",
+   "count": 10,
+   "payload": 1024,
+   "descriptor": 0,
+   "clients": 4,
+   "case": ""
+  },
+  {
+   "form": "import",
+   "count": 10,
+   "payload": 1024,
+   "descriptor": 0,
+   "clients": 16,
+   "case": ""
+  },
+  {
+   "form": "import",
+   "count": 100,
+   "payload": 65536,
+   "descriptor": 0,
+   "clients": 4,
+   "case": ""
+  },
+  {
+   "form": "import",
+   "count": 100,
+   "payload": 1024,
+   "descriptor": 0,
+   "clients": 1,
+   "case": "repeat"
+  },
+  {
+   "form": "import",
+   "count": 100,
+   "payload": 1024,
+   "descriptor": 0,
+   "clients": 1,
+   "case": "wrong"
+  },
+  {
+   "form": "import",
+   "count": 100,
+   "payload": 1024,
+   "descriptor": 0,
+   "clients": 1,
+   "case": "missing"
+  },
+  {
+   "form": "import",
+   "count": 100,
+   "payload": 1024,
+   "descriptor": 0,
+   "clients": 1,
+   "case": "corrupt"
+  },
+  {
+   "form": "import",
+   "count": 100,
+   "payload": 1024,
+   "descriptor": 0,
+   "clients": 4,
+   "case": "repeat"
+  },
+  {
+   "form": "import",
+   "count": 100,
+   "payload": 1024,
+   "descriptor": 0,
+   "clients": 4,
+   "case": "corrupt"
+  },
+  {
+   "form": "raw",
+   "count": 1,
+   "payload": 1024,
+   "descriptor": 0,
+   "clients": 1,
+   "case": ""
+  },
+  {
+   "form": "raw",
+   "count": 10,
+   "payload": 1024,
+   "descriptor": 0,
+   "clients": 1,
+   "case": ""
+  },
+  {
+   "form": "raw",
+   "count": 100,
+   "payload": 1024,
+   "descriptor": 0,
+   "clients": 1,
+   "case": ""
+  },
+  {
+   "form": "raw",
+   "count": 500,
+   "payload": 1024,
+   "descriptor": 0,
+   "clients": 1,
+   "case": ""
+  },
+  {
+   "form": "raw",
+   "count": 1,
+   "payload": 65536,
+   "descriptor": 0,
+   "clients": 1,
+   "case": ""
+  },
+  {
+   "form": "raw",
+   "count": 10,
+   "payload": 65536,
+   "descriptor": 0,
+   "clients": 1,
+   "case": ""
+  },
+  {
+   "form": "raw",
+   "count": 100,
+   "payload": 65536,
+   "descriptor": 0,
+   "clients": 1,
+   "case": ""
+  },
+  {
+   "form": "raw",
+   "count": 1,
+   "payload": 1048576,
+   "descriptor": 0,
+   "clients": 1,
+   "case": ""
+  },
+  {
+   "form": "raw",
+   "count": 10,
+   "payload": 1048576,
+   "descriptor": 0,
+   "clients": 1,
+   "case": ""
+  },
+  {
+   "form": "raw",
+   "count": 100,
+   "payload": 1024,
+   "descriptor": 4096,
+   "clients": 1,
+   "case": ""
+  },
+  {
+   "form": "raw",
+   "count": 10,
+   "payload": 1024,
+   "descriptor": 65536,
+   "clients": 1,
+   "case": ""
+  },
+  {
+   "form": "raw",
+   "count": 10,
+   "payload": 1024,
+   "descriptor": 0,
+   "clients": 4,
+   "case": ""
+  },
+  {
+   "form": "raw",
+   "count": 10,
+   "payload": 1024,
+   "descriptor": 0,
+   "clients": 16,
+   "case": ""
+  },
+  {
+   "form": "raw",
+   "count": 100,
+   "payload": 65536,
+   "descriptor": 0,
+   "clients": 4,
+   "case": ""
+  },
+  {
+   "form": "raw",
+   "count": 100,
+   "payload": 1024,
+   "descriptor": 0,
+   "clients": 1,
+   "case": "repeat"
+  },
+  {
+   "form": "raw",
+   "count": 100,
+   "payload": 1024,
+   "descriptor": 0,
+   "clients": 1,
+   "case": "wrong"
+  },
+  {
+   "form": "raw",
+   "count": 100,
+   "payload": 1024,
+   "descriptor": 0,
+   "clients": 1,
+   "case": "missing"
+  },
+  {
+   "form": "raw",
+   "count": 100,
+   "payload": 1024,
+   "descriptor": 0,
+   "clients": 1,
+   "case": "corrupt"
+  },
+  {
+   "form": "raw",
+   "count": 100,
+   "payload": 1024,
+   "descriptor": 0,
+   "clients": 4,
+   "case": "repeat"
+  },
+  {
+   "form": "raw",
+   "count": 100,
+   "payload": 1024,
+   "descriptor": 0,
+   "clients": 4,
+   "case": "corrupt"
+  },
+  {
+   "form": "put",
+   "count": 1,
+   "payload": 1048576,
+   "descriptor": 0,
+   "clients": 1,
+   "case": "vectors"
+  },
+  {
+   "form": "put",
+   "count": 1,
+   "payload": 8388608,
+   "descriptor": 0,
+   "clients": 1,
+   "case": "vectors"
+  },
+  {
+   "form": "put",
+   "count": 1,
+   "payload": 16777216,
+   "descriptor": 0,
+   "clients": 1,
+   "case": "vectors"
+  },
+  {
+   "form": "put",
+   "count": 1,
+   "payload": 67108864,
+   "descriptor": 0,
+   "clients": 1,
+   "case": "vectors"
+  },
+  {
+   "form": "put",
+   "count": 1,
+   "payload": 8388608,
+   "descriptor": 0,
+   "clients": 1,
+   "case": "disorder"
+  },
+  {
+   "form": "raw",
+   "count": 1,
+   "payload": 1048576,
+   "descriptor": 0,
+   "clients": 1,
+   "case": "vectors"
+  },
+  {
+   "form": "raw",
+   "count": 1,
+   "payload": 8388608,
+   "descriptor": 0,
+   "clients": 1,
+   "case": "vectors"
+  },
+  {
+   "form": "raw",
+   "count": 1,
+   "payload": 16777216,
+   "descriptor": 0,
+   "clients": 1,
+   "case": "vectors"
+  },
+  {
+   "form": "raw",
+   "count": 1,
+   "payload": 67108864,
+   "descriptor": 0,
+   "clients": 1,
+   "case": "vectors"
+  },
+  {
+   "form": "raw",
+   "count": 1,
+   "payload": 8388608,
+   "descriptor": 0,
+   "clients": 1,
+   "case": "disorder"
+  }
+ ]
+}
