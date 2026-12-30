@@ -1,7 +1,9 @@
-"""The client of the write socket (aavanam.client, issue #284).
+"""The clients of the write socket and of the read socket (aavanam.client, issues #284 and #335).
 
-The server of these tests is a Unix socket in a thread. It gives planted bytes, or the results of the reference store.
-tests/test_groundgate_seam.py runs the client against aavanam-server.
+The server of most of these tests is a Unix socket in a thread. It gives planted bytes, or the results of the reference
+store. tests/test_groundgate_seam.py runs the write client against aavanam-server. ReadServerTest runs the read client
+against aavanam-server, if AAVANAM_SEAM_SERVER gives the server program. `make check-client-mem` and
+`make check-client-pg` build the server.
 """
 from __future__ import annotations
 
@@ -11,17 +13,19 @@ import json
 import os
 import re
 import socket
+import subprocess
 import tempfile
 import threading
 import time
 import unittest
+import uuid
 from pathlib import Path
 from unittest import mock
 
-from support import ROOT, Store
+from support import BASE, ROOT, Store, candidate, payload, put_ref, receipt
 
 from aavanam import client
-from aavanam.client import SocketRefused, TransportError, WriteClient
+from aavanam.client import OperationRefused, ReadClient, SocketRefused, TransportError, WriteClient
 
 PUT = {'producer': 'example/run-writer', 'key': 'k1', 'data': 'YQ=='}
 ENVELOPE = {'status': 'ok', 'reasons': [], 'operation': 'producer_put', 'operation_profile': 'aavanam/base/v1',
@@ -333,24 +337,196 @@ class RefusalTest(ClientCase):
                 self.refused('own the socket')
 
 
-class HowToTest(ClientCase):
-    def test_the_example_of_the_how_to_page_runs(self):
-        """The server of the example gives the results of the reference store."""
-        store = Store()
-        self.addCleanup(store.close)
+GET = {'context': 'ctx:1', 'refs': ['sha256:' + 'a' * 64]}
+RESULT = {**ENVELOPE, 'operation': 'get', 'context': 'ctx:1', 'items': [{'status': 'ok', 'reasons': [], 'ref': GET['refs'][0]}]}
 
-        def answer(connection, path, body):
-            result = store.call(path.removeprefix('/v1/op/'), json.loads(body))
+
+def binding() -> tuple[set[str], set[str]]:
+    """The operation names of the table of document 03, and those of NET-SCP-1, from the contracts."""
+    table = (ROOT / 'docs/contracts/03-statuses-and-reasons.md').read_text(encoding='utf-8').split('The operation table:')[1]
+    known = set(re.findall(r'^\| `(\w+)` \| \d\d \|', table, re.M))
+    clause = re.search(r'^\*\*NET-SCP-1\.\*\* .*$', (ROOT / 'docs/contracts/22-network-read-binding.md').read_text(encoding='utf-8'),
+                       re.M).group()
+    return known, set(re.findall(r'`(\w+)`', clause)) & known
+
+
+class ReadClientTest(ClientCase):
+    def test_a_call_gives_the_envelope_of_the_server(self):  # NET-TRN-1, NET-TRN-3
+        server = self.serve(response(json.dumps(RESULT).encode()))
+        self.assertEqual(ReadClient(self.path).call('get', GET), RESULT)
+        self.assertEqual([(p, json.loads(b)) for p, b in server.requests], [('/v1/op/get', GET)])
+
+    def test_a_write_operation_is_refused_before_the_connect(self):  # NET-SCP-3
+        server = self.serve(response(json.dumps(RESULT).encode()))
+        known, reads = binding()
+        reserved = {'semantic_search', 'workspace_open', 'workspace_append', 'workspace_read', 'lease_acquire', 'lease_release',
+                    'open_cross_catalog_context', 'query_build_inputs', 'declare_signed_collection', 'rotate_key_set',
+                    'publish_signed', 'rotate_root', 'mark_compromise'}
+        self.assertTrue(reserved < known and len(reads) >= 20)
+        self.assertEqual(client.NOT_IN_READ_BINDING, known - reads - reserved)
+        with mock.patch.object(client.socket, 'socket', side_effect=AssertionError('a connect')):
+            for name in sorted(client.NOT_IN_READ_BINDING):
+                with self.subTest(name), self.assertRaisesRegex(OperationRefused, 'did not run') as raised:
+                    ReadClient(self.path).call(name, {})
+                self.assertIs(raised.exception.sent, False)
+        self.assertEqual(server.connections, 0)
+        ReadClient(self.path).call('get', GET)  # the pair: the same client with an operation of the binding
+        self.assertEqual(server.connections, 1)
+
+    def test_an_operation_that_the_client_does_not_know_goes_to_the_server(self):  # NET-SCP-2, NET-CMP-2
+        later = {**RESULT, 'operation': 'a_later_read', 'status': 'unsupported', 'reasons': [{'code': 'unsupported_operation'}]}
+        self.serve(response(json.dumps(later).encode()))
+        self.assertEqual(ReadClient(self.path).call('a_later_read', {}), later)
+
+    def test_a_socket_of_a_different_mode_is_refused(self):
+        self.serve(response(json.dumps(RESULT).encode()))
+        os.chmod(self.path, 0o660)
+        with self.assertRaisesRegex(SocketRefused, 'mode 0600'):
+            ReadClient(self.path).call('get', GET)
+
+    def test_a_response_that_is_not_the_result_of_the_call(self):
+        body = json.dumps(RESULT).encode()
+        for name, data, options in (
+                ('a close with no response', b'', {}), ('a close in the body', response(body, length=len(body) + 1), {}),
+                ('HTTP 404', response(b'Not Found', '404 Not Found'), {}),
+                ('a different operation', response(json.dumps(ENVELOPE).encode()), {}),
+                ('a large response', response(body), {'max_response_bytes': len(body) - 1})):
+            with self.subTest(name):
+                server = self.serve(data)
+                with self.assertRaisesRegex(TransportError, 'can have run. It changes no content') as raised:
+                    ReadClient(self.path, **options).call('get', GET)
+                self.assertIs(raised.exception.sent, True)
+                server.close()
+                os.unlink(self.path)
+
+
+SERVER = os.environ.get('AAVANAM_SEAM_SERVER')
+
+
+@unittest.skipUnless(SERVER, 'set AAVANAM_SEAM_SERVER to run the read client on aavanam-server')
+class ReadServerTest(unittest.TestCase):
+    """Each operation of the binding through ReadClient on aavanam-server (NET-SCP-1). The write client writes the content.
+    Each run has a new collection name."""
+
+    def start(self, storage: str, dsn: str | None = None) -> tuple[ReadClient, WriteClient]:
+        folder = tempfile.TemporaryDirectory(prefix='aavanam-read-')
+        self.addCleanup(folder.cleanup)
+        env = {k: v for k, v in os.environ.items() if k != 'AAVANAM_PG_DSN'}
+        paths = [os.path.join(folder.name, name) for name in ('read.sock', 'write.sock')]
+        process = subprocess.Popen(
+            [SERVER, '--storage', storage, '--read-socket', paths[0], '--write-socket', paths[1]],
+            env=env if dsn is None else {**env, 'AAVANAM_PG_DSN': dsn}, stderr=subprocess.PIPE, text=True)
+        self.addCleanup(process.stderr.close)
+        self.addCleanup(process.wait, 30)
+        self.addCleanup(process.terminate)
+        lines = []
+        for line in process.stderr:
+            lines.append(line)
+            if 'the read listener is on' in line:
+                return ReadClient(paths[0]), WriteClient(paths[1])
+        self.fail('aavanam-server did not start: ' + ''.join(lines))
+
+    def check_each_operation(self, reader: ReadClient, writer: WriteClient) -> None:
+        name = f'catalog-{uuid.uuid4().hex}'
+        obj, data = payload(f'Opening hours of {name}\n')
+        page = put_ref(writer, {'descriptor_profile': BASE, 'kind': 'artifact', 'artifact_type': 'sample/page/v1',
+                                'logical_id': f'page:{name}', 'payload': obj}, data)
+        obj_schema, schema_data = payload('{"fields": ["day", "opens"]}')
+        schema = put_ref(writer, {'descriptor_profile': BASE, 'kind': 'schema', 'schema_profile': 'sample/schema/v1',
+                                  'payload': obj_schema}, schema_data)
+        obj_table, table_data = payload('{"columns": ["day", "opens"], "key": ["day"], "rows": [["monday", 9], ["friday", 10]]}')
+        table = put_ref(writer, {'descriptor_profile': BASE, 'kind': 'data-resource', 'data_profile': 'aavanam/table/v1',
+                                 'schema': schema, 'payload': obj_table}, table_data)
+        bindings = put_ref(writer, {'descriptor_profile': BASE, 'kind': 'binding-set', 'bindings': {'hours': table, 'page': page}})
+        unit = put_ref(writer, {'descriptor_profile': BASE, 'kind': 'knowledge-unit', 'logical_id': f'unit:{name}',
+                                'binding_set': bindings})
+        made = writer.call('create_snapshot', {'collection': name, 'logical_id': f'snapshot:{name}', 'units': [unit]})
+        self.assertEqual(made['status'], 'ok', made)
+        snap = made['items'][0]['ref']
+        opened = reader.call('open_context', {'roots': [snap]})
+        self.assertEqual(opened['status'], 'ok', opened)
+        context = opened['context']
+        in_context = {'context': context}
+        locked = writer.call('build_inputs', {**in_context, 'inputs': [unit], 'consumer': 'sample/emitter/v1',
+                                              'completeness': 'sample/declared/v1'})
+        self.assertEqual(locked['status'], 'ok', locked)
+        calls = {
+            'get': {**in_context, 'refs': [unit]}, 'read': {**in_context, 'ref': page},
+            'list_items': {**in_context, 'kinds': ['artifact']}, 'search_text': {**in_context, 'query': 'opening hours'},
+            'search': {**in_context, 'query': 'hours'}, 'context_bundle': {**in_context, 'roots': [unit]},
+            'evidence': {**in_context, 'subject': unit}, 'coverage': {**in_context, 'subject': unit},
+            'observations': {**in_context, 'subject': unit}, 'render': {**in_context, 'roots': [unit]},
+            'impact': {**in_context, 'changed': [page]},
+            'compare': {**in_context, 'before': page, 'after': page,
+                        'selector': {'selector_profile': 'aavanam/bytes/v1', 'start': 0, 'end': 7}},
+            'snapshot_changes': {'before': snap, 'after': snap}, 'publications': {'collection': name},
+            'item_history': {'collection': name, 'logical_id': f'unit:{name}'},
+            'export': {**in_context, 'roots': [snap]}, 'query_data': {**in_context, 'resources': [table], 'where': {'day': 'friday'}},
+            'stale_inputs': {**in_context, 'lock': locked['lock']}, 'semantic_search': {},
+        }
+        self.assertEqual(set(calls) | {'open_context', 'close_context'}, binding()[1])
+        results = {}
+        for operation, request in calls.items():
+            with self.subTest(operation):
+                results[operation] = reader.call(operation, request)
+                # The write listener gives the result of the store for the same request.
+                self.assertEqual(results[operation], writer.call(operation, request))
+                # A server with no index profile does not have `semantic_search` (RSV-LST-4).
+                self.assertEqual(results[operation]['status'], 'unsupported' if operation == 'semantic_search' else 'ok')
+        self.assertEqual(results['read']['items'][0]['data'], data[obj['digest']])
+        self.assertEqual([i['ref'] for i in results['list_items']['items']], [page])
+        self.assertEqual(results['query_data']['items'][0]['rows'], [{'day': 'friday', 'opens': 10}])
+        self.assertEqual(reader.call('close_context', in_context)['status'], 'ok')
+        self.assertEqual(reader.call('read', calls['read'])['reasons'][0]['code'], 'context_expired')
+
+    def test_each_read_operation_on_the_storage_in_memory(self):
+        self.check_each_operation(*self.start('mem'))
+
+    def test_each_read_operation_on_postgresql(self):
+        dsn = os.environ.get('AAVANAM_PG_DSN')
+        if not dsn:
+            self.skipTest('set AAVANAM_PG_DSN to run the read client on PostgreSQL')
+        self.check_each_operation(*self.start('pg', dsn))
+
+
+class HowToTest(ClientCase):
+    """The server of each example gives the results of the reference store."""
+
+    def run_the_example(self, page: str, path: str, store: Store) -> None:
+        def answer(connection, target, body):
+            result = store.call(target.removeprefix('/v1/op/'), json.loads(body))
             connection.sendall(response(json.dumps(result).encode()))
         self.serve(answer)
-        page = (ROOT / 'docs/how-to/write-from-python.md').read_text(encoding='utf-8')
-        code, expected = re.search(r'```python\n(.*?)```\n\nOutput:\n\n```text\n(.*?)```', page, re.S).groups()
-        self.assertEqual(code.count("'/run/capture/write.sock'"), 1)
+        text = (ROOT / 'docs/how-to' / page).read_text(encoding='utf-8')
+        code, expected = re.search(r'```python\n(.*?)```\n\nOutput:\n\n```text\n(.*?)```', text, re.S).groups()
+        self.assertEqual(code.count(repr(path)), 1)
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
-            exec(compile(code.replace("'/run/capture/write.sock'", repr(self.path)), 'write-from-python.md', 'exec'),
-                 {'__name__': 'how_to'})
+            exec(compile(code.replace(repr(path), repr(self.path)), page, 'exec'), {'__name__': 'how_to'})
         self.assertEqual(out.getvalue(), expected)
+
+    def store(self) -> Store:
+        store = Store()
+        self.addCleanup(store.close)
+        return store
+
+    def test_the_example_of_the_write_page_runs(self):
+        self.run_the_example('write-from-python.md', '/run/capture/write.sock', self.store())
+
+    def test_the_example_of_the_read_page_runs(self):
+        store = self.store()
+        store.accept('sample-policy', lambda *_: True)
+        units = []
+        for name, text in (('harbor-lights', 'Harbor Lights, shelf 4'), ('river-maps', 'River Maps, shelf 9')):
+            obj, data = payload(text)
+            book = put_ref(store, {'descriptor_profile': BASE, 'kind': 'artifact', 'artifact_type': 'sample/book/v1',
+                                   'logical_id': f'book:{name}', 'payload': obj}, data)
+            bindings = put_ref(store, {'descriptor_profile': BASE, 'kind': 'binding-set', 'bindings': {'book': book}})
+            units.append(put_ref(store, {'descriptor_profile': BASE, 'kind': 'knowledge-unit', 'binding_set': bindings}))
+        made = store.call('create_snapshot', {'collection': 'catalog', 'units': units})
+        published = store.call('publish', {'candidate': candidate(store, made['items'][0]['ref']), 'receipt': receipt(store)})
+        self.assertEqual(published['status'], 'ok', published)
+        self.run_the_example('read-from-python.md', '/run/desk/read.sock', store)
 
 
 if __name__ == '__main__':
