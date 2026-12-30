@@ -1,0 +1,107 @@
+{
+  "format": "aavanam-vector/v1",
+  "title": "A read of many members in a layered context reads the members of the layer and of the base",
+  "clauses": [
+    "LYR-PRE-2",
+    "CRD-MANY-2"
+  ],
+  "provenance": {
+    "type": "spec",
+    "note": "Derived from the cited clauses and the planted data."
+  },
+  "profile": "aavanam/layer/v1",
+  "fixture": "site-handbook",
+  "steps": [
+    {
+      "operation": "open_context",
+      "request": {
+        "roots": [
+          {
+            "$ref": "base"
+          }
+        ],
+        "layer": {
+          "ref": {
+            "$ref": "layer-north"
+          },
+          "scope": "site-north"
+        }
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "base"
+              }
+            }
+          },
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "layer-north"
+              }
+            }
+          }
+        ]
+      },
+      "as_context": "n"
+    },
+    {
+      "operation": "read_many",
+      "request": {
+        "context": {
+          "$context": "n"
+        },
+        "refs": [
+          {
+            "$ref": "a-filter-n"
+          },
+          {
+            "$ref": "layer-north"
+          }
+        ],
+        "descriptors_only": true
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "a-filter-n"
+              },
+              "kind": "artifact"
+            },
+            "no_other_fields": [
+              "descriptor"
+            ]
+          },
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "layer-north"
+              },
+              "kind": "layer"
+            },
+            "no_other_fields": [
+              "descriptor"
+            ]
+          }
+        ],
+        "store_unchanged": true
+      }
+    }
+  ]
+}

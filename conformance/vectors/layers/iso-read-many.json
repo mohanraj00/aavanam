@@ -1,0 +1,116 @@
+{
+  "format": "aavanam-vector/v1",
+  "title": "A read of many references does not show that the store has an object of a different layer",
+  "clauses": [
+    "LYR-ISO-2",
+    "CRD-MANY-2",
+    "CRD-MANY-5"
+  ],
+  "provenance": {
+    "type": "spec",
+    "note": "Derived from the cited clauses and the planted data."
+  },
+  "profile": "aavanam/layer/v1",
+  "fixture": "site-handbook",
+  "steps": [
+    {
+      "operation": "open_context",
+      "request": {
+        "roots": [
+          {
+            "$ref": "base"
+          }
+        ],
+        "layer": {
+          "ref": {
+            "$ref": "layer-south"
+          },
+          "scope": "site-south"
+        }
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "base"
+              }
+            }
+          },
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "layer-south"
+              }
+            }
+          }
+        ]
+      },
+      "as_context": "s"
+    },
+    {
+      "operation": "read_many",
+      "request": {
+        "context": {
+          "$context": "s"
+        },
+        "refs": [
+          {
+            "$ref": "a-filter-n"
+          },
+          {
+            "$ref": "layer-south"
+          }
+        ],
+        "descriptors_only": true
+      },
+      "expect": {
+        "status": "partial",
+        "reasons": [
+          "items_not_ok"
+        ],
+        "items": [
+          {
+            "status": "not_found",
+            "reasons": [
+              "unknown_ref"
+            ],
+            "reason_details": [
+              {
+                "code": "unknown_ref",
+                "refs": [
+                  {
+                    "$ref": "a-filter-n"
+                  }
+                ],
+                "capabilities": []
+              }
+            ],
+            "no_other_fields": []
+          },
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "layer-south"
+              },
+              "kind": "layer"
+            },
+            "no_other_fields": [
+              "descriptor"
+            ]
+          }
+        ],
+        "store_unchanged": true
+      }
+    }
+  ],
+  "pair": "layers/read-many-ok"
+}

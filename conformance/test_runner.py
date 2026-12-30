@@ -38,10 +38,15 @@ class Scripted:
         self.lock_store = lock_store  # the store that keeps a written lock; None follows BUN-IMP-7
         self.validate = None
         self.probe = None  # the lock that the runner reads next with a put (IDN-CAN-3)
+        self.many = {}  # the items of the last read_many, which the runner reads next with one read each (CRD-MANY-2)
+        self.damaged = []
         self.reset()
 
     def advance(self, seconds):
         self.advanced = getattr(self, 'advanced', 0) + seconds  # CTX-LIF-2
+
+    def damage(self, ref, store='writer'):
+        self.damaged.append((ref, store))  # CTX-CHK-1
 
     def reset(self):
         self.state = {s: 0 for s in runner.check_spec.STORES}
@@ -55,6 +60,8 @@ class Scripted:
             self.kept[store].add(lock)
             return {'status': 'ok', 'reasons': [], 'operation': 'put', 'operation_profile': runner.BASE_PROFILE,
                     'context': None, 'items': [{'status': 'ok', 'reasons': [], 'ref': lock}]}
+        if operation == 'read' and request.get('ref') in self.many:
+            return {'status': 'ok', 'items': [self.many.pop(request['ref'])]}
         self.requests.append(request)
         self.stores.append(store)
         if self.change_store:
@@ -62,6 +69,8 @@ class Scripted:
         result = self.results.pop(0)
         if isinstance(result, Exception):
             raise result
+        if operation == 'read_many' and result['items']:
+            self.many = dict(zip(request['refs'], result['items']))
         if isinstance(result, dict) and isinstance(result.get('lock'), str):
             self.probe = result['lock']
             if self.write_locks:
@@ -783,6 +792,8 @@ def echo(vector: dict) -> list[dict]:
                     expander.refs[names[k]] = item['ref']
                     stored[item['ref']] = request['descriptors'][k]
             items.append(item)
+        if op == 'read_many' and e['status'] == 'ok' and 'items' not in e:
+            items = [{'status': 'ok', 'reasons': [], 'ref': r} for r in request['refs']]  # CRD-MANY-2: one for each entry
         if op in runner.CREATE_OPERATIONS and e['status'] == 'ok':
             field, value = runner.created(op, request)
             items[0][field] = value
@@ -877,6 +888,41 @@ class EchoTest(unittest.TestCase):
         for vid, vector in runner.load().items():
             adapter = Scripted(*echo(vector))
             self.assertEqual(runner.run_vector(adapter, vid, vector), [], vid)
+
+
+class ReadManyTest(unittest.TestCase):
+    """The comparison of read_many with read, and the planted fault of a step (CRD-MANY-2, CTX-CHK-1)."""
+    REQUEST = {'context': 'ctx', 'refs': [REF_A, REF_A]}
+    ITEM = {'status': 'ok', 'reasons': [], 'ref': REF_A, 'kind': 'source', 'descriptor': {}, 'selector': None, 'data': 'eA==', 'row': None}
+
+    def problems(self, items, single=None, status='ok', **more):
+        adapter = Scripted({'status': 'ok', 'items': [single or self.ITEM]})
+        return runner.read_many_problems(adapter, 'read_many', {**self.REQUEST, **more}, {'status': status, 'items': items}, 'writer')
+
+    def test_each_item_is_the_item_of_read(self):
+        short = {k: v for k, v in self.ITEM.items() if k not in ('selector', 'data', 'row')}
+        self.assertEqual(self.problems([self.ITEM] * 2), [])
+        self.assertEqual(self.problems([short] * 2, descriptors_only=True), [])
+        self.assertEqual(self.problems([], status='failed'), [])
+        for items, more in (([], {}), ([self.ITEM], {}), ([self.ITEM, {**self.ITEM, 'data': None}], {}), ([short] * 2, {}),
+                            ([self.ITEM] * 2, {'descriptors_only': True})):
+            self.assertIn('CRD-MANY-2', self.problems(items, **more)[0], (items, more))
+
+    def test_the_fault_comes_before_the_call_and_its_fingerprint(self):
+        vid = 'reads/read-damaged'
+        vector = runner.load()[vid]
+        adapter = Scripted(*echo(vector))
+        self.assertEqual(runner.run_vector(adapter, vid, vector), [])
+        self.assertEqual(adapter.damaged, [(vector_ref(vector, 'doc'), 'writer')])
+        adapter = Scripted(*echo(vector))
+        adapter.damage = None
+        self.assertIn('did not damage', runner.run_vector(adapter, vid, vector)[0])
+
+
+def vector_ref(vector: dict, name: str) -> str:
+    """The revision of a descriptor of the first step of a vector."""
+    request, names = runner.Expander('t', vector).request('put', vector['steps'][0]['request'])
+    return runner.revision(json.loads(request['descriptors'][names.index(name)]), runner.check_spec.schemas())
 
 
 class ReleaseTest(unittest.TestCase):
@@ -1080,6 +1126,8 @@ class MainTest(unittest.TestCase):
                {**step, 'expect': {**step['expect'], 'unordered': True}},
                {**step, 'as_bundle': 2},
                {**step, 'fresh_store': 'yes'},
+               {**step, 'damage': 'doc'},
+               {**step, 'damage': {'$ref': 'not-bound'}},
                {'operation': 'import', 'request': {'bundle': {'$bundle': 'x'}}, 'expect': ok}]
         for s in bad:
             with tempfile.TemporaryDirectory() as d:

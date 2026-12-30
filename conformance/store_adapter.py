@@ -39,6 +39,16 @@ def release_stores(release: str, folder: str, stores: dict, roles=('writer', 'de
     return stores, contexts
 
 
+def damage_descriptor(store: Store, ref: str) -> None:
+    """Change the last character of `descriptor_profile` in the stored text of a descriptor, for a planted fault."""
+    old, new = '"descriptor_profile":"aavanam/base/v1"', '"descriptor_profile":"aavanam/base/v2"'
+    changed = store.db.execute('UPDATE objects SET descriptor = replace(descriptor, ?, ?) WHERE ref = ? AND instr(descriptor, ?)',
+                               (old, new, ref, old)).rowcount
+    if changed != 1:
+        raise ValueError(f'the {store.role} store has no descriptor of {ref} to damage')
+    store.cache.clear()
+
+
 class StoreAdapter:
     """The request forms of conformance/README.md are the JSON API of the store. Thus each call goes through.
     The writer store is a separate Store. The device store creates the local output store (BUN-IMP-5)."""
@@ -91,6 +101,9 @@ class StoreAdapter:
     def advance(self, seconds: int) -> None:
         for store in self.stores.values():  # CTX-LIF-2: each store clock moves forward
             store.clock = lambda base=store.clock: base() + timedelta(seconds=seconds)
+
+    def damage(self, ref: str, store: str = 'writer') -> None:
+        damage_descriptor(self.stores[store], ref)
 
     def section(self, collection, section) -> None:
         self.stores['writer'].section(collection, section)  # PUB-SEC-1: only a writer store

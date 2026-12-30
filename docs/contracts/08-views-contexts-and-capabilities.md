@@ -16,6 +16,7 @@ This document defines views, read contexts, the life of a read context, projecte
 | `PRJ` | Projected contexts and capabilities |
 | `CMP` | Composition of collections |
 | `SKW` | Skew detection and resolution policy |
+| `CHK` | The check of the stored descriptors |
 
 ## Clauses
 
@@ -102,3 +103,22 @@ A `put`, a `publish`, an `import` (BUN-UPD-3) and a `gc_collect` (LIF-GC-5) do n
 **CTX-SKW-4.** The store checks skew when it opens the context, only if each item is `ok` after CTX-OPN-1, CTX-VIW-2 and CTX-CMP-1. Under `reject`, the item of each snapshot root with pins for a logical ID with skew has status `incompatible`. The item has one reason `binding_skew` for each such logical ID. The `refs` of the reason name the pins of the root for that logical ID. If one snapshot is a root two times (CTX-CMP-1), each of its items has these reasons. STS-ENV-3 gives the envelope status, and `context` is null (CTX-OPN-2).
 
 **CTX-SKW-5.** Under `permit`, skew does not change an item. The context opens only if each item is `ok` (CTX-OPN-2). Thus `permit` does not change an outcome of CTX-OPN-1, CTX-VIW-2 or CTX-CMP-1. Each pin of each root is a member (CTX-CMP-2). The store does not select one revision for the logical ID (CTX-CMP-3, IDN-LOG-3). A consumer reads each revision by its reference.
+
+### The check of the stored descriptors
+
+**CTX-CHK-1.** A stored descriptor agrees with its reference if the revision of the descriptor (IDN-CAN-2) is the reference. When a store reads a descriptor from its storage for an operation, it MUST compare the descriptor with its reference. It can keep a copy in memory of a descriptor that agrees, and use the copy with no second comparison. A store MUST NOT give a value from a descriptor that does not agree. It MUST NOT use such a descriptor to select an item or to leave out an item.
+
+**CTX-CHK-2.** If an operation needs a descriptor that does not agree with its reference, the operation did not complete as a whole. The result has status `failed` with one reason `descriptor_mismatch`, and no items (STS-ENV-3 rule 1). The `refs` and the `capabilities` of the reason are empty. `read` and `read_many` are an exception for the descriptor that an item names (CRD-READ-6). The step of an operation that needs the descriptor gives the position of this outcome in the order of its checks.
+
+**CTX-CHK-3.** The listing operations are `query_data`, `search`, `context_bundle`, `evidence`, `coverage`, `observations`, `render`, `impact`, `stale_inputs`, `list_items`, `search_text` and `export`. For a store that declares the profile of document 24, `semantic_search` is also a listing operation. In a listing operation, a member that the store does not find can change a result with the status `ok`. Thus the store MUST check a read context before the first listing operation in it:
+
+1. The store has the descriptor of each member, and each of these descriptors agrees with its reference (CTX-CHK-1).
+2. Each root of the read context, and each reference in a descriptor of a member (KND-DEP-1), names a member. There are two exceptions. The first exception is a removed object (REL-RMV-8, REL-RMV-13). Then the `refs` that the store keeps for it name members or removed objects. The second exception is a replaced base member of a layered context (LYR-PRE-1).
+
+If one of these rules is not true, the result has status `failed` with one reason `descriptor_mismatch`, and no items (STS-ENV-3 rule 1). The `refs` and the `capabilities` of the reason are empty.
+
+**CTX-CHK-4.** The store applies the check of CTX-CHK-3 after the request form (STS-MAL-1), the read context (CTX-LIF-5) and the capability (CTX-PRJ-4), and before the other checks of the request. The check has each member. The store MUST NOT make the set smaller by a filter, a kind, a query, an index, a limit or an offset of the request. For an `export` with `base_context` (BUN-DLT-1), the store checks the two read contexts.
+
+**CTX-CHK-5.** The store keeps the outcome of a completed check until the read context ends or the store closes. A later listing operation in the read context MUST have this outcome, and the store does not make the check again. Thus, after a check that fails, no listing operation in the read context gives `ok`. A read context that stays open after a new open of the store (MIG-VER-4) gets a new check in that open. A check that does not complete, for example because of a deadline (NET-LIM-2) or a `storage_error`, has no outcome. The next listing operation starts it again.
+
+**CTX-CHK-6.** The check does not read payload bytes, and it does not compare derived data of the payload bytes, for example the tokens of a text index. MIG-STG-4 applies to absent derived data. The outcome `ok` of a check states only that the descriptors and the members agreed at the time of the check. The store does not have to find damage that occurs after the check, but CTX-CHK-1 applies to each later read of the storage.
