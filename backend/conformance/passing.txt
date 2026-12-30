@@ -123,6 +123,7 @@ contexts/skew-three-agree-ok
 contexts/skew-two-ids
 contexts/skew-two-ids-permit-ok
 contexts/skew-unit-root-ok
+coverage/check-coverage
 coverage/coverage-empty-ok
 coverage/coverage-malformed
 coverage/coverage-not-in-context
@@ -146,6 +147,7 @@ devices/active-set-replaced-gc-ok
 devices/active-set-root-absent
 devices/active-set-unknown-field
 devices/active-set-writer-refused
+devices/check-export
 devices/delta-base-absent
 devices/delta-base-context-expired
 devices/delta-base-context-form
@@ -203,6 +205,8 @@ devices/raw-store-form-ok
 devices/raw-trailing-refused
 devices/raw-truncated-refused
 devices/raw-withheld-ok
+discovery/check-list
+discovery/check-list-selected
 discovery/list-expired
 discovery/list-kinds-ok
 discovery/list-limit-ok
@@ -274,6 +278,9 @@ identities/put-revision-ok
 identities/put-same-logical-id-ok
 identities/put-set-order-ok
 identities/put-stored-batch-aborted
+impact/check-compare
+impact/check-impact
+impact/check-stale
 impact/impact-inferred-unsupported
 impact/impact-leaf-ok
 impact/impact-limit-ok
@@ -321,6 +328,7 @@ kinds/put-source-ok
 kinds/put-unknown-field
 kinds/put-unknown-kind
 kinds/put-wrong-target-kind
+layers/check-list
 layers/context-bundle-layer-ok
 layers/device-ok
 layers/device-other-layer
@@ -357,6 +365,7 @@ layers/iso-lock-execution
 layers/iso-metadata
 layers/iso-query-data
 layers/iso-read
+layers/iso-read-many
 layers/iso-records-ok
 layers/iso-search-ok
 layers/layer-on-later-base-ok
@@ -389,6 +398,7 @@ layers/put-layer-serving-ok
 layers/put-layer-target-kind
 layers/query-layer-ok
 layers/read-layer-ok
+layers/read-many-ok
 layers/removed-reach-kept-ok
 layers/removed-source-kept-ok
 layers/search-text-layer-ok
@@ -466,6 +476,9 @@ lookup/bundle-not-in-context
 lookup/bundle-ok
 lookup/bundle-root-ok
 lookup/bundle-unit-unsupported
+lookup/check-context-bundle
+lookup/check-query-data
+lookup/check-search
 lookup/query-check-order
 lookup/query-distinct-keys-ok
 lookup/query-duplicate-key
@@ -704,10 +717,35 @@ publication/snapshot-native-conflict
 publication/snapshot-native-ok
 publication/snapshot-ok
 publication/snapshot-repeat-ok
+reads/check-search-text
+reads/check-search-text-device
+reads/many-check-order
+reads/many-damaged
+reads/many-damaged-none-ok
+reads/many-descriptors-ok
+reads/many-device-ok
+reads/many-device-unknown
+reads/many-empty-refs
+reads/many-expired
+reads/many-limit
+reads/many-limit-expired
+reads/many-limit-ok
+reads/many-no-refs
+reads/many-none-ok
+reads/many-not-in-context
+reads/many-ok
+reads/many-option-type
+reads/many-payload-sum
+reads/many-payload-sum-descriptors-ok
+reads/many-projected-ok
+reads/many-ref-type
+reads/many-selector
+reads/many-unknown-ref
 reads/read-bytes-ok
 reads/read-bytes-range
 reads/read-bytes-target
 reads/read-check-order
+reads/read-damaged
 reads/read-device-evidence
 reads/read-device-ok
 reads/read-evidence-ok
@@ -720,6 +758,7 @@ reads/read-no-payload-ok
 reads/read-no-ref
 reads/read-not-in-context
 reads/read-ok
+reads/read-other-damaged-ok
 reads/read-projected-ok
 reads/read-row-form
 reads/read-row-form-index
@@ -796,6 +835,8 @@ redistribution/import-complete-ok
 redistribution/import-reexport-withheld-ok
 redistribution/import-withheld-dropped-refused
 redistribution/import-withheld-ok
+redistribution/many-deferred-ok
+redistribution/many-deferred-refused
 redistribution/output-deferred-excerpt-ok
 redistribution/output-deferred-excerpt-refused
 redistribution/output-preexisting-deferred-ok
@@ -855,6 +896,8 @@ regressions/resource-table-ok
 regressions/resource-unknown-field
 regressions/retraction-bound-table
 regressions/retraction-bound-table-check-ok
+relations/check-evidence
+relations/check-observations
 relations/retraction-check-ok
 relations/retraction-wrong-target
 relations/supersession-check-ok
@@ -875,6 +918,8 @@ removal/put-again-ok
 removal/put-again-open-context-ok
 removal/put-target-removed
 removal/read-kept-ok
+removal/read-many-kept-ok
+removal/read-many-removed
 removal/read-removed
 removal/removals-field
 removal/removals-output-refused
@@ -889,6 +934,7 @@ removal/remove-shared-bytes-ok
 removal/remove-twice
 removal/remove-unknown-field
 removal/remove-unknown-ref
+rendering/check-render
 rendering/render-duplicate-root
 rendering/render-empty-ok
 rendering/render-empty-roots
@@ -919,6 +965,7 @@ reserved/semantic-search
 reserved/workspace-append
 reserved/workspace-open
 reserved/workspace-read
+retrieval/check-semantic-search
 retrieval/device-ok
 retrieval/device-vectors-delta-ok
 retrieval/device-vectors-ok

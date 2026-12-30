@@ -289,6 +289,7 @@ func CloseContext(c *ops.Call) envelope.Envelope {
 	c.Strict([]ops.Field{ops.Req("context", ops.IsStr)}, nil, nil)
 	rc := c.Context()
 	c.S.Update(func(tx ops.Tx) { tx.DeleteContexts([]string{rc.ID}) })
+	c.Store.DropCheck(rc.ID)
 	return c.Envelope("ok", nil, nil).WithContext(rc.ID)
 }
 

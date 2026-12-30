@@ -244,10 +244,10 @@ func TestResultLimitDeadline(t *testing.T) {
 
 func TestResultLimitDescriptionAndWrite(t *testing.T) {
 	f := newResultFixture(t, 2, 3)
-	const prefix = `{"api":"aavanam-read/v1","api_minor":3,"deadline_ms":2000,"max_body_bytes":1000,`
+	const prefix = `{"api":"aavanam-read/v1","api_minor":4,"deadline_ms":2000,"max_body_bytes":1000,`
 	suffix := `"operations":["close_context","compare","context_bundle","coverage","evidence","export","get","impact","item_history","list_items",` +
-		`"observations","open_context","publications","query_data","read","render","search","search_text","semantic_search","snapshot_changes","stale_inputs"],` +
-		fmt.Sprintf(`"profile":"aavanam/base/v1","profile_minor":%d}`, kinds.ProfileMinor)
+		`"observations","open_context","publications","query_data","read","read_many","render","search","search_text","semantic_search","snapshot_changes","stale_inputs"],` +
+		fmt.Sprintf(`"profile":"aavanam/base/v1","profile_minor":%d,"read_many_max_payload_bytes":16777216,"read_many_max_refs":1000}`, kinds.ProfileMinor)
 	for _, tc := range []struct {
 		limit int64
 		field string

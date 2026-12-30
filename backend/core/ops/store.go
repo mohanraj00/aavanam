@@ -192,12 +192,16 @@ type Store struct {
 	memoCost int
 	epoch    int64 // the removal epoch of the storage at the last call, if the storage has one
 	vectors  *vectorsCache
+
+	checksMu sync.Mutex
+	checks   map[string]*contextCheck // the check of each read context (CTX-CHK-5)
 }
 
 // New returns a store. The registry does not change after this call.
 func New(role Role, storage Storage, registry *Registry) *Store {
 	return &Store{Role: role, Storage: storage, registry: registry, policies: map[string]Validator{},
-		cache: map[string]jsontext.Value{}, memo: map[memoKey]memoValue{}, vectors: newVectorsCache()}
+		cache: map[string]jsontext.Value{}, memo: map[memoKey]memoValue{}, vectors: newVectorsCache(),
+		checks: map[string]*contextCheck{}}
 }
 
 // ReadOnly reports whether the backing store opened in read-only mode (BUN-RO-1).

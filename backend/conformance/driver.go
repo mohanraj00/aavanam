@@ -81,6 +81,7 @@ type message struct {
 	Section    json.RawMessage `json:"section"`
 	Profiles   []string        `json:"profiles"`
 	Advance    *int64          `json:"advance"`
+	Ref        string          `json:"ref"`
 	// Raw is the base64 text of a raw bundle for the operation `import`, in place of Request (BUN-RAW-4).
 	// The base64 text is a part of this test protocol only.
 	Raw *string `json:"raw"`
@@ -280,6 +281,12 @@ func handle(s Store, line []byte, validate Validate) ([][]byte, error) {
 		}
 		b, err := json.Marshal(map[string]bool{"restored": restored})
 		return [][]byte{b}, err
+	case "damage":
+		damager, has := s.(Damager)
+		if !has || !stores[m.Store] || m.Ref == "" {
+			return nil, errors.New("damage needs a driver that can plant a fault, store and ref")
+		}
+		return ok, damager.Damage(m.Store, m.Ref)
 	case "clock":
 		if m.Advance == nil || *m.Advance < 0 {
 			return nil, errors.New("clock needs advance, a number of seconds that is 0 or more")

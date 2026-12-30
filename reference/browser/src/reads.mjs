@@ -8,7 +8,7 @@ import { HASHED_TERMS, registered, SUPPLIED_VECTORS } from './kinds.mjs';
 import { sha256 } from './sha.mjs';
 import {
   compareTyped, encodeUtf8, fail, failRefs, Failure, form, isCount, isFilter, isQuery, isRangeClause, isReadSelector,
-  isRefs, isStr, isTextMedia, ok, reason, refused, ROW, scanWords, strict, toB64, typed, wordBytes, words,
+  isMismatch, isRefs, isStr, isTextMedia, ok, reason, refused, ROW, scanWords, strict, toB64, typed, wordBytes, words,
 } from './common.mjs';
 import { operations } from './store.mjs';
 
@@ -54,11 +54,46 @@ operations.read = function read(request) {
   return this.result('read', [readItem(this, request.ref, selector, members)], context);
 };
 
-// The checks of CRD-READ-2, in order, and the item of CRD-READ-3.
-function readItem(store, ref, selector, members) {
+// The limits of `read_many` (CRD-MANY-4)
+const READ_MANY_REFS = 1000;
+const READ_MANY_PAYLOAD = 16777216;
+
+operations.read_many = function readMany(request) {
+  strict(request, { context: [true, isStr], refs: [true, (v) => isRefs(v, true)], descriptors_only: [false, (v) => typeof v === 'boolean'] },
+    [], ['refs']); // CRD-MANY-1
+  const [context, members] = this.members(request);
+  if (request.refs.length > READ_MANY_REFS) throw fail('incomplete_result'); // CRD-MANY-4 limit 1
+  const only = has(request, 'descriptors_only') && request.descriptors_only;
+  const made = new Map();
+  let total = 0;
+  const items = request.refs.map((ref) => {
+    if (!made.has(ref)) made.set(ref, readItem(this, ref, null, members, only));
+    const one = made.get(ref);
+    if (!only && one.status === 'ok' && has(one.descriptor, 'payload')) {
+      total += one.descriptor.payload.size;
+      if (total > READ_MANY_PAYLOAD) throw fail('incomplete_result'); // CRD-MANY-4 limit 2: no part of the items
+    }
+    return one;
+  });
+  return this.result('read_many', items, context);
+};
+
+// The item of a read. A damaged descriptor changes only its own item (CRD-READ-6).
+function readItem(store, ref, selector, members, only = false) {
+  try {
+    return checkedItem(store, ref, selector, members, only);
+  } catch (e) {
+    if (isMismatch(e)) return refused(['descriptor_mismatch'], [ref]);
+    throw e;
+  }
+}
+
+// The checks of CRD-READ-2, in order, and the item of CRD-READ-3. `only` gives the item of CRD-MANY-3.
+function checkedItem(store, ref, selector, members, only) {
   const code = store.locate(ref, members);
   if (code) return refused([code], [ref]);
   const desc = store.descriptor(ref);
+  if (desc === null) throw fail('descriptor_mismatch'); // CRD-READ-6: the store does not have the descriptor of a member
   const profile = selector ? selector.selector_profile : null;
   const payload = has(desc, 'payload');
   const target = profile === BYTES ? payload : profile === NFC_TEXT ? desc.kind === 'reading'
@@ -67,6 +102,7 @@ function readItem(store, ref, selector, members) {
   if (profile === ROW && desc.data_profile !== TABLE) return refused(['unsupported_profile'], [ref]); // CRD-SEL-5, DAT-PRF-2
   let data = payload ? store.blob(desc.payload.digest, ref) : null;
   if (payload && data === null) return refused(['payload_missing'], [ref]);
+  if (only) return ok({ ref, kind: desc.kind, descriptor: desc });
   const out = ok({ ref, kind: desc.kind, descriptor: desc, selector, data: null, row: null });
   if (profile === ROW) {
     const value = table(store, desc, ref);
@@ -296,7 +332,7 @@ operations.query_data = function queryData(request) {
     precedence: [false, isNames],
     schema: [false, isDigest], offset: [false, (v) => isCount(v)], limit: [false, isLimit],
   });
-  const [context, members] = this.members(request, 'query_data');
+  const [context, members] = this.listing(request, 'query_data');
   const items = request.resources.map((r) => queryItem(this, r, request, members));
   const bounded = items.some((i) => i.status === 'ok' && i.next !== null); // QRY-DAT-4
   return this.result('query_data', items, context, bounded);
@@ -339,7 +375,7 @@ operations.search_text = function searchText(request) {
     context: [true, isStr], query: [true, isQuery], offset: [false, (v) => isCount(v)], limit: [false, isLimit],
     filter: [false, isFilter],
   }); // CRD-TXT-8 steps 1 to 3
-  const [context, members] = this.members(request, 'search_text'); // steps 4 and 5
+  const [context, members] = this.listing(request, 'search_text'); // steps 4 and 5
   const roots = this.contextRoots(context);
   const closures = sortedCp(new Set(roots)).filter((s) => this.kind(s) === 'snapshot').map((s) => [s, this.closure([s])]); // CRD-TXT-6 rule 2
   const query = words(encodeUtf8(request.query)).map((w) => w[2]);
@@ -456,7 +492,7 @@ operations.semantic_search = function semanticSearch(request) {
   const supplied = has(request, 'vector');
   if (supplied !== has(request, 'model') || supplied === has(request, 'query')) throw fail('field_count');
   strict(request, SEMANTIC_FIELDS); // IDX-SRC-8 steps 1 to 3
-  const [context, members] = this.members(request, 'semantic_search'); // steps 4 and 5
+  const [context, members] = this.listing(request, 'semantic_search'); // steps 4 and 5
 
   const index = request.index;
   const code = this.locate(index, members);
@@ -598,7 +634,7 @@ operations.list_items = function listItems(request) {
     logical_ids: [false, (v) => Array.isArray(v) && v.every((k) => isStr(k) && k !== '')],
     offset: [false, (v) => isCount(v)], limit: [false, isLimit], filter: [false, isFilter],
   }, ['kinds', 'logical_ids'], ['kinds', 'logical_ids']); // DSC-LST-1
-  const [context, members] = this.members(request); // context_expired before unknown_kind
+  const [context, members] = this.listing(request, 'list_items'); // context_expired before unknown_kind
   knownKinds(this, request);
   const kinds = has(request, 'kinds') ? request.kinds : null;
   const lids = has(request, 'logical_ids') ? request.logical_ids : null;

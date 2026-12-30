@@ -571,6 +571,18 @@ func (v view) Blobs(digests []string) map[string][]byte {
 	return out
 }
 
+// HasBlobs returns each digest of a list whose bytes the store has, in one statement (ops.BlobPresence).
+func (v view) HasBlobs(digests []string) map[string]bool {
+	out := make(map[string]bool, len(digests))
+	if len(digests) == 0 {
+		return out
+	}
+	for _, digest := range v.refs(`SELECT digest FROM payloads WHERE digest = ANY($1::bytea[])`, keys(digests)) {
+		out[digest] = true
+	}
+	return out
+}
+
 // Deferred returns each descriptor of a list that a deferred record names (ops.BatchReader).
 func (v view) Deferred(refs []string) map[string]bool {
 	out := map[string]bool{}

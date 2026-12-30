@@ -29,7 +29,7 @@ import (
 // The identity of the API and its minor version (NET-VER-1).
 const (
 	Identity = "aavanam-read/v1"
-	Minor    = 3
+	Minor    = 4
 )
 
 // The limits of a listener with no configured value.
@@ -252,6 +252,10 @@ func (h *handler) about() []byte {
 	}
 	if h.MaxResultBytes > 0 {
 		fields = append(fields, jsontext.M("max_result_bytes", jsontext.N(float64(h.MaxResultBytes))))
+	}
+	if store.Handles("read_many") { // CRD-MANY-4
+		fields = append(fields, jsontext.M("read_many_max_refs", jsontext.N(ops.ReadManyMaxRefs)),
+			jsontext.M("read_many_max_payload_bytes", jsontext.N(ops.ReadManyMaxPayloadBytes)))
 	}
 	return canon.Canonical(jsontext.O(fields...))
 }
