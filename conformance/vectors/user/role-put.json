@@ -1,0 +1,30 @@
+{
+  "format": "aavanam-vector/v1",
+  "title": "A user store does not check the input of a put",
+  "clauses": [
+    "USR-PRF-4"
+  ],
+  "provenance": {
+    "type": "spec",
+    "note": "Derived from the cited clauses."
+  },
+  "profile": "aavanam/user-store/v1",
+  "steps": [
+    {
+      "operation": "put",
+      "request": {
+        "other": 1
+      },
+      "expect": {
+        "status": "unsupported",
+        "reasons": [
+          "unsupported_role"
+        ],
+        "items": [],
+        "store_unchanged": true
+      },
+      "store": "user"
+    }
+  ],
+  "pair": "user/info-new"
+}

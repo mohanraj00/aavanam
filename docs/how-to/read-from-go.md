@@ -1,6 +1,6 @@
 # Read from a server with Go
 
-This page describes the Go package `backend/client`. It is new after release 1.3.0, and it is experimental. The package is not an operation of the contract. It uses these clauses: [document 01](../contracts/01-identities-and-native-mappings.md), IDN-CAN-1 and IDN-CAN-2, [document 03](../contracts/03-statuses-and-reasons.md), STS-SET-2 and STS-ENV-1 to STS-ENV-3, and [document 22](../contracts/22-network-read-binding.md).
+This page describes the Go package `backend/client`. It is new in release 1.4.0, and it is experimental. The package is not an operation of the contract. It uses these clauses: [document 01](../contracts/01-identities-and-native-mappings.md), IDN-CAN-1 and IDN-CAN-2, [document 03](../contracts/03-statuses-and-reasons.md), STS-SET-2 and STS-ENV-1 to STS-ENV-3, and [document 22](../contracts/22-network-read-binding.md).
 
 ## Problem
 

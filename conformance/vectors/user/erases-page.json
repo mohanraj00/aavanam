@@ -1,0 +1,227 @@
+{
+  "format": "aavanam-vector/v1",
+  "title": "A page of erase entries has the full last sequence, and no entry stays outside",
+  "clauses": [
+    "USR-ERS-8"
+  ],
+  "provenance": {
+    "type": "spec",
+    "note": "Derived from the cited clauses."
+  },
+  "profile": "aavanam/user-store/v1",
+  "steps": [
+    {
+      "operation": "user_acquire",
+      "request": {
+        "life": 60
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [],
+        "fields": {
+          "sequence": 0
+        }
+      },
+      "store": "user",
+      "as_grant": "g"
+    },
+    {
+      "operation": "user_commit",
+      "request": {
+        "grant": {
+          "$grant": "g"
+        },
+        "request": "req-1",
+        "intent": "none",
+        "type": "sample/decision/v1",
+        "decision": {
+          "$text": "done"
+        },
+        "sources": [],
+        "writes": [
+          {
+            "key": "a",
+            "expected": 0,
+            "type": "sample/text/v1",
+            "value": {
+              "$text": "1"
+            },
+            "sources": []
+          },
+          {
+            "key": "b",
+            "expected": 0,
+            "type": "sample/text/v1",
+            "value": {
+              "$text": "2"
+            },
+            "sources": []
+          },
+          {
+            "key": "c",
+            "expected": 0,
+            "type": "sample/text/v1",
+            "value": {
+              "$text": "3"
+            },
+            "sources": []
+          }
+        ],
+        "erases": []
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "request": "req-1",
+              "number": null,
+              "state": "committed",
+              "repeated": false,
+              "receipt": {
+                "type": "sample/decision/v1",
+                "decision": {
+                  "$text": "done"
+                },
+                "sources": [],
+                "writes": [
+                  {
+                    "key": "a",
+                    "revision": 1
+                  },
+                  {
+                    "key": "b",
+                    "revision": 1
+                  },
+                  {
+                    "key": "c",
+                    "revision": 1
+                  }
+                ],
+                "erases": [],
+                "sequence": 1,
+                "generation": {
+                  "$user": "generation"
+                }
+              },
+              "intent": null
+            }
+          }
+        ],
+        "fields": {
+          "sequence": 1
+        }
+      },
+      "store": "user"
+    },
+    {
+      "operation": "user_commit",
+      "request": {
+        "grant": {
+          "$grant": "g"
+        },
+        "request": "req-2",
+        "intent": "none",
+        "type": "sample/decision/v1",
+        "decision": {
+          "$text": "done"
+        },
+        "sources": [],
+        "writes": [],
+        "erases": [
+          {
+            "key": "b",
+            "expected": 1
+          },
+          {
+            "key": "a",
+            "expected": 1
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "request": "req-2",
+              "number": null,
+              "state": "committed",
+              "repeated": false,
+              "receipt": {
+                "type": "sample/decision/v1",
+                "decision": {
+                  "$text": "done"
+                },
+                "sources": [],
+                "writes": [],
+                "erases": [
+                  {
+                    "key": "b",
+                    "revision": 2
+                  },
+                  {
+                    "key": "a",
+                    "revision": 2
+                  }
+                ],
+                "sequence": 2,
+                "generation": {
+                  "$user": "generation"
+                }
+              },
+              "intent": null
+            }
+          }
+        ],
+        "fields": {
+          "sequence": 2
+        }
+      },
+      "store": "user"
+    },
+    {
+      "operation": "user_erases",
+      "request": {
+        "after": 1,
+        "limit": 1
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "key": "b",
+              "revision": 2,
+              "sequence": 2
+            }
+          },
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "key": "a",
+              "revision": 2,
+              "sequence": 2
+            }
+          }
+        ],
+        "fields": {
+          "sequence": 2
+        },
+        "store_unchanged": true
+      },
+      "store": "user"
+    }
+  ]
+}

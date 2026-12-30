@@ -1,0 +1,168 @@
+{
+  "format": "aavanam-vector/v1",
+  "title": "prefix, after and limit select the items, and a full last page is ok",
+  "clauses": [
+    "USR-REC-5"
+  ],
+  "provenance": {
+    "type": "spec",
+    "note": "Derived from the cited clauses."
+  },
+  "profile": "aavanam/user-store/v1",
+  "steps": [
+    {
+      "operation": "user_acquire",
+      "request": {
+        "life": 60
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [],
+        "fields": {
+          "sequence": 0
+        }
+      },
+      "store": "user",
+      "as_grant": "g"
+    },
+    {
+      "operation": "user_commit",
+      "request": {
+        "grant": {
+          "$grant": "g"
+        },
+        "request": "req-1",
+        "intent": "none",
+        "type": "sample/decision/v1",
+        "decision": {
+          "$text": "done"
+        },
+        "sources": [],
+        "writes": [
+          {
+            "key": "note/😀",
+            "expected": 0,
+            "type": "sample/text/v1",
+            "value": {
+              "$text": "c"
+            },
+            "sources": []
+          },
+          {
+            "key": "note/",
+            "expected": 0,
+            "type": "sample/text/v1",
+            "value": {
+              "$text": "b"
+            },
+            "sources": []
+          },
+          {
+            "key": "note/a",
+            "expected": 0,
+            "type": "sample/text/v1",
+            "value": {
+              "$text": "a"
+            },
+            "sources": []
+          },
+          {
+            "key": "other",
+            "expected": 0,
+            "type": "sample/text/v1",
+            "value": {
+              "$text": "d"
+            },
+            "sources": []
+          }
+        ],
+        "erases": []
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "request": "req-1",
+              "number": null,
+              "state": "committed",
+              "repeated": false,
+              "receipt": {
+                "type": "sample/decision/v1",
+                "decision": {
+                  "$text": "done"
+                },
+                "sources": [],
+                "writes": [
+                  {
+                    "key": "note/😀",
+                    "revision": 1
+                  },
+                  {
+                    "key": "note/",
+                    "revision": 1
+                  },
+                  {
+                    "key": "note/a",
+                    "revision": 1
+                  },
+                  {
+                    "key": "other",
+                    "revision": 1
+                  }
+                ],
+                "erases": [],
+                "sequence": 1,
+                "generation": {
+                  "$user": "generation"
+                }
+              },
+              "intent": null
+            }
+          }
+        ],
+        "fields": {
+          "sequence": 1
+        }
+      },
+      "store": "user"
+    },
+    {
+      "operation": "user_list",
+      "request": {
+        "prefix": "note/",
+        "after": "note/a",
+        "limit": 2
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "key": "note/"
+            }
+          },
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "key": "note/😀"
+            }
+          }
+        ],
+        "fields": {
+          "sequence": 1
+        },
+        "store_unchanged": true
+      },
+      "store": "user"
+    }
+  ]
+}

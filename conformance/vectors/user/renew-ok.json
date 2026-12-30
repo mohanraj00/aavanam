@@ -1,0 +1,99 @@
+{
+  "format": "aavanam-vector/v1",
+  "title": "A holder starts its life again",
+  "clauses": [
+    "USR-WRT-3",
+    "USR-WRT-5"
+  ],
+  "provenance": {
+    "type": "spec",
+    "note": "Derived from the cited clauses."
+  },
+  "profile": "aavanam/user-store/v1",
+  "steps": [
+    {
+      "operation": "user_acquire",
+      "request": {
+        "life": 60
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [],
+        "fields": {
+          "sequence": 0
+        }
+      },
+      "store": "user",
+      "as_grant": "g"
+    },
+    {
+      "operation": "user_acquire",
+      "request": {
+        "grant": {
+          "$grant": "g"
+        },
+        "life": 60
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [],
+        "fields": {
+          "grant": {
+            "$grant": "g"
+          },
+          "sequence": 0
+        }
+      },
+      "store": "user",
+      "advance_clock": 50
+    },
+    {
+      "operation": "user_commit",
+      "request": {
+        "grant": {
+          "$grant": "g"
+        },
+        "request": "req-1",
+        "intent": "none",
+        "type": "sample/decision/v1",
+        "decision": {
+          "$text": "done"
+        },
+        "sources": [],
+        "writes": [
+          {
+            "key": "step",
+            "expected": 0,
+            "type": "sample/text/v1",
+            "value": {
+              "$text": "1"
+            },
+            "sources": []
+          }
+        ],
+        "erases": []
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "request": "req-1",
+              "state": "committed"
+            }
+          }
+        ],
+        "fields": {
+          "sequence": 1
+        }
+      },
+      "store": "user",
+      "advance_clock": 50
+    }
+  ]
+}

@@ -14,6 +14,7 @@ sys.path.insert(0, str(ROOT / 'src'))
 
 from aavanam import Store  # noqa: E402
 from aavanam.store import raw_form  # noqa: E402
+from aavanam.user import PROFILE as USER_PROFILE, UserStore  # noqa: E402
 
 
 def release_stores(release: str, folder: str, stores: dict, roles=('writer', 'device'), *, device_read_only=False) -> tuple[dict, dict]:
@@ -51,18 +52,23 @@ def damage_descriptor(store: Store, ref: str) -> None:
 
 class StoreAdapter:
     """The request forms of conformance/README.md are the JSON API of the store. Thus each call goes through.
-    The writer store is a separate Store. The device store creates the local output store (BUN-IMP-5)."""
+    The writer store is a separate Store. The device store creates the local output store (BUN-IMP-5).
+    With the user store profile, the adapter has one user store and no other store (USR-PRF-1)."""
 
     def __init__(self, profiles=()):
         debug = bool(os.environ.get("AAVANAM_DEBUG"))
+        if USER_PROFILE in profiles:
+            self.stores = {'user': UserStore(debug=debug)}
+            return
         device = Store(debug=debug, role='device', profiles=profiles)  # with its local output store (BUN-IMP-5)
         self.stores = {'writer': Store(debug=debug, profiles=profiles), 'device': device, 'output': device.output}
 
     copies = None  # the folder with the copies of the files of a release store
 
     def reset(self, profiles=()) -> None:
-        for store in ('writer', 'device'):  # the device store closes its output store
-            self.stores[store].close()
+        for store in ('writer', 'device', 'user'):  # the device store closes its output store
+            if store in self.stores:
+                self.stores[store].close()
         if self.copies:
             self.copies.cleanup()
             self.copies = None

@@ -1,0 +1,61 @@
+{
+  "format": "aavanam-vector/v1",
+  "title": "The check of the grant comes before the check of the number",
+  "clauses": [
+    "USR-REQ-9",
+    "USR-REQ-10"
+  ],
+  "provenance": {
+    "type": "spec",
+    "note": "Derived from the cited clauses."
+  },
+  "profile": "aavanam/user-store/v1",
+  "steps": [
+    {
+      "operation": "user_acquire",
+      "request": {
+        "life": 60
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [],
+        "fields": {
+          "sequence": 0
+        }
+      },
+      "store": "user",
+      "as_grant": "g"
+    },
+    {
+      "operation": "user_intent",
+      "request": {
+        "request": "req-1",
+        "type": "sample/request/v1",
+        "input": {
+          "$text": "result"
+        },
+        "affects": [],
+        "sources": [],
+        "number": 5,
+        "grant": {
+          "$grant": "g"
+        }
+      },
+      "expect": {
+        "status": "incompatible",
+        "reasons": [
+          "writer_lost"
+        ],
+        "items": [],
+        "fields": {
+          "sequence": 0
+        },
+        "store_unchanged": true
+      },
+      "store": "user",
+      "advance_clock": 60
+    }
+  ],
+  "pair": "user/intent-grant-ok"
+}
