@@ -1607,6 +1607,7 @@
   "docs/design/backend.md": "145442f45880600c0e2b8df0da4fb46865cb6acf96235f68206c88ff7cf468a8",
   "docs/design/descriptor-cache-bound.md": "1efe14283592d3b40645c17c9282f6f03f851587279674b955cce55bb290d528",
   "docs/design/layers.md": "1fb2456d5b211b92102988de7dbf8f6a26c8909c67498b7916acda8d4b3aa68f",
+  "docs/design/publication-hold.md": "814a1188122690d0bdb4b88f7e6867b455e528ae4de2d95f492bd32e52fc6b30",
   "docs/design/retrieval-index.md": "1918ef7b4bc4eeef56ce678bacff9ce2427c5d3accf4c30e72d89f8c25524877",
   "docs/how-to/back-up-and-restore.md": "6c6f983c2355e2d94ca5d1519768ec8a7eae12235ac6dfe21b88dca25193b7d8",
   "docs/how-to/check-a-store.md": "bf3e265c67f9e2f69427f38f15c8d1f12b31bbd435a24c8d5e9f437bf615df85",
