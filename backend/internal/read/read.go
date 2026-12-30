@@ -124,7 +124,11 @@ func readItem(c *ops.Call, rc *ops.ReadContext, ref string, selector jsontext.Va
 	if code := rc.Locate(ref); code != "" {
 		return envelope.Refused([]string{code}, ref)
 	}
-	desc, _ := c.Descriptor(ref)
+	desc, has := jsontext.Value{}, false
+	if !ops.Intact(func() { desc, has = c.Descriptor(ref) }) || !has { // CRD-READ-6
+		rc.StillOpen()
+		return envelope.Refused([]string{"descriptor_mismatch"}, ref)
+	}
 	kind := check.Kind(desc)
 	profile := str(selector, "selector_profile")
 	target := !hasSelector

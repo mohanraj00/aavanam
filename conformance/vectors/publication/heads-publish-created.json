@@ -1,0 +1,464 @@
+{
+  "format": "aavanam-vector/v1",
+  "title": "A first publication in a collection that the condition expects with no head gives other_head_moved.",
+  "clauses": [
+    "PUB-CND-6",
+    "PUB-HED-7",
+    "PUB-HED-8"
+  ],
+  "provenance": {
+    "type": "spec",
+    "note": "Derived from the cited clauses and the planted data."
+  },
+  "profile": "aavanam/base/v1",
+  "payloads": {
+    "terms1": {
+      "media_type": "application/json",
+      "text": "{\"terms\": [\"shelf\"]}"
+    },
+    "terms2": {
+      "media_type": "application/json",
+      "text": "{\"terms\": [\"shelf\", \"aisle\"]}"
+    },
+    "page1": {
+      "media_type": "application/json",
+      "text": "{\"hours\": \"9 to 5\"}"
+    },
+    "page2": {
+      "media_type": "application/json",
+      "text": "{\"hours\": \"9 to 6\"}"
+    },
+    "receipt1": {
+      "media_type": "application/json",
+      "text": "{\"decision\": \"accepted\", \"ticket\": \"r-1\"}"
+    }
+  },
+  "acceptance": {
+    "policy": "example/review-board/v1",
+    "accept": [
+      [
+        {
+          "$ref": "kg1"
+        },
+        {
+          "$ref": "r1"
+        }
+      ],
+      [
+        {
+          "$ref": "ke1"
+        },
+        {
+          "$ref": "r1"
+        }
+      ],
+      [
+        {
+          "$ref": "k"
+        },
+        {
+          "$ref": "r1"
+        },
+        {
+          "errata": null
+        }
+      ]
+    ]
+  },
+  "steps": [
+    {
+      "operation": "put",
+      "request": {
+        "descriptors": [
+          {
+            "as": "t1",
+            "value": {
+              "descriptor_profile": "aavanam/base/v1",
+              "kind": "schema",
+              "schema_profile": "sample/schema/v1",
+              "payload": {
+                "$payload": "terms1"
+              }
+            }
+          },
+          {
+            "as": "t2",
+            "value": {
+              "descriptor_profile": "aavanam/base/v1",
+              "kind": "schema",
+              "schema_profile": "sample/schema/v1",
+              "payload": {
+                "$payload": "terms2"
+              }
+            }
+          },
+          {
+            "as": "p1",
+            "value": {
+              "descriptor_profile": "aavanam/base/v1",
+              "kind": "schema",
+              "schema_profile": "sample/schema/v1",
+              "payload": {
+                "$payload": "page1"
+              }
+            }
+          },
+          {
+            "as": "p2",
+            "value": {
+              "descriptor_profile": "aavanam/base/v1",
+              "kind": "schema",
+              "schema_profile": "sample/schema/v1",
+              "payload": {
+                "$payload": "page2"
+              }
+            }
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          },
+          {
+            "status": "ok",
+            "reasons": []
+          },
+          {
+            "status": "ok",
+            "reasons": []
+          },
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      }
+    },
+    {
+      "operation": "put",
+      "request": {
+        "descriptors": [
+          {
+            "as": "r1",
+            "value": {
+              "descriptor_profile": "aavanam/base/v1",
+              "kind": "receipt",
+              "producer": "example/review-board",
+              "subjects": [
+                {
+                  "$ref": "p1"
+                }
+              ],
+              "payload": {
+                "$payload": "receipt1"
+              }
+            }
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      }
+    },
+    {
+      "operation": "create_snapshot",
+      "request": {
+        "collection": "glossary",
+        "schemas": [
+          {
+            "$ref": "t1"
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      },
+      "as_ref": "g1"
+    },
+    {
+      "operation": "create_snapshot",
+      "request": {
+        "collection": "glossary",
+        "schemas": [
+          {
+            "$ref": "t2"
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      },
+      "as_ref": "g2"
+    },
+    {
+      "operation": "create_snapshot",
+      "request": {
+        "collection": "handbook",
+        "schemas": [
+          {
+            "$ref": "p1"
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      },
+      "as_ref": "h1"
+    },
+    {
+      "operation": "create_snapshot",
+      "request": {
+        "collection": "handbook",
+        "schemas": [
+          {
+            "$ref": "p2"
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      },
+      "as_ref": "h2"
+    },
+    {
+      "operation": "create_candidate",
+      "request": {
+        "snapshot": {
+          "$ref": "g1"
+        },
+        "checks": [],
+        "policy": "example/review-board/v1",
+        "expected_head": null
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "collection": "glossary"
+            }
+          }
+        ]
+      },
+      "as_ref": "kg1"
+    },
+    {
+      "operation": "publish",
+      "request": {
+        "candidate": {
+          "$ref": "kg1"
+        },
+        "receipt": {
+          "$ref": "r1"
+        }
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "candidate": {
+                "$ref": "kg1"
+              },
+              "disposition": "published",
+              "head": {
+                "$ref": "g1"
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "operation": "create_candidate",
+      "request": {
+        "snapshot": {
+          "$ref": "h1"
+        },
+        "checks": [],
+        "policy": "example/review-board/v1",
+        "expected_head": null,
+        "expected_heads": {
+          "errata": null
+        }
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "collection": "handbook"
+            }
+          }
+        ]
+      },
+      "as_ref": "k"
+    },
+    {
+      "operation": "create_snapshot",
+      "request": {
+        "collection": "errata",
+        "schemas": [
+          {
+            "$ref": "t2"
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      },
+      "as_ref": "e1"
+    },
+    {
+      "operation": "create_candidate",
+      "request": {
+        "snapshot": {
+          "$ref": "e1"
+        },
+        "checks": [],
+        "policy": "example/review-board/v1",
+        "expected_head": null
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "collection": "errata"
+            }
+          }
+        ]
+      },
+      "as_ref": "ke1"
+    },
+    {
+      "operation": "publish",
+      "request": {
+        "candidate": {
+          "$ref": "ke1"
+        },
+        "receipt": {
+          "$ref": "r1"
+        }
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "candidate": {
+                "$ref": "ke1"
+              },
+              "disposition": "published",
+              "head": {
+                "$ref": "e1"
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "operation": "publish",
+      "request": {
+        "candidate": {
+          "$ref": "k"
+        },
+        "receipt": {
+          "$ref": "r1"
+        }
+      },
+      "expect": {
+        "status": "incompatible",
+        "reasons": [
+          "other_head_moved"
+        ],
+        "items": [
+          {
+            "status": "incompatible",
+            "reasons": [
+              "other_head_moved"
+            ],
+            "reason_details": [
+              {
+                "code": "other_head_moved",
+                "refs": [],
+                "capabilities": []
+              }
+            ],
+            "no_other_fields": [],
+            "fields": {
+              "candidate": {
+                "$ref": "k"
+              }
+            }
+          }
+        ],
+        "store_unchanged": true
+      }
+    }
+  ],
+  "pair": "publication/heads-null-ok"
+}

@@ -1,0 +1,208 @@
+{
+  "format": "aavanam-vector/v1",
+  "title": "states and after select the requests",
+  "clauses": [
+    "USR-REQ-7"
+  ],
+  "provenance": {
+    "type": "spec",
+    "note": "Derived from the cited clauses."
+  },
+  "profile": "aavanam/user-store/v1",
+  "steps": [
+    {
+      "operation": "user_acquire",
+      "request": {
+        "life": 60
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [],
+        "fields": {
+          "sequence": 0
+        }
+      },
+      "store": "user",
+      "as_grant": "g"
+    },
+    {
+      "operation": "user_intent",
+      "request": {
+        "request": "req-1",
+        "type": "sample/request/v1",
+        "input": {
+          "$text": "north"
+        },
+        "affects": [
+          "home-branch"
+        ],
+        "sources": []
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "request": "req-1",
+              "number": 1,
+              "state": "open",
+              "repeated": false
+            }
+          }
+        ],
+        "fields": {
+          "sequence": 1
+        }
+      },
+      "store": "user"
+    },
+    {
+      "operation": "user_intent",
+      "request": {
+        "request": "req-2",
+        "type": "sample/request/v1",
+        "input": {
+          "$text": "b"
+        },
+        "affects": [],
+        "sources": []
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "request": "req-2",
+              "number": 2,
+              "state": "open",
+              "repeated": false
+            }
+          }
+        ],
+        "fields": {
+          "sequence": 2
+        }
+      },
+      "store": "user"
+    },
+    {
+      "operation": "user_intent",
+      "request": {
+        "request": "req-10",
+        "type": "sample/request/v1",
+        "input": {
+          "$text": "c"
+        },
+        "affects": [],
+        "sources": []
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "request": "req-10",
+              "number": 3,
+              "state": "open",
+              "repeated": false
+            }
+          }
+        ],
+        "fields": {
+          "sequence": 3
+        }
+      },
+      "store": "user"
+    },
+    {
+      "operation": "user_commit",
+      "request": {
+        "grant": {
+          "$grant": "g"
+        },
+        "request": "req-2",
+        "intent": "stored",
+        "type": "sample/decision/v1",
+        "decision": {
+          "$text": "done"
+        },
+        "sources": [],
+        "writes": [],
+        "erases": []
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "request": "req-2",
+              "number": 2,
+              "state": "committed",
+              "repeated": false,
+              "receipt": {
+                "type": "sample/decision/v1",
+                "decision": {
+                  "$text": "done"
+                },
+                "sources": [],
+                "writes": [],
+                "erases": [],
+                "sequence": 4,
+                "generation": {
+                  "$user": "generation"
+                }
+              }
+            }
+          }
+        ],
+        "fields": {
+          "sequence": 4
+        }
+      },
+      "store": "user"
+    },
+    {
+      "operation": "user_requests",
+      "request": {
+        "states": [
+          "open"
+        ],
+        "after": 1,
+        "limit": 1
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "request": "req-10",
+              "number": 3,
+              "state": "open"
+            }
+          }
+        ],
+        "fields": {
+          "sequence": 4
+        },
+        "store_unchanged": true
+      },
+      "store": "user"
+    }
+  ]
+}

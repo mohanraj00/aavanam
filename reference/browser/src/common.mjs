@@ -33,6 +33,7 @@ export const REASON_STATUS = {
   trust_root_absent: 'failed', compromised_key: 'failed', unknown_key: 'failed', signature_invalid: 'failed',
   statement_mismatch: 'failed', unsigned_content: 'failed', native_id_conflict: 'failed',
   section_violation: 'failed', replacement_kind: 'failed', digest_mismatch: 'failed', size_mismatch: 'failed',
+  descriptor_mismatch: 'failed',
   context_expired: 'failed', deadline_exceeded: 'failed', storage_error: 'failed', incomplete_result: 'failed',
   batch_aborted: 'failed',
 };
@@ -53,7 +54,8 @@ export const ORDER = ['failed', 'unsupported', 'incompatible', 'ambiguous', 'unr
 
 // The operations whose row in the operation table has `partial` (STS-ENV-3)
 export const PARTIAL = new Set(['query_data', 'search', 'context_bundle', 'evidence', 'coverage', 'observations',
-  'render', 'compare', 'impact', 'snapshot_changes', 'list_items', 'search_text', 'semantic_search', 'item_history']);
+  'render', 'compare', 'impact', 'snapshot_changes', 'list_items', 'search_text', 'semantic_search', 'item_history',
+  'read_many']);
 
 // An outcome that ends a call with an envelope and no items.
 // A check that needs an asynchronous step before the store can give its result, for example a signature check
@@ -95,6 +97,11 @@ export function failList(codes) {
 
 export function failRefs(codes, refs) {
   return new Failure(REASON_STATUS[codes[0]], codes.map((c) => reason(c, refs)));
+}
+
+// Tell if an error is the failure of a stored descriptor that does not agree with its reference (CTX-CHK-1).
+export function isMismatch(e) {
+  return e instanceof Failure && e.reasons[0].code === 'descriptor_mismatch';
 }
 
 export function item(status = 'ok', reasons = [], fields = {}) {

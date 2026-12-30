@@ -311,6 +311,13 @@ type BatchReader interface {
 	Blobs(digests []string) map[string][]byte
 }
 
+// BlobPresence is an optional part of a Reader: a list of digests in one read, with no read of the bytes.
+// `read_many` uses it for a request with `descriptors_only` and for its payload limit (CRD-MANY-4).
+type BlobPresence interface {
+	// HasBlobs returns each digest of the list whose bytes the store has, with no deferred check.
+	HasBlobs(digests []string) map[string]bool
+}
+
 // SelectiveReader is an optional part of a Reader: reads for a list of objects of a read context in one read.
 // Without it, an operation makes one read for each object.
 type SelectiveReader interface {

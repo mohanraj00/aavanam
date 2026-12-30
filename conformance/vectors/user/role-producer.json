@@ -1,0 +1,28 @@
+{
+  "format": "aavanam-vector/v1",
+  "title": "A user store has no producer section",
+  "clauses": [
+    "USR-PRF-4"
+  ],
+  "provenance": {
+    "type": "spec",
+    "note": "Derived from the cited clauses."
+  },
+  "profile": "aavanam/user-store/v1",
+  "steps": [
+    {
+      "operation": "producer_get",
+      "request": {},
+      "expect": {
+        "status": "unsupported",
+        "reasons": [
+          "producer_section_absent"
+        ],
+        "items": [],
+        "store_unchanged": true
+      },
+      "store": "user"
+    }
+  ],
+  "pair": "user/info-new"
+}

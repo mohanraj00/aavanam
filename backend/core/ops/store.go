@@ -149,6 +149,11 @@ type Validator func(ctx context.Context, candidate, receipt, activation string) 
 // cacheLimit is the number of parsed descriptors that a store keeps.
 const cacheLimit = 1 << 16
 
+// DefaultDescriptorCacheBytes is the limit of the sum of canonical descriptor
+// byte lengths kept in the parsed descriptor cache. It does not count the
+// parsed representation, the storage driver's buffers or the work of a call.
+const DefaultDescriptorCacheBytes = 64 << 20
+
 // memoLimit is the maximum total cost of the values in ReadContext.Memo across all contexts.
 // Each value that the store keeps has a cost of at least 1.
 const memoLimit = 1 << 19
@@ -182,22 +187,33 @@ type Store struct {
 	// MinVectorsCacheBytes is MinVectorsCacheBytes. The application sets it before the first call. The limit
 	// does not count the buffers of a storage driver during a read.
 	VectorsCacheBytes int64
+	// DescriptorCacheBytes limits the canonical descriptor bytes kept in the
+	// parsed descriptor cache. Zero selects DefaultDescriptorCacheBytes. A
+	// negative value disables the cache. Set it before the first call.
+	DescriptorCacheBytes int64
 
 	registry *Registry
 	called   atomic.Bool // a gate or a section is declared before the first call (PUB-GAT-1, PUB-SEC-1)
 	mu       sync.RWMutex
-	policies map[string]Validator
+	policies map[string]HeadsValidator
 	cache    map[string]jsontext.Value // descriptors do not change (IDN-CAN-1)
 	memo     map[memoKey]memoValue     // the content of a context does not change (CTX-OPN-2)
 	memoCost int
 	epoch    int64 // the removal epoch of the storage at the last call, if the storage has one
 	vectors  *vectorsCache
+
+	cacheSizes map[string]int64 // canonical byte lengths of the same descriptors
+	cacheBytes int64
+
+	checksMu sync.Mutex
+	checks   map[string]*contextCheck // the check of each read context (CTX-CHK-5)
 }
 
 // New returns a store. The registry does not change after this call.
 func New(role Role, storage Storage, registry *Registry) *Store {
-	return &Store{Role: role, Storage: storage, registry: registry, policies: map[string]Validator{},
-		cache: map[string]jsontext.Value{}, memo: map[memoKey]memoValue{}, vectors: newVectorsCache()}
+	return &Store{Role: role, Storage: storage, registry: registry, policies: map[string]HeadsValidator{},
+		cache: map[string]jsontext.Value{}, memo: map[memoKey]memoValue{}, vectors: newVectorsCache(),
+		checks: map[string]*contextCheck{}}
 }
 
 // ReadOnly reports whether the backing store opened in read-only mode (BUN-RO-1).
@@ -210,15 +226,27 @@ func (s *Store) ReadOnly() bool {
 func (s *Store) Accept(policy string, validate Validator) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.policies[policy] = validate
+	s.policies[policy] = func(ctx context.Context, candidate, receipt, activation string, _ map[string]string) (Decision, map[string]string) {
+		return validate(ctx, candidate, receipt, activation), nil
+	}
 }
 
-// Policy returns the validator of a policy.
+// Policy returns the validator of a policy. The result has no condition, so it does not accept with the heads
+// of a condition. `publish` uses HeadsPolicy.
 func (s *Store) Policy(policy string) (Validator, bool) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	v, ok := s.policies[policy]
-	return v, ok
+	if !ok {
+		return nil, false
+	}
+	return func(ctx context.Context, candidate, receipt, activation string) Decision {
+		decision, heads := v(ctx, candidate, receipt, activation, nil)
+		if decision == Accepted && len(heads) > 0 {
+			return Rejected
+		}
+		return decision
+	}, true
 }
 
 // Time returns the time of the store clock.
@@ -242,6 +270,8 @@ func (s *Store) Forget(refs []string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, ref := range refs {
+		s.cacheBytes -= s.cacheSizes[ref]
+		delete(s.cacheSizes, ref)
 		delete(s.cache, ref)
 	}
 	s.vectors.drop(s.epoch)
@@ -250,6 +280,7 @@ func (s *Store) Forget(refs []string) {
 // flush drops each parsed descriptor and each value of ReadContext.Memo.
 func (s *Store) flush() {
 	s.cache, s.memo, s.memoCost = map[string]jsontext.Value{}, map[memoKey]memoValue{}, 0
+	s.cacheSizes, s.cacheBytes = nil, 0
 }
 
 // sync reads the removal epoch of a storage that has one (RemovalEpoch), and returns it. If the epoch

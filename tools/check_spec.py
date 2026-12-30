@@ -42,7 +42,7 @@ REQUIRED_COUNTS = {'1', '1..n', '1..n list'}
 FIXTURE_EXCLUDED_KINDS = {'supersession'}
 DEVICE_LAYOUT = 'aavanam/device-sqlite/v1'
 SIGNED_PROFILE = 'aavanam/signed-bundle/v1'
-VECTOR_FIELDS = {'format', 'title', 'clauses', 'provenance', 'profile', 'other_profiles', 'fixture', 'release', 'device_read_only', 'payloads', 'steps', 'pair', 'acceptance', 'gates', 'sections'}
+VECTOR_FIELDS = {'format', 'title', 'clauses', 'provenance', 'profile', 'other_profiles', 'fixture', 'release', 'device_read_only', 'payloads', 'steps', 'pair', 'acceptance', 'gates', 'required_heads', 'sections'}
 RELEASES = FIXTURES / 'releases'  # the release stores (fixtures/README.md)
 RELEASE_FIELDS = {'format', 'release', 'commit', 'title', 'payloads', 'steps', 'acceptance', 'gates', 'sections'}
 RELEASE_OPERATIONS = {'put', 'create_snapshot', 'create_candidate', 'publish', 'remove', 'open_context', 'export', 'import'}
@@ -54,8 +54,10 @@ PROVENANCE = {'spec', 'spike', 'fault'}
 EXPECT_FIELDS = {'status', 'reasons', 'items', 'store_unchanged', 'unordered', 'reason_details', 'fields'}
 UNORDERED_OPERATIONS = {'evidence', 'observations', 'coverage', 'execution_inputs', 'build_inputs', 'export', 'import', 'render', 'gc_collect'}  # REL-EVD-4, OBS-SUB-4, OBS-COV-3, LCK-EXE-4, LCK-BLD-3, BUN-EXP-3, BUN-IMP-3, RND-DOC-5, LIF-GC-6
 ITEM_FIELDS = {'status', 'reasons', 'fields', 'reason_details', 'no_other_fields'}
-STEP_FIELDS = {'operation', 'request', 'expect', 'as_context', 'as_bundle', 'as_ref', 'fresh_store', 'store', 'lock_store', 'advance_clock', 'damage'}
+STEP_FIELDS = {'operation', 'request', 'expect', 'as_context', 'as_bundle', 'as_ref', 'fresh_store', 'store', 'lock_store', 'advance_clock', 'damage', 'as_grant'}
 STORES = ('writer', 'device', 'output')  # the stores of one vector (conformance/README.md)
+USER_PROFILE = 'aavanam/user-store/v1'  # a vector of this profile has only the store USER_STORE (USR-PRF-1)
+USER_STORE = 'user'
 PRECEDENCE = ['failed', 'unsupported', 'incompatible', 'ambiguous', 'unresolved', 'not_found']
 EXT_CODE = re.compile(r'^ext:[^/]+/[^/]+/v[1-9][0-9]*#[a-z_]+$')
 
@@ -146,8 +148,21 @@ def operations(*profiles: str) -> dict[str, set[str]]:
     """Return the statuses of each operation for a store that declares `profiles`: the operation table of document 03,
     with each row of the operation table of a profile document in place of its row (IDX-PRF-4)."""
     rows = table(STATUSES.read_text(), 'The operation table:', 3, STATUSES.name, [])
+    if USER_PROFILE in profiles:  # a user store refuses each operation of the base profile (USR-PRF-4)
+        rows = [[*row[:2], 'unsupported'] for row in rows]
     rows += [row for path, row in profile_rows(PROFILE_OPERATIONS, 3) if profile_of(path) in set(profiles) - {BASE_PROFILE}]
     return {row[0]: {s.strip() for s in row[2].split(',')} for row in rows}
+
+
+def user_refusal(operation: str) -> str | None:
+    """Return the reason of a user store for an operation that is not in its operation table, or None (USR-PRF-4)."""
+    if operation in {row[0] for path, row in profile_rows(PROFILE_OPERATIONS, 3) if profile_of(path) == USER_PROFILE}:
+        return None
+    rows = {row[0]: row for row in table(STATUSES.read_text(), 'The operation table:', 3, STATUSES.name, [])}
+    if operation not in rows:
+        return 'unsupported_operation'
+    _, document, statuses = rows[operation]
+    return 'reserved_profile' if statuses == 'unsupported' else 'producer_section_absent' if document == '19' else 'unsupported_role'
 
 
 def capabilities(profile: str = BASE_PROFILE) -> dict[str, tuple[str, ...]]:
@@ -203,9 +218,13 @@ def check_profile_tables() -> list[str]:
         if status not in STATUS_SET or status in ('ok', 'partial'):
             errors.append(f'{path.name}: reason {code} has the status {status}')
     held = reserved() if RESERVED.exists() else {}
+    base_operations = {row[0] for row in table(STATUSES.read_text(), 'The operation table:', 3, STATUSES.name, [])}
     own: dict[Path, set[str]] = {}
     for path, (op, doc, listed) in profile_rows(PROFILE_OPERATIONS, 3, errors):
-        if held.get(op) != profile_of(path) or op in own.get(path, set()):
+        if profile_of(path) == USER_PROFILE:  # the profile takes the place of the base profile, so no row is reserved (USR-PRF-1)
+            if op in base_operations | own.get(path, set()):
+                errors.append(f'{path.name}: operation {op} of a user store is a base operation or listed twice (USR-PRF-1)')
+        elif held.get(op) != profile_of(path) or op in own.get(path, set()):
             errors.append(f'{path.name}: operation {op} is not a reserved operation of the profile of the document, or it is listed twice (RSV-LST-3)')
         own.setdefault(path, set()).add(op)
         if doc != path.name[:2] or not {s.strip() for s in listed.split(',')} <= set(STATUS_SET):
@@ -372,12 +391,12 @@ def check_reserved() -> list[str]:
 
 
 def handles(value, found: dict[str, set]) -> None:
-    """Add each $ref, $context, $bundle and $payload name in `value` to `found`. Add a name that is not a string to `bad`."""
+    """Add each $ref, $context, $bundle, $payload and $grant name in `value` to `found`. Add a name that is not a string to `bad`."""
     if isinstance(value, list):
         for x in value:
             handles(x, found)
     elif isinstance(value, dict):
-        for key in ('$ref', '$context', '$bundle', '$payload'):
+        for key in ('$ref', '$context', '$bundle', '$payload', '$grant'):
             if key in value:
                 found[key if isinstance(value[key], str) else 'bad'].add(str(value[key]))
         for x in value.values():
@@ -461,8 +480,9 @@ def check_reduction(where: str, operation: str, status: str, codes: list[str], i
 
 
 def check_expect(where: str, expect, ops: dict[str, set[str]], reasons: dict[str, str], operation: str,
-                 errors: list[str]) -> str | None:
-    """Check one expected envelope against the status, reason and operation tables. Return its status."""
+                 errors: list[str], refusal: str | None = None) -> str | None:
+    """Check one expected envelope against the status, reason and operation tables. Return its status.
+    `refusal` is the only reason that a user store has for the operation (USR-PRF-4)."""
     if not is_entry(expect):
         errors.append(f'{where}: expect needs a status and a list of reason codes')
         return None
@@ -514,6 +534,9 @@ def check_expect(where: str, expect, ops: dict[str, set[str]], reasons: dict[str
     if operation in ops:
         if status not in ops[operation]:
             errors.append(f'{where}: {operation} cannot return {status} (STS-SET-3)')
+        elif refusal:
+            if expect['reasons'] != [refusal] or items != []:
+                errors.append(f'{where}: a user store refuses {operation} with the one reason {refusal} and no items (USR-PRF-4)')
         elif ops[operation] == {'unsupported'} and expect['reasons'] != ['reserved_profile']:
             errors.append(f'{where}: {operation} is reserved, so its reason is reserved_profile (STS-MAL-5)')
     elif (status, expect['reasons']) != ('unsupported', ['unsupported_operation']):
@@ -541,6 +564,15 @@ def check_gates(where: str, gates) -> list[str]:
     return []
 
 
+def check_required_heads(where: str, required) -> list[str]:
+    """The required names of a vector map a target collection to one or more other collection names (PUB-REQ-1)."""
+    if not (isinstance(required, dict) and required and all(
+            isinstance(names, list) and names and all(isinstance(n, str) and n and n != target for n in names)
+            and len(set(names)) == len(names) for target, names in required.items())):
+        return [f'{where}: required_heads needs an object from a collection name to a list of one or more other collection names']
+    return []
+
+
 def check_sections(where: str, sections) -> list[str]:
     """The sections of a vector map collection names to the sections of PUB-SEC-1."""
     if not (isinstance(sections, dict) and sections and all(s in ('serving', 'evidence') for s in sections.values())):
@@ -552,10 +584,14 @@ def check_acceptance(where: str, acceptance, bound: set[str]) -> list[str]:
     """The test policy of a vector has a name and the accepted pairs of candidate and receipt (PUB-RCP-1)."""
     if not (isinstance(acceptance, dict) and {'policy', 'accept'} <= set(acceptance) <= {'policy', 'accept', 'no_answer'}
             and isinstance(acceptance['policy'], str)
-            and all(isinstance(acceptance.get(f, []), list) and all(isinstance(p, list) and len(p) == 2 for p in acceptance.get(f, []))
-                    for f in ('accept', 'no_answer'))):
+            and all(isinstance(acceptance.get(f, []), list) and all(isinstance(p, list) and len(p) in sizes for p in acceptance.get(f, []))
+                    for f, sizes in (('accept', (2, 3)), ('no_answer', (2,))))):
         return [f'{where}: acceptance needs a policy, a list of accepted [candidate, receipt] pairs and, optionally, a list no_answer of such pairs']
-    members = [m for f in ('accept', 'no_answer') for p in acceptance.get(f, []) for m in p]
+    heads = [p[2] for p in acceptance['accept'] if len(p) == 3]  # the heads that the validator read (PUB-RCP-5)
+    if not all(isinstance(h, dict) for h in heads):
+        return [f'{where}: the third member of an accepted pair is an object from a collection name to a reference or null']
+    members = [m for f in ('accept', 'no_answer') for p in acceptance.get(f, []) for m in p[:2]]
+    members += [m for h in heads for m in h.values() if m is not None]
     if not all(isinstance(m, str) or (isinstance(m, dict) and set(m) == {'$ref'} and isinstance(m['$ref'], str)) for m in members):
         return [f'{where}: each acceptance pair member is a string or a {{"$ref": name}} handle']
     refs = {m['$ref'] for m in members if isinstance(m, dict)}
@@ -641,6 +677,8 @@ def check_vectors(clauses: set[str], withdrawn: set[str], root: Path = VECTORS) 
             continue
         bound: set[str] = set()
         contexts: dict[str, str] = {}  # each context handle and the store that binds it
+        grants: set[str] = set()  # each grant handle (USR-WRT-1)
+        user = wanted == USER_PROFILE
         bundles: set[str] = set()
         for n, step in enumerate(steps, 1):
             at = f'{where} step {n}'
@@ -652,7 +690,9 @@ def check_vectors(clauses: set[str], withdrawn: set[str], root: Path = VECTORS) 
                 errors.append(f'{at}: unknown step field {f}')
             if 'as_ref' in step and step['operation'] not in ('create_snapshot', 'create_candidate'):
                 errors.append(f'{at}: only create_snapshot and create_candidate have as_ref')
-            for f in ('as_context', 'as_bundle', 'as_ref'):
+            if 'as_grant' in step and step['operation'] != 'user_acquire':
+                errors.append(f'{at}: only user_acquire has as_grant')
+            for f in ('as_context', 'as_bundle', 'as_ref', 'as_grant'):
                 if not isinstance(step.get(f, ''), str):
                     errors.append(f'{at}: {f} is not a string')
             clock = step.get('advance_clock', 1)
@@ -677,9 +717,12 @@ def check_vectors(clauses: set[str], withdrawn: set[str], root: Path = VECTORS) 
                 errors.append(f'{at}: fresh_store is not true or false')
             if step.get('fresh_store') is True:
                 contexts.clear()
+                grants.clear()
             store = step.get('store', 'writer')
+            if user != (store == USER_STORE):
+                errors.append(f'{at}: each step of a vector of the user store profile, and no other step, is on the {USER_STORE} store (USR-PRF-1)')
             for f in ('store', 'lock_store'):
-                if step.get(f, 'writer') not in STORES:
+                if step.get(f, 'writer') not in (*STORES, USER_STORE):
                     errors.append(f'{at}: {f} is not one of {", ".join(STORES)}')
             if 'lock_store' in step and step['operation'] not in ('execution_inputs', 'build_inputs'):
                 errors.append(f'{at}: only execution_inputs and build_inputs have lock_store')
@@ -691,8 +734,10 @@ def check_vectors(clauses: set[str], withdrawn: set[str], root: Path = VECTORS) 
             if not isinstance(request, dict):
                 errors.append(f'{at}: request is not a JSON object')
                 request = {}
-            found: dict[str, set] = {'$ref': set(), '$context': set(), '$bundle': set(), '$payload': set(), 'bad': set()}
+            found: dict[str, set] = {'$ref': set(), '$context': set(), '$bundle': set(), '$payload': set(), '$grant': set(), 'bad': set()}
             handles([request, step.get('expect')], found)
+            for h in sorted(found['$grant'] - grants):
+                errors.append(f'{at}: grant handle {h} is not bound by an earlier step')
             handles([payloads[p].get('records') for p in found['$payload'] if p in payloads], found)  # the keys of vector records
             for h in sorted(found['bad']):
                 errors.append(f'{at}: handle or payload name {h} is not a string')
@@ -707,8 +752,10 @@ def check_vectors(clauses: set[str], withdrawn: set[str], root: Path = VECTORS) 
             for p in sorted(found['$payload'] - set(payloads)):
                 errors.append(f'{at}: payload {p} is not declared')
             expect = step.get('expect')
-            status = check_expect(at, expect, ops, reasons, op, errors)
-            if op == 'put':
+            status = check_expect(at, expect, ops, reasons, op, errors, user_refusal(op) if user else None)
+            if status == 'ok' and isinstance(step.get('as_grant'), str):
+                grants.add(step['as_grant'])
+            if op == 'put' and not user:
                 entries = request.get('descriptors')
                 if not isinstance(entries, list) or not entries or not all(
                         isinstance(e, dict) and len({'value', 'raw'} & set(e)) == 1
@@ -740,6 +787,8 @@ def check_vectors(clauses: set[str], withdrawn: set[str], root: Path = VECTORS) 
             errors += check_acceptance(where, v['acceptance'], bound)
         if 'gates' in v:
             errors += check_gates(where, v['gates'])
+        if 'required_heads' in v:
+            errors += check_required_heads(where, v['required_heads'])
         if 'sections' in v:
             errors += check_sections(where, v['sections'])
     for vid, v in vectors.items():
@@ -792,7 +841,7 @@ def with_release(vector: dict, root: Path = RELEASES) -> dict:
         raise ValueError('a vector with a release store needs its own steps')
     if not isinstance(vector.get('payloads', {}), dict):
         raise ValueError('payloads is not a JSON object')
-    for f in ('fixture', 'acceptance', 'gates', 'sections'):
+    for f in ('fixture', 'acceptance', 'gates', 'required_heads', 'sections'):
         if f in vector:
             raise ValueError(f'a vector with a release store has no {f} of its own')
     for clash in sorted(set(vector.get('payloads', {})) & set(definition.get('payloads', {}))):

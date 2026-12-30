@@ -1,0 +1,91 @@
+{
+  "format": "aavanam-vector/v1",
+  "title": "user_request finds a request by its number",
+  "clauses": [
+    "USR-REQ-6"
+  ],
+  "provenance": {
+    "type": "spec",
+    "note": "Derived from the cited clauses."
+  },
+  "profile": "aavanam/user-store/v1",
+  "steps": [
+    {
+      "operation": "user_acquire",
+      "request": {
+        "life": 60
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [],
+        "fields": {
+          "sequence": 0
+        }
+      },
+      "store": "user",
+      "as_grant": "g"
+    },
+    {
+      "operation": "user_intent",
+      "request": {
+        "request": "req-1",
+        "type": "sample/request/v1",
+        "input": {
+          "$text": "north"
+        },
+        "affects": [
+          "home-branch"
+        ],
+        "sources": []
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "request": "req-1",
+              "number": 1,
+              "state": "open",
+              "repeated": false
+            }
+          }
+        ],
+        "fields": {
+          "sequence": 1
+        }
+      },
+      "store": "user"
+    },
+    {
+      "operation": "user_request",
+      "request": {
+        "number": 1
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "request": "req-1",
+              "number": 1,
+              "state": "open",
+              "receipt": null
+            }
+          }
+        ],
+        "fields": {
+          "sequence": 1
+        },
+        "store_unchanged": true
+      },
+      "store": "user"
+    }
+  ]
+}

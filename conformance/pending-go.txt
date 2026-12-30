@@ -1,55 +1,5 @@
 # The vectors that a Go implementation does not pass yet. The reference implementation in src/ passes each of them.
 # tools/check_project.py reads this file: a vector must be in the lists of each Go implementation or in this file.
 # A line that ends with /** names each vector of a folder. Remove a line when each Go implementation lists its vectors.
-# The operation read_many and the check of the stored descriptors (#337, #331)
-coverage/check-coverage
-devices/check-export
-discovery/check-list-selected
-discovery/check-list
-impact/check-compare
-impact/check-impact
-impact/check-stale
-layers/check-list
-layers/iso-read-many
-layers/read-many-ok
-lookup/check-context-bundle
-lookup/check-query-data
-lookup/check-search
-reads/check-search-text-device
-reads/check-search-text
-reads/many-check-order
-reads/many-damaged-none-ok
-reads/many-damaged
-reads/many-descriptor-sum
-reads/many-descriptor-sum-ok
-reads/many-descriptors-ok
-reads/many-device-ok
-reads/many-device-unknown
-reads/many-empty-refs
-reads/many-expired
-reads/many-limit-expired
-reads/many-limit-ok
-reads/many-limit
-reads/many-no-refs
-reads/many-none-ok
-reads/many-not-in-context
-reads/many-ok
-reads/many-option-type
-reads/many-payload-sum-descriptors-ok
-reads/many-payload-sum
-reads/many-projected-ok
-reads/many-ref-type
-reads/many-selector
-reads/many-unknown-ref
-reads/read-damaged
-reads/read-other-damaged-ok
-redistribution/many-deferred-damaged-parent
-redistribution/many-deferred-ok
-redistribution/many-deferred-refused
-redistribution/read-deferred-damaged-parent
-relations/check-evidence
-relations/check-observations
-removal/read-many-kept-ok
-removal/read-many-removed
-rendering/check-render
-retrieval/check-semantic-search
+# The user store profile (#318)
+user/**

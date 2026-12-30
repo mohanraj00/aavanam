@@ -10,7 +10,7 @@ import * as d from './descriptors.mjs';
 import { INDEX_PROFILE, LAYER_PROFILE, PROFILES, SIGNED_PROFILE } from './kinds.mjs';
 import {
   base64Chunks, base64Size, envelope, fail, failList, Failure, firstStatus, Pending, form, isCount, isRefs, isStr,
-  isText, item, ok, reason,
+  isMismatch, isText, item, ok, reason,
   refused, RESERVED, strict, summary, Unparsed, validSurrogates,
 } from './common.mjs';
 
@@ -47,7 +47,7 @@ const SKEW_POLICIES = ['reject', 'permit'];
 // The operations that write to a store, refused on a device store (BUN-IMP-6)
 const WRITES = ['put', 'create_snapshot', 'create_candidate', 'publish'];
 // The operations of document 11 and 20 that a store has. The reader implements only a part of them (README).
-const OPERATIONS = ['put', 'get', 'read', 'evidence', 'observations', 'compare', 'execution_inputs', 'build_inputs',
+const OPERATIONS = ['put', 'get', 'read', 'read_many', 'evidence', 'observations', 'compare', 'execution_inputs', 'build_inputs',
   'export', 'import', 'declare_statement_root', 'rotate_statement_keys', 'query_data', 'search', 'search_text',
   'semantic_search', 'context_bundle', 'coverage', 'impact', 'create_snapshot', 'create_candidate', 'publish',
   'publications', 'snapshot_changes', 'item_history', 'list_items', 'remove', 'removals', 'activate_set', 'active_set',
@@ -88,6 +88,7 @@ export class Store {
     this.later = 0; // seconds that the conformance clock added (CTX-LIF-2)
     this.cache = new Map(); // descriptors do not change (IDN-CAN-1)
     this.contexts = new Map(); // the members and the capabilities of each read context that a call read
+    this.checks = new Map(); // the outcome of the check of each read context (CTX-CHK-5)
     this.broken = false;
     db.exec(SCHEMA);
   }
@@ -98,13 +99,19 @@ export class Store {
 
   // Reads of stored content
 
+  // The cache keeps only descriptors that agree with their reference (CTX-CHK-1, CTX-CHK-2).
   descriptor(ref) {
     if (!this.cache.has(ref)) {
       const row = this.db.get('SELECT descriptor FROM objects WHERE ref = ?', [ref]);
       if (!row) return null;
+      if (digest(row[0]) !== ref) throw fail('descriptor_mismatch');
       this.cache.set(ref, parse(row[0]));
     }
     return this.cache.get(ref);
+  }
+
+  has(ref) {
+    return this.cache.has(ref) || this.db.get('SELECT 1 FROM objects WHERE ref = ?', [ref]) !== null;
   }
 
   kind(ref) {
@@ -268,6 +275,41 @@ export class Store {
     return [context, members];
   }
 
+  // The same as `members`, for a listing operation: the store checks the read context first (CTX-CHK-3, CTX-CHK-4).
+  // One tab at a time has the store and a call does not stop at a deadline, so each check has an outcome.
+  listing(request, operation) {
+    const [context, members] = this.members(request, operation);
+    if (!this.checks.has(context)) {
+      const agrees = this.agrees(context, members);
+      this.contextOf(request); // a life that ended during the check gives no outcome (CTX-CHK-5)
+      this.checks.set(context, agrees);
+    }
+    if (!this.checks.get(context)) throw fail('descriptor_mismatch');
+    return [context, members];
+  }
+
+  // Tell if each member has a descriptor that agrees with its reference, and if each root and each reference of a
+  // member is a member or a replaced base member (CTX-CHK-3). A device store has no removal record.
+  agrees(context, members) {
+    const named = new Set(this.contextRoots(context));
+    let replaced = new Set();
+    try {
+      for (const ref of members) {
+        const desc = this.descriptor(ref);
+        if (desc === null) return false;
+        for (const [, r] of d.references(desc)) named.add(r);
+      }
+      if (members.view) {
+        for (const ref of members.view) named.add(ref);
+        replaced = this.replaced(...members.view);
+      }
+    } catch (e) {
+      if (isMismatch(e)) return false;
+      throw e;
+    }
+    return [...named].every((r) => members.has(r) || replaced.has(r));
+  }
+
   contextOf(request) {
     const context = request.context;
     if (typeof context !== 'string') throw fail('field_type');
@@ -292,7 +334,7 @@ export class Store {
   // The reason code of a reference that is not in the read context (QRY-GET-2, CTX-OPN-4, LYR-ISO-2).
   locate(ref, members) {
     if (members.has(ref)) return null;
-    return members.view === null && this.descriptor(ref) ? 'not_in_context' : 'unknown_ref';
+    return members.view === null && this.has(ref) ? 'not_in_context' : 'unknown_ref';
   }
 
   contextRoots(context) {
@@ -333,13 +375,19 @@ export class Store {
     return ok({ ref });
   }
 
-  // The members of a layered context (LYR-PRE-1, LYR-PRE-2).
-  layered(base, layer) {
+  // The base members that a layer member replaces (LYR-PRE-1).
+  replaced(base, layer) {
     const added = this.membersOf(layer);
     const key = (r) => `${this.kind(r)} ${this.descriptor(r).logical_id}`;
     const keys = new Set([...added].filter((r) => has(this.descriptor(r), 'logical_id')).map(key));
-    const replaced = new Set([...this.membersOf(base)].filter((r) => !added.has(r)
+    return new Set([...this.membersOf(base)].filter((r) => !added.has(r)
       && has(this.descriptor(r), 'logical_id') && keys.has(key(r))));
+  }
+
+  // The members of a layered context (LYR-PRE-2).
+  layered(base, layer) {
+    const added = this.membersOf(layer);
+    const replaced = this.replaced(base, layer);
     const seen = new Set();
     const todo = [...[...this.membersOf(base)].filter((r) => !replaced.has(r)), ...added];
     for (let i = 0; i < todo.length; i++) {
@@ -491,6 +539,7 @@ operations.close_context = function closeContext(request) {
 Store.prototype.endContexts = function endContexts(ids) {
   for (const id of ids) {
     this.contexts.delete(id);
+    this.checks.delete(id);
     for (const [table, column] of [['context_members', 'context'], ['context_views', 'context'], ['context_ends', 'context'], ['contexts', 'id']]) {
       this.db.run(`DELETE FROM ${table} WHERE ${column} = ?`, [id]);
     }

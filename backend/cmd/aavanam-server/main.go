@@ -91,13 +91,14 @@ type options struct {
 	validatorDeadline time.Duration
 	contextLife       time.Duration
 	gates             pairs
+	requiredHeads     pairs
 	sections          pairs
 	profiles          pairs
 	policies          pairs
 }
 
 func parse(args []string, output io.Writer) (*options, error) {
-	o := &options{sections: pairs{valued: true}, policies: pairs{valued: true}}
+	o := &options{sections: pairs{valued: true}, requiredHeads: pairs{valued: true}, policies: pairs{valued: true}}
 	flags := flag.NewFlagSet("aavanam-server", flag.ContinueOnError)
 	flags.SetOutput(output)
 	flags.StringVar(&o.storage, "storage", "pg", "the storage: pg (PostgreSQL at AAVANAM_PG_DSN) or mem (in memory: the data is lost when the process stops)")
@@ -114,6 +115,7 @@ func parse(args []string, output io.Writer) (*options, error) {
 	flags.DurationVar(&o.validatorDeadline, "validator-deadline", api.DefaultValidatorDeadline, "the deadline of a validator (PUB-RCP-4)")
 	flags.DurationVar(&o.contextLife, "context-life", 24*time.Hour, "the life of a read context, or 0 for no end")
 	flags.Var(&o.gates, "gate", "a gated collection (PUB-GAT-1). The flag can occur more than one time")
+	flags.Var(&o.requiredHeads, "require-head", "collection=other: each candidate of the collection needs a condition on the head of the other collection (PUB-REQ-1). The flag can occur more than one time")
 	flags.Var(&o.profiles, "profile", "a profile that the store declares, for example aavanam/layer/v1 (LYR-PRF-1, IDX-PRF-1). The flag can occur more than one time")
 	flags.Var(&o.sections, "section", "collection=serving or collection=evidence (PUB-SEC-1). The flag can occur more than one time")
 	flags.Var(&o.policies, "policy", "name=URL: an acceptance policy and the HTTP address of its validator (PUB-RCP-1). The flag can occur more than one time")
@@ -232,15 +234,20 @@ func start(ctx context.Context, o *options, storage ops.Storage) (*service, erro
 	store.VectorsCacheBytes = o.vectorsCache
 	prepare(store)
 	for _, policy := range o.policies.list {
-		validate, err := api.HTTPValidator(policy[0], policy[1], o.validatorDeadline)
+		validate, err := api.HTTPHeadsValidator(policy[0], policy[1], o.validatorDeadline)
 		if err != nil {
 			return nil, fmt.Errorf("the policy %q: %w", policy[0], err)
 		}
-		store.Accept(policy[0], validate)
+		store.AcceptHeads(policy[0], validate)
 	}
 	for _, gate := range o.gates.list {
 		if err := store.Gate(ctx, gate[0]); err != nil {
 			return nil, fmt.Errorf("the gate %q: %w", gate[0], err)
+		}
+	}
+	for _, required := range o.requiredHeads.list {
+		if err := store.RequireHeads(ctx, required[0], []string{required[1]}); err != nil {
+			return nil, fmt.Errorf("the required head %q of %q: %w", required[1], required[0], err)
 		}
 	}
 	for _, section := range o.sections.list {

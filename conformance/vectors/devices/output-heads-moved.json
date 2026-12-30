@@ -1,0 +1,460 @@
+{
+  "format": "aavanam-vector/v1",
+  "title": "The local output store compares the heads of a condition with the heads of its own catalog.",
+  "clauses": [
+    "BUN-IMP-7",
+    "PUB-HED-1",
+    "PUB-HED-7"
+  ],
+  "provenance": {
+    "type": "spec",
+    "note": "Derived from the cited clauses and the planted data."
+  },
+  "profile": "aavanam/base/v1",
+  "payloads": {
+    "terms1": {
+      "media_type": "application/json",
+      "text": "{\"terms\": [\"shelf\"]}"
+    },
+    "terms2": {
+      "media_type": "application/json",
+      "text": "{\"terms\": [\"shelf\", \"aisle\"]}"
+    },
+    "page1": {
+      "media_type": "application/json",
+      "text": "{\"hours\": \"9 to 5\"}"
+    },
+    "page2": {
+      "media_type": "application/json",
+      "text": "{\"hours\": \"9 to 6\"}"
+    },
+    "receipt1": {
+      "media_type": "application/json",
+      "text": "{\"decision\": \"accepted\", \"ticket\": \"r-1\"}"
+    }
+  },
+  "acceptance": {
+    "policy": "example/review-board/v1",
+    "accept": [
+      [
+        {
+          "$ref": "kg1"
+        },
+        {
+          "$ref": "r1"
+        }
+      ],
+      [
+        {
+          "$ref": "kg2"
+        },
+        {
+          "$ref": "r1"
+        }
+      ],
+      [
+        {
+          "$ref": "k"
+        },
+        {
+          "$ref": "r1"
+        },
+        {
+          "glossary": {
+            "$ref": "g1"
+          }
+        }
+      ]
+    ]
+  },
+  "steps": [
+    {
+      "operation": "put",
+      "request": {
+        "descriptors": [
+          {
+            "as": "t1",
+            "value": {
+              "descriptor_profile": "aavanam/base/v1",
+              "kind": "schema",
+              "schema_profile": "sample/schema/v1",
+              "payload": {
+                "$payload": "terms1"
+              }
+            }
+          },
+          {
+            "as": "t2",
+            "value": {
+              "descriptor_profile": "aavanam/base/v1",
+              "kind": "schema",
+              "schema_profile": "sample/schema/v1",
+              "payload": {
+                "$payload": "terms2"
+              }
+            }
+          },
+          {
+            "as": "p1",
+            "value": {
+              "descriptor_profile": "aavanam/base/v1",
+              "kind": "schema",
+              "schema_profile": "sample/schema/v1",
+              "payload": {
+                "$payload": "page1"
+              }
+            }
+          },
+          {
+            "as": "p2",
+            "value": {
+              "descriptor_profile": "aavanam/base/v1",
+              "kind": "schema",
+              "schema_profile": "sample/schema/v1",
+              "payload": {
+                "$payload": "page2"
+              }
+            }
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          },
+          {
+            "status": "ok",
+            "reasons": []
+          },
+          {
+            "status": "ok",
+            "reasons": []
+          },
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      },
+      "store": "output"
+    },
+    {
+      "operation": "put",
+      "request": {
+        "descriptors": [
+          {
+            "as": "r1",
+            "value": {
+              "descriptor_profile": "aavanam/base/v1",
+              "kind": "receipt",
+              "producer": "example/review-board",
+              "subjects": [
+                {
+                  "$ref": "p1"
+                }
+              ],
+              "payload": {
+                "$payload": "receipt1"
+              }
+            }
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      },
+      "store": "output"
+    },
+    {
+      "operation": "create_snapshot",
+      "request": {
+        "collection": "glossary",
+        "schemas": [
+          {
+            "$ref": "t1"
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      },
+      "as_ref": "g1",
+      "store": "output"
+    },
+    {
+      "operation": "create_snapshot",
+      "request": {
+        "collection": "glossary",
+        "schemas": [
+          {
+            "$ref": "t2"
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      },
+      "as_ref": "g2",
+      "store": "output"
+    },
+    {
+      "operation": "create_snapshot",
+      "request": {
+        "collection": "handbook",
+        "schemas": [
+          {
+            "$ref": "p1"
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      },
+      "as_ref": "h1",
+      "store": "output"
+    },
+    {
+      "operation": "create_snapshot",
+      "request": {
+        "collection": "handbook",
+        "schemas": [
+          {
+            "$ref": "p2"
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      },
+      "as_ref": "h2",
+      "store": "output"
+    },
+    {
+      "operation": "create_candidate",
+      "request": {
+        "snapshot": {
+          "$ref": "g1"
+        },
+        "checks": [],
+        "policy": "example/review-board/v1",
+        "expected_head": null
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "collection": "glossary"
+            }
+          }
+        ]
+      },
+      "as_ref": "kg1",
+      "store": "output"
+    },
+    {
+      "operation": "publish",
+      "request": {
+        "candidate": {
+          "$ref": "kg1"
+        },
+        "receipt": {
+          "$ref": "r1"
+        }
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "candidate": {
+                "$ref": "kg1"
+              },
+              "disposition": "published",
+              "head": {
+                "$ref": "g1"
+              }
+            }
+          }
+        ]
+      },
+      "store": "output"
+    },
+    {
+      "operation": "create_candidate",
+      "request": {
+        "snapshot": {
+          "$ref": "h1"
+        },
+        "checks": [],
+        "policy": "example/review-board/v1",
+        "expected_head": null,
+        "expected_heads": {
+          "glossary": {
+            "$ref": "g1"
+          }
+        }
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "collection": "handbook"
+            }
+          }
+        ]
+      },
+      "as_ref": "k",
+      "store": "output"
+    },
+    {
+      "operation": "create_candidate",
+      "request": {
+        "snapshot": {
+          "$ref": "g2"
+        },
+        "checks": [],
+        "policy": "example/review-board/v1",
+        "expected_head": {
+          "$ref": "g1"
+        }
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "collection": "glossary"
+            }
+          }
+        ]
+      },
+      "as_ref": "kg2",
+      "store": "output"
+    },
+    {
+      "operation": "publish",
+      "request": {
+        "candidate": {
+          "$ref": "kg2"
+        },
+        "receipt": {
+          "$ref": "r1"
+        }
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "candidate": {
+                "$ref": "kg2"
+              },
+              "disposition": "published",
+              "head": {
+                "$ref": "g2"
+              }
+            }
+          }
+        ]
+      },
+      "store": "output"
+    },
+    {
+      "operation": "publish",
+      "request": {
+        "candidate": {
+          "$ref": "k"
+        },
+        "receipt": {
+          "$ref": "r1"
+        }
+      },
+      "expect": {
+        "status": "incompatible",
+        "reasons": [
+          "other_head_moved"
+        ],
+        "items": [
+          {
+            "status": "incompatible",
+            "reasons": [
+              "other_head_moved"
+            ],
+            "reason_details": [
+              {
+                "code": "other_head_moved",
+                "refs": [],
+                "capabilities": []
+              }
+            ],
+            "no_other_fields": [],
+            "fields": {
+              "candidate": {
+                "$ref": "k"
+              }
+            }
+          }
+        ],
+        "store_unchanged": true
+      },
+      "store": "output"
+    }
+  ],
+  "pair": "devices/output-heads-ok"
+}

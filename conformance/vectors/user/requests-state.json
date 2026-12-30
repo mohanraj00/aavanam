@@ -1,0 +1,36 @@
+{
+  "format": "aavanam-vector/v1",
+  "title": "states has only the states of a request",
+  "clauses": [
+    "USR-REQ-7",
+    "USR-PRF-7"
+  ],
+  "provenance": {
+    "type": "spec",
+    "note": "Derived from the cited clauses."
+  },
+  "profile": "aavanam/user-store/v1",
+  "steps": [
+    {
+      "operation": "user_requests",
+      "request": {
+        "states": [
+          "done"
+        ]
+      },
+      "expect": {
+        "status": "failed",
+        "reasons": [
+          "field_type"
+        ],
+        "items": [],
+        "fields": {
+          "sequence": 0
+        },
+        "store_unchanged": true
+      },
+      "store": "user"
+    }
+  ],
+  "pair": "user/requests-open"
+}

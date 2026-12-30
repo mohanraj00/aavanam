@@ -1,0 +1,85 @@
+{
+  "format": "aavanam-vector/v1",
+  "title": "A source does not name a later write of the commit",
+  "clauses": [
+    "USR-CMT-7",
+    "USR-REC-6"
+  ],
+  "provenance": {
+    "type": "spec",
+    "note": "Derived from the cited clauses."
+  },
+  "profile": "aavanam/user-store/v1",
+  "steps": [
+    {
+      "operation": "user_acquire",
+      "request": {
+        "life": 60
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [],
+        "fields": {
+          "sequence": 0
+        }
+      },
+      "store": "user",
+      "as_grant": "g"
+    },
+    {
+      "operation": "user_commit",
+      "request": {
+        "grant": {
+          "$grant": "g"
+        },
+        "request": "req-1",
+        "intent": "none",
+        "type": "sample/decision/v1",
+        "decision": {
+          "$text": "done"
+        },
+        "sources": [],
+        "writes": [
+          {
+            "key": "b",
+            "expected": 0,
+            "type": "sample/text/v1",
+            "value": {
+              "$text": "two"
+            },
+            "sources": [
+              {
+                "key": "a",
+                "revision": 1
+              }
+            ]
+          },
+          {
+            "key": "a",
+            "expected": 0,
+            "type": "sample/text/v1",
+            "value": {
+              "$text": "one"
+            },
+            "sources": []
+          }
+        ],
+        "erases": []
+      },
+      "expect": {
+        "status": "not_found",
+        "reasons": [
+          "source_missing"
+        ],
+        "items": [],
+        "fields": {
+          "sequence": 0
+        },
+        "store_unchanged": true
+      },
+      "store": "user"
+    }
+  ],
+  "pair": "user/commit-two"
+}

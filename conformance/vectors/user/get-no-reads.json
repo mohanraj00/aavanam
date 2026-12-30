@@ -1,0 +1,34 @@
+{
+  "format": "aavanam-vector/v1",
+  "title": "user_get needs one read",
+  "clauses": [
+    "USR-REC-3",
+    "USR-PRF-7"
+  ],
+  "provenance": {
+    "type": "spec",
+    "note": "Derived from the cited clauses."
+  },
+  "profile": "aavanam/user-store/v1",
+  "steps": [
+    {
+      "operation": "user_get",
+      "request": {
+        "reads": []
+      },
+      "expect": {
+        "status": "failed",
+        "reasons": [
+          "field_type"
+        ],
+        "items": [],
+        "fields": {
+          "sequence": 0
+        },
+        "store_unchanged": true
+      },
+      "store": "user"
+    }
+  ],
+  "pair": "user/commit-ok"
+}

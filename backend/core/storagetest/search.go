@@ -328,6 +328,9 @@ func searchReadsTheTop(t *testing.T, f *fixture) {
 	counted := single{f.storage, map[string]bool{}}
 	store := ops.New(ops.Writer, counted, Registry())
 	store.Profiles = searchProfiles
+	callObject(t, store, "coverage", object{"context": id, "subject": index}) // the check of the context reads each descriptor (CTX-CHK-3)
+	store.Forget(append(append([]string(nil), units...), overlays...))
+	clear(counted.read)
 	e := callObject(t, store, "semantic_search", object{"context": id, "index": index, "vector": []int{2, 1}, "model": "m1", "limit": 2,
 		"filter": object{"equals": object{"tag": "red"}}})
 	if got := Summary(e); got != "partial:bounds_reached | ok | ok" || e.Items[0].Fields[0].Val.Str != units[249] || e.Items[1].Fields[0].Val.Str != units[248] {

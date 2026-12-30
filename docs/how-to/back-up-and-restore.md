@@ -17,7 +17,7 @@ The project gives no backup tool and no schedule. The operator owns them. This p
 | The descriptors and their references | `objects`, `edges` |
 | The payload bytes | `payloads` |
 | The records of withheld payloads | `deferred` |
-| The catalog: candidates, heads, publications, gates and sections | `candidates`, `heads`, `publications`, `gates`, `sections`, `collection_locks` |
+| The catalog: candidates, heads, publications, gates, required names and sections | `candidates`, `conditional_candidates`, `heads`, `publications`, `gates`, `required_heads`, `sections`, `collection_locks` |
 | The removal records | `removals`, `removal_epoch` |
 | The producer records | `producer_objects`, `producer_entries`, `producer_removals` |
 | The read contexts | `contexts`, `context_members` |

@@ -1,0 +1,37 @@
+{
+  "format": "aavanam-vector/v1",
+  "title": "A user store names the profile of a reserved operation",
+  "clauses": [
+    "USR-PRF-4"
+  ],
+  "provenance": {
+    "type": "spec",
+    "note": "Derived from the cited clauses."
+  },
+  "profile": "aavanam/user-store/v1",
+  "steps": [
+    {
+      "operation": "publish_signed",
+      "request": {},
+      "expect": {
+        "status": "unsupported",
+        "reasons": [
+          "reserved_profile"
+        ],
+        "items": [],
+        "store_unchanged": true,
+        "reason_details": [
+          {
+            "code": "reserved_profile",
+            "refs": [],
+            "capabilities": [
+              "aavanam/signed-activation/v1"
+            ]
+          }
+        ]
+      },
+      "store": "user"
+    }
+  ],
+  "pair": "user/info-new"
+}

@@ -43,20 +43,24 @@ type state struct {
 	sections   map[string]string
 	gates      map[string]struct{}
 	candidates map[string]ops.Candidate
-	published  map[string]struct{}
-	log        []ops.Publication
-	contexts   map[string]ops.ContextRecord
-	members    map[string]map[string]struct{}
-	producer   map[producerKey][]byte
-	removals   map[string][]ops.Removal
-	entries    map[logKey][]ops.Entry
-	gone       []ops.RemovalRecord    // the removal records of the Evidence section (REL-RMV-5)
-	imports    [][]string             // the roots of each `ok` import of a device store (BUN-RMV-4)
-	active     *activeSet             // the active set of a device store, or nil (BUN-SET-1)
-	trust      map[string]string      // the trust state of a device store, by its part (SGN-KEY-1)
-	requires   map[string]requirement // the requirement record of a device store: the entry of each statement digest (SGN-SET-5)
-	tokens     map[string][]uint64    // derived: the different word tokens of a text digest, in ascending order
-	tables     map[string]*table      // derived: the columns and the rows of a table digest
+	// conditional has the candidates with a condition, and required has the required names of each target
+	// collection. An update replaces an inner set, and it does not change it.
+	conditional map[string]ops.ConditionalCandidate
+	required    map[string]map[string]struct{}
+	published   map[string]struct{}
+	log         []ops.Publication
+	contexts    map[string]ops.ContextRecord
+	members     map[string]map[string]struct{}
+	producer    map[producerKey][]byte
+	removals    map[string][]ops.Removal
+	entries     map[logKey][]ops.Entry
+	gone        []ops.RemovalRecord    // the removal records of the Evidence section (REL-RMV-5)
+	imports     [][]string             // the roots of each `ok` import of a device store (BUN-RMV-4)
+	active      *activeSet             // the active set of a device store, or nil (BUN-SET-1)
+	trust       map[string]string      // the trust state of a device store, by its part (SGN-KEY-1)
+	requires    map[string]requirement // the requirement record of a device store: the entry of each statement digest (SGN-SET-5)
+	tokens      map[string][]uint64    // derived: the different word tokens of a text digest, in ascending order
+	tables      map[string]*table      // derived: the columns and the rows of a table digest
 }
 
 // table is one entry of the row cache (ops.RowCache).
@@ -70,6 +74,7 @@ func newState() *state {
 		objects: map[string]object{}, targets: map[string][]string{}, sources: map[string]map[string]struct{}{},
 		snapshots: map[string]int{}, layers: map[string]int{}, blobs: map[string][]byte{}, deferred: map[string]map[string]struct{}{},
 		heads: map[string]string{}, sections: map[string]string{}, gates: map[string]struct{}{},
+		conditional: map[string]ops.ConditionalCandidate{}, required: map[string]map[string]struct{}{},
 		candidates: map[string]ops.Candidate{}, published: map[string]struct{}{}, contexts: map[string]ops.ContextRecord{},
 		members: map[string]map[string]struct{}{}, producer: map[producerKey][]byte{}, removals: map[string][]ops.Removal{},
 		entries: map[logKey][]ops.Entry{}, tokens: map[string][]uint64{}, tables: map[string]*table{}, trust: map[string]string{},
@@ -179,6 +184,7 @@ func (st *state) clone() *state {
 		objects: copyMap(st.objects), targets: copyMap(st.targets), sources: copyMap(st.sources),
 		snapshots: copyMap(st.snapshots), layers: copyMap(st.layers), blobs: copyMap(st.blobs), deferred: copyMap(st.deferred),
 		heads: copyMap(st.heads), sections: copyMap(st.sections), gates: copyMap(st.gates),
+		conditional: copyMap(st.conditional), required: copyMap(st.required),
 		candidates: copyMap(st.candidates), published: copyMap(st.published), log: st.log[:len(st.log):len(st.log)],
 		contexts: copyMap(st.contexts), members: copyMap(st.members), producer: copyMap(st.producer),
 		removals: copyMap(st.removals), entries: copyMap(st.entries), tokens: copyMap(st.tokens), tables: copyMap(st.tables),
@@ -245,7 +251,34 @@ func (t tx) PutCandidate(c ops.Candidate) {
 	}
 }
 
+// PutConditionalCandidate adds a candidate with a condition (ops.ConditionsTx).
+func (t tx) PutConditionalCandidate(c ops.ConditionalCandidate) {
+	if _, ok := t.st.conditional[c.ID]; !ok {
+		c.ExpectedHeads = append([]ops.ExpectedHead(nil), c.ExpectedHeads...)
+		t.st.conditional[c.ID] = c
+	}
+}
+
+// DeleteConditionalCandidates removes candidates with a condition (ops.ConditionsTx).
+func (t tx) DeleteConditionalCandidates(ids []string) {
+	for _, id := range ids {
+		delete(t.st.conditional, id)
+	}
+}
+
+// DeclareRequiredHeads adds required names of a target collection (ops.ConditionsTx).
+func (t tx) DeclareRequiredHeads(collection string, names []string) {
+	set := copyMap(t.st.required[collection])
+	for _, name := range names {
+		set[name] = struct{}{}
+	}
+	t.st.required[collection] = set
+}
+
 func (t tx) Publish(p ops.Publication) {
+	if _, conditional := t.st.conditional[p.Candidate]; !conditional && len(t.st.required[p.Collection]) > 0 {
+		ops.ConditionRequired()
+	}
 	t.st.heads[p.Collection] = p.Head
 	t.st.published[p.Candidate] = struct{}{}
 	t.st.log = append(t.st.log, p)
@@ -599,6 +632,27 @@ func (v view) Gated(collection string) bool {
 func (v view) Candidate(id string) (ops.Candidate, bool) {
 	c, ok := v.st.candidates[id]
 	return c, ok
+}
+
+// ConditionalCandidate returns a candidate with a condition (ops.Conditions).
+func (v view) ConditionalCandidate(id string) (ops.ConditionalCandidate, bool) {
+	c, ok := v.st.conditional[id]
+	return c, ok
+}
+
+// ConditionalCandidates returns each candidate with a condition (ops.Conditions).
+func (v view) ConditionalCandidates() []ops.ConditionalCandidate {
+	out := make([]ops.ConditionalCandidate, 0, len(v.st.conditional))
+	for _, c := range v.st.conditional {
+		out = append(out, c)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	return out
+}
+
+// RequiredHeads returns the required names of a target collection (ops.Conditions).
+func (v view) RequiredHeads(collection string) []string {
+	return ops.Sorted(v.st.required[collection])
 }
 
 func (v view) Published(candidate string) bool {
@@ -990,6 +1044,24 @@ func (v session) Gated(collection string) bool {
 	return r.Gated(collection)
 }
 
+func (v session) ConditionalCandidate(id string) (ops.ConditionalCandidate, bool) {
+	r, done := v.read()
+	defer done()
+	return r.ConditionalCandidate(id)
+}
+
+func (v session) ConditionalCandidates() []ops.ConditionalCandidate {
+	r, done := v.read()
+	defer done()
+	return r.ConditionalCandidates()
+}
+
+func (v session) RequiredHeads(collection string) []string {
+	r, done := v.read()
+	defer done()
+	return r.RequiredHeads(collection)
+}
+
 func (v session) Candidate(id string) (ops.Candidate, bool) {
 	r, done := v.read()
 	defer done()
@@ -1218,6 +1290,9 @@ func (s *Store) Fingerprint() string {
 	}
 	for _, c := range st.candidates {
 		add("candidates", c)
+	}
+	for _, c := range st.conditional {
+		add("conditional_candidates", c)
 	}
 	for collection, head := range st.heads {
 		add("heads", collection, head)
