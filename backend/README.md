@@ -94,13 +94,27 @@ aavanam-server --storage mem --gate notes --section notes=serving \
   --policy accept=http://127.0.0.1:9001/accept --write-socket /tmp/w.sock --read-addr 127.0.0.1:8080
 ```
 
-Each other flag has the same behavior as with PostgreSQL: `--gate`, `--section`, `--policy`, `--profile`, the read listener and `--write-socket`. These rules apply:
+Each other flag has the same behavior as with PostgreSQL: `--gate`, `--require-head`, `--section`, `--policy`, `--profile`, the read listener and `--write-socket`. These rules apply:
 
 - If `AAVANAM_PG_DSN` is set, `--storage mem` is an error at start. An empty value also counts as set. Thus one run has one storage.
 - The storage in memory has no context life: a read context does not expire. It stays until the process stops. `--context-life` with `--storage mem` is an error, also with the value `0`.
 - Each write adds to the memory of the process. Do not use `--storage mem` for production data.
 
 `make check-server-mem` runs the vectors of `conformance/passing.txt` on the server with `--storage mem`. A write goes to the write socket, and a read goes to the read listener. The driver is the server built with the tag `aavanam_conform`. The command without the tag does not have the driver, and it has no setter of the store clock. The image build uses no build tag. [conformance/server-mem-skip.txt](conformance/server-mem-skip.txt) names each vector that the run does not require, with the reason. CI runs this target.
+
+## A condition on other collections
+
+A candidate can have a condition on the heads of other collections (PUB-CND-6). The service gives the condition to the validator of the policy. The request of the validator then has the field `expected_heads`, an object from a collection name to a reference or null:
+
+```json
+{"policy": "accept", "candidate": "sha256:...", "receipt": "sha256:...", "activation": null, "expected_heads": {"terms": "sha256:..."}}
+```
+
+An answer that accepts such a candidate must have the heads that the validator read, in the same form: `{"accepted": true, "heads": {"terms": "sha256:..."}}`. If the answer has no `heads`, `publish` gives `condition_mismatch`. A validator that does not know the condition gives no `heads`, so it cannot accept the candidate.
+
+With `--require-head handbook=terms`, each candidate of `handbook` needs a condition that has the name `terms` (PUB-REQ-1). The flag can occur more than one time. The store keeps the name, also if a later start does not have the flag.
+
+CAUTION: Stop each service of a release before 1.4.0 on the same database before you use `--require-head`. Such a service does not know the required names.
 
 ## Integrity check
 

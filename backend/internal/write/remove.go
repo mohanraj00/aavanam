@@ -190,7 +190,7 @@ func catalogRoots(r ops.Reader) []string {
 			}
 		}
 	}
-	for _, candidate := range r.Candidates() {
+	for _, candidate := range allCandidates(r) {
 		if !r.Published(candidate.ID) { // rule 3
 			roots = append(roots, candidate.Snapshot)
 		}
@@ -282,13 +282,16 @@ func Collect(c *ops.Call) envelope.Envelope {
 			}
 		}
 		if len(snapshots) > 0 { // action 3
-			for _, candidate := range tx.Candidates() {
+			for _, candidate := range allCandidates(tx) {
 				if _, removed := snapshots[candidate.Snapshot]; removed {
 					candidates = append(candidates, candidate.ID)
 				}
 			}
 			sort.Strings(candidates)
 			tx.DeleteCandidates(candidates)
+			if conditions, ok := tx.(ops.ConditionsTx); ok {
+				conditions.DeleteConditionalCandidates(candidates)
+			}
 		}
 		// A context whose life ended is not a read context of the store, so its record goes (CTX-LIF-5,
 		// DEV-LAY-6). The call removes no read context that is open (LIF-GC-5).

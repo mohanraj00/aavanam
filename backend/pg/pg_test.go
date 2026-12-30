@@ -89,6 +89,7 @@ func TestContentTablesRefuseUpdateAndDelete(t *testing.T) {
 		tx.PutCandidate(ops.Candidate{ID: refA, Snapshot: refA, Collection: "c", Policy: "p"})
 		tx.Publish(ops.Publication{Candidate: refA, Receipt: refB, Collection: "c", Head: refA})
 		tx.DeclareGate("c")
+		tx.(ops.ConditionsTx).DeclareRequiredHeads("c", []string{"d"})
 		tx.DeclareSection("c", "serving")
 		tx.PutProducerEntry("p", "l", ops.Entry{Sequence: 1})
 		tx.PutProducerRemoval("p", ops.Removal{Sequence: 1, Key: "k", Time: "t", Reason: "r"})
@@ -98,7 +99,7 @@ func TestContentTablesRefuseUpdateAndDelete(t *testing.T) {
 		`UPDATE objects SET canonical = 'x'`, `DELETE FROM objects`, `DELETE FROM edges`, `UPDATE payloads SET data = 'x'`,
 		`DELETE FROM payloads`, `UPDATE candidates SET policy = 'x'`, `DELETE FROM publications`, `DELETE FROM gates`,
 		`UPDATE sections SET section = 'evidence'`, `DELETE FROM producer_entries`, `UPDATE producer_removals SET reason = 'x'`,
-		`DELETE FROM candidates`, `UPDATE removals SET reason = 'x'`, `DELETE FROM removals`,
+		`DELETE FROM candidates`, `DELETE FROM conditional_candidates`, `DELETE FROM required_heads`, `UPDATE removals SET reason = 'x'`, `DELETE FROM removals`,
 	} {
 		if _, err := s.pool.Exec(context.Background(), statement); err == nil || !strings.Contains(err.Error(), "takes inserts only") {
 			t.Errorf("%s: %v", statement, err)

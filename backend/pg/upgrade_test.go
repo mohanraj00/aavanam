@@ -41,7 +41,7 @@ CREATE TRIGGER inserts_only BEFORE UPDATE OR DELETE ON payloads FOR EACH STATEME
 CREATE TRIGGER inserts_only BEFORE UPDATE OR DELETE ON candidates FOR EACH STATEMENT EXECUTE FUNCTION aavanam_inserts_only();
 DROP FUNCTION aavanam_removal_only();
 ALTER TABLE contexts DROP COLUMN expires, DROP COLUMN gone;
-DROP TABLE removals, removal_epoch;
+DROP TABLE removals, removal_epoch, conditional_candidates, required_heads;
 DELETE FROM schema_migrations WHERE version > 2;
 `
 

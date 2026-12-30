@@ -295,6 +295,54 @@ func (v view) Candidate(id string) (ops.Candidate, bool) {
 		ExpectedHead: name(expected)}, true
 }
 
+// ConditionalCandidate returns a candidate with a condition (ops.Conditions).
+func (v view) ConditionalCandidate(id string) (ops.ConditionalCandidate, bool) {
+	key, ok := raw(id)
+	if !ok {
+		return ops.ConditionalCandidate{}, false
+	}
+	found := v.conditional(` WHERE id = $1`, key)
+	if len(found) == 0 {
+		return ops.ConditionalCandidate{}, false
+	}
+	return found[0], true
+}
+
+// ConditionalCandidates returns each candidate with a condition (ops.Conditions).
+func (v view) ConditionalCandidates() []ops.ConditionalCandidate { return v.conditional(``) }
+
+func (v view) conditional(where string, args ...any) []ops.ConditionalCandidate {
+	var out []ops.ConditionalCandidate
+	v.each(func(rows pgx.Rows) error {
+		var id, snapshot, collection, policy, expected, condition []byte
+		if err := rows.Scan(&id, &snapshot, &collection, &policy, &expected, &condition); err != nil {
+			return err
+		}
+		heads, err := ops.ParseCondition(condition)
+		if err != nil {
+			return err
+		}
+		out = append(out, ops.ConditionalCandidate{Candidate: ops.Candidate{ID: name(id), Snapshot: name(snapshot),
+			Collection: string(collection), Policy: string(policy), ExpectedHead: name(expected)}, ExpectedHeads: heads})
+		return nil
+	}, `SELECT id, snapshot, collection, policy, expected_head, condition FROM conditional_candidates`+where+` ORDER BY id`, args...)
+	return out
+}
+
+// RequiredHeads returns the required names of a target collection (ops.Conditions).
+func (v view) RequiredHeads(collection string) []string {
+	var out []string
+	v.each(func(rows pgx.Rows) error {
+		var required []byte
+		if err := rows.Scan(&required); err != nil {
+			return err
+		}
+		out = append(out, string(required))
+		return nil
+	}, `SELECT name FROM required_heads WHERE sha256(collection) = sha256($1) AND collection = $1 ORDER BY name`, []byte(collection))
+	return out
+}
+
 func (v view) Published(candidate string) bool {
 	key, ok := raw(candidate)
 	return ok && v.exists(`SELECT 1 FROM publications WHERE candidate = $1`, key)
@@ -865,6 +913,28 @@ func (t tx) PutCandidate(c ops.Candidate) {
 	t.enter()
 	t.exec(`INSERT INTO candidates (id, snapshot, collection, policy, expected_head) VALUES ($1, $2, $3, $4, $5) ON CONFLICT DO NOTHING`,
 		must(c.ID), must(c.Snapshot), []byte(c.Collection), []byte(c.Policy), optional(c.ExpectedHead))
+}
+
+// PutConditionalCandidate adds a candidate with a condition (ops.ConditionsTx).
+func (t tx) PutConditionalCandidate(c ops.ConditionalCandidate) {
+	t.enter()
+	t.exec(`INSERT INTO conditional_candidates (id, snapshot, collection, policy, expected_head, condition)
+		VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT DO NOTHING`, must(c.ID), must(c.Snapshot), []byte(c.Collection), []byte(c.Policy),
+		optional(c.ExpectedHead), ops.ConditionText(c.ExpectedHeads))
+}
+
+// DeleteConditionalCandidates removes candidates with a condition (ops.ConditionsTx).
+func (t tx) DeleteConditionalCandidates(ids []string) {
+	if len(ids) > 0 {
+		t.exec(`DELETE FROM conditional_candidates WHERE id = ANY($1::bytea[])`, raws(ids))
+	}
+}
+
+// DeclareRequiredHeads adds required names of a target collection (ops.ConditionsTx).
+func (t tx) DeclareRequiredHeads(collection string, names []string) {
+	for _, required := range names {
+		t.exec(`INSERT INTO required_heads (collection, name) VALUES ($1, $2) ON CONFLICT DO NOTHING`, []byte(collection), []byte(required))
+	}
 }
 
 func (t tx) Publish(p ops.Publication) {

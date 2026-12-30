@@ -48,6 +48,80 @@ func optionalRef(b []byte) string {
 	return refOf(b)
 }
 
+// The candidates with a condition and the required names have tables of their own, so a program of an earlier
+// release cannot publish such a candidate without the comparison of the heads (MIG-STG-8).
+const conditionalTable = `CREATE TABLE IF NOT EXISTS main.conditional_candidates (
+	id BLOB PRIMARY KEY, snapshot BLOB NOT NULL, collection BLOB NOT NULL,
+	policy BLOB NOT NULL, expected_head BLOB, condition BLOB NOT NULL) WITHOUT ROWID`
+
+const requiredTable = `CREATE TABLE IF NOT EXISTS main.required_heads (
+	collection BLOB NOT NULL, name BLOB NOT NULL, PRIMARY KEY (collection, name)) WITHOUT ROWID`
+
+// ConditionalCandidate returns a candidate with a condition (ops.Conditions).
+func (v view) ConditionalCandidate(id string) (ops.ConditionalCandidate, bool) {
+	found := v.conditional(" WHERE id = ?", key(id))
+	if len(found) == 0 {
+		return ops.ConditionalCandidate{}, false
+	}
+	return found[0], true
+}
+
+// ConditionalCandidates returns each candidate with a condition (ops.Conditions).
+func (v view) ConditionalCandidates() []ops.ConditionalCandidate { return v.conditional("") }
+
+func (v view) conditional(where string, args ...any) []ops.ConditionalCandidate {
+	if !v.hasCatalogTable("conditional_candidates") {
+		return nil
+	}
+	rows, err := v.q.QueryContext(v.ctx, `SELECT id, snapshot, collection, policy, expected_head, condition
+		FROM main.conditional_candidates`+where+` ORDER BY id`, args...)
+	if err != nil {
+		ops.Raise(err)
+	}
+	defer rows.Close()
+	var found []ops.ConditionalCandidate
+	for rows.Next() {
+		var id, snapshot, collection, policy, expected, condition []byte
+		if err := rows.Scan(&id, &snapshot, &collection, &policy, &expected, &condition); err != nil {
+			ops.Raise(err)
+		}
+		heads, err := ops.ParseCondition(condition)
+		if err != nil {
+			ops.Raise(err)
+		}
+		found = append(found, ops.ConditionalCandidate{Candidate: ops.Candidate{ID: refOf(id), Snapshot: refOf(snapshot),
+			Collection: string(collection), Policy: string(policy), ExpectedHead: optionalRef(expected)}, ExpectedHeads: heads})
+	}
+	if err := rows.Err(); err != nil {
+		ops.Raise(err)
+	}
+	return found
+}
+
+// RequiredHeads returns the required names of a target collection (ops.Conditions).
+func (v view) RequiredHeads(collection string) []string {
+	if !v.hasCatalogTable("required_heads") {
+		return nil
+	}
+	rows, err := v.q.QueryContext(v.ctx, `SELECT name FROM main.required_heads WHERE collection = ? ORDER BY name`, []byte(collection))
+	if err != nil {
+		ops.Raise(err)
+	}
+	defer rows.Close()
+	var names []string
+	for rows.Next() {
+		var name []byte
+		if err := rows.Scan(&name); err != nil {
+			ops.Raise(err)
+		}
+		names = append(names, string(name))
+	}
+	if err := rows.Err(); err != nil {
+		ops.Raise(err)
+	}
+	return names
+}
+
 func (v view) Candidates() []ops.Candidate {
 	return v.candidates("")
 }
@@ -171,6 +245,35 @@ func (t tx) PutCandidate(c ops.Candidate) {
 	t.exec(candidateTable)
 	t.exec(`INSERT INTO main.candidates (id, snapshot, collection, policy, expected_head) VALUES (?, ?, ?, ?, ?)`,
 		key(c.ID), key(c.Snapshot), []byte(c.Collection), []byte(c.Policy), optionalKey(c.ExpectedHead))
+}
+
+// PutConditionalCandidate adds a candidate with a condition (ops.ConditionsTx).
+func (t tx) PutConditionalCandidate(c ops.ConditionalCandidate) {
+	if t.s.role != "output" {
+		ops.Raise(errNoCatalog)
+	}
+	t.exec(conditionalTable)
+	t.exec(`INSERT INTO main.conditional_candidates (id, snapshot, collection, policy, expected_head, condition) VALUES (?, ?, ?, ?, ?, ?)`,
+		key(c.ID), key(c.Snapshot), []byte(c.Collection), []byte(c.Policy), optionalKey(c.ExpectedHead), ops.ConditionText(c.ExpectedHeads))
+}
+
+// DeleteConditionalCandidates removes candidates with a condition (ops.ConditionsTx).
+func (t tx) DeleteConditionalCandidates(ids []string) {
+	if len(ids) > 0 && t.hasCatalogTable("conditional_candidates") {
+		t.exec(`DELETE FROM main.conditional_candidates WHERE id IN (SELECT unhex(value) FROM json_each(?))`, hexList(ids))
+	}
+}
+
+// DeclareRequiredHeads adds required names of a target collection (ops.ConditionsTx). A device store has no
+// catalog and refuses each publication (BUN-IMP-6), so the declaration has no effect there.
+func (t tx) DeclareRequiredHeads(collection string, names []string) {
+	if t.s.role != "output" {
+		return
+	}
+	t.exec(requiredTable)
+	for _, name := range names {
+		t.exec(`INSERT OR IGNORE INTO main.required_heads (collection, name) VALUES (?, ?)`, []byte(collection), []byte(name))
+	}
 }
 
 // DeleteCandidates removes rows of the output catalog. The publication records stay (PUB-LOG-2).

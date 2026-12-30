@@ -3,6 +3,7 @@ package api_test
 import (
 	"context"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -95,5 +96,49 @@ func TestHTTPValidator(t *testing.T) {
 		if _, err := api.HTTPValidator("pol", address, 0); err == nil {
 			t.Errorf("the address %q is not an address of a validator", address)
 		}
+	}
+}
+
+// PUB-RCP-5: the request has the condition, and the answer has the heads that the validator read.
+func TestHTTPHeadsValidator(t *testing.T) {
+	var got, answer string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		got = string(body)
+		_, _ = w.Write([]byte(answer))
+	}))
+	defer server.Close()
+	validate, err := api.HTTPHeadsValidator("pol", server.URL, 5*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref := "sha256:" + strings.Repeat("a", 64)
+	condition := map[string]string{"b": "", "a": ref}
+	for _, c := range []struct {
+		answer string
+		want   ops.Decision
+		heads  map[string]string
+	}{
+		{`{"accepted":true,"heads":{"a":"` + ref + `","b":null}}`, ops.Accepted, condition},
+		{`{"accepted":true}`, ops.Accepted, nil},
+		{`{"accepted":true,"heads":null}`, ops.Accepted, nil},
+		{`{"accepted":true,"heads":{}}`, ops.Accepted, nil},
+		{`{"accepted":false,"heads":{"b":null}}`, ops.Rejected, nil},
+		{`{"accepted":true,"heads":["b"]}`, ops.NoAnswer, nil},
+		{`{"accepted":true,"heads":{"b":""}}`, ops.NoAnswer, nil},
+		{`{"accepted":true,"heads":{"b":null,"b":null}}`, ops.NoAnswer, nil},
+	} {
+		answer = c.answer
+		decision, heads := validate(context.Background(), "sha256:c", "sha256:r", "", condition)
+		if decision != c.want || !maps.Equal(heads, c.heads) {
+			t.Errorf("%s: the decision is %d with the heads %v", c.answer, decision, heads)
+		}
+	}
+	if want := `{"activation":null,"candidate":"sha256:c","expected_heads":{"a":"` + ref + `","b":null},"policy":"pol","receipt":"sha256:r"}`; got != want {
+		t.Errorf("the request of a validator:\n got  %s\n want %s", got, want)
+	}
+	answer = `{"accepted":true}`
+	if validate(context.Background(), "sha256:c", "sha256:r", "", nil); strings.Contains(got, "expected_heads") {
+		t.Errorf("a candidate without a condition: %s", got)
 	}
 }

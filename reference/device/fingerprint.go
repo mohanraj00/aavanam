@@ -26,6 +26,8 @@ func (s *Store) Fingerprint() string {
 	catalog := []query{
 		{"candidates", `SELECT id, snapshot, json_array(hex(collection), hex(policy), hex(expected_head))
 			FROM main.candidates`},
+		{"conditional_candidates", `SELECT id, snapshot, json_array(hex(collection), hex(policy), hex(expected_head), hex(condition))
+			FROM main.conditional_candidates`},
 		{"publications", `SELECT candidate, seq, json_array(hex(receipt), hex(activation), hex(collection),
 			hex(previous_head), hex(head)) FROM main.publications`},
 	}

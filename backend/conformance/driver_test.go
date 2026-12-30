@@ -10,8 +10,9 @@ import (
 // script is a store that records its calls and asks the validator for each `publish`.
 type script struct {
 	Null
-	calls []string
-	asked Decision
+	calls            []string
+	asked            Decision
+	condition, heads json.RawMessage
 }
 
 func (s *script) Reset() error { s.calls = append(s.calls, "reset"); return nil }
@@ -20,11 +21,11 @@ func (s *script) Call(store string, operation, request json.RawMessage, validate
 	s.calls = append(s.calls, "call "+store+" "+string(operation)+" "+string(request))
 	switch string(operation) {
 	case `"publish"`:
-		d, err := validate(json.RawMessage(`"p"`), json.RawMessage(`"k"`), json.RawMessage(`"r"`), nil)
+		d, heads, err := validate(json.RawMessage(`"p"`), json.RawMessage(`"k"`), json.RawMessage(`"r"`), nil, s.condition)
 		if err != nil {
 			return nil, err
 		}
-		s.asked = d
+		s.asked, s.heads = d, heads
 	case `"broken"`:
 		return nil, errors.New("no such store")
 	}
@@ -87,6 +88,22 @@ func TestServeAsksTheValidator(t *testing.T) {
 	// An answer with no decision is an error, not a rejection and not an acceptance.
 	lines := serve(t, &script{}, `{"cmd":"call","store":"writer","op":"publish","request":{}}`+"\n"+`{}`+"\n")
 	if len(lines) != 3 || !strings.HasPrefix(lines[2], `{"error":`) {
+		t.Fatalf("lines %q", lines)
+	}
+}
+
+// The validator call has the condition of the candidate, and the answer has the heads (PUB-RCP-5).
+func TestServeGivesTheCondition(t *testing.T) {
+	s := &script{condition: json.RawMessage(`{"c":null}`)}
+	lines := serve(t, s, `{"cmd":"call","store":"writer","op":"publish","request":{}}`+"\n"+`{"accepted":true,"heads":{"c":null}}`+"\n")
+	if len(lines) != 3 || lines[1] != `{"validate":{"policy":"p","candidate":"k","receipt":"r","activation":null,"expected_heads":{"c":null}}}` {
+		t.Fatalf("lines %q", lines)
+	}
+	if s.asked != Accepted || string(s.heads) != `{"c":null}` {
+		t.Fatalf("decision %d with the heads %s", s.asked, s.heads)
+	}
+	lines = serve(t, s, `{"cmd":"require_heads","collection":"c","names":["d"]}`) // the script keeps no required names
+	if len(lines) != 2 || !strings.HasPrefix(lines[1], `{"error":`) {
 		t.Fatalf("lines %q", lines)
 	}
 }
