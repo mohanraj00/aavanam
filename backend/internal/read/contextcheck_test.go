@@ -5,6 +5,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -268,6 +270,18 @@ func TestContextEndsDuringTheCheck(t *testing.T) {
 	want(t, "the listing", c.listing(context.Background()), "failed:context_expired")
 }
 
+// A context that ends during a check that passes also has no outcome (CTX-CHK-5).
+func TestContextEndsDuringACheckThatPasses(t *testing.T) {
+	c := newChecked(t, 3)
+	var once sync.Once
+	c.counts.before = func() {
+		once.Do(func() {
+			c.storage.Session(context.Background()).Update(func(tx ops.Tx) { tx.DeleteContexts([]string{c.id}) })
+		})
+	}
+	want(t, "the listing", c.listing(context.Background()), "failed:context_expired")
+}
+
 // read_many reads each part for the full list, and it reads the bytes only for a request that returns them
 // (CRD-MANY-3, CRD-MANY-4).
 func TestReadManyReads(t *testing.T) {
@@ -285,6 +299,34 @@ func TestReadManyReads(t *testing.T) {
 		if single, lists := c.counts.single.Load(), c.counts.lists.Load(); single != 0 || lists > 5 || c.counts.blobs.Load() != blobs {
 			t.Errorf("descriptors_only %v: %d single reads, %d list reads, %d payloads", only, single, lists, c.counts.blobs.Load())
 		}
+	}
+}
+
+// The descriptor sum counts each entry, and its limit stops the operation before the store reads the bytes (CRD-MANY-4).
+func TestReadManyDescriptorLimit(t *testing.T) {
+	c := newChecked(t, 1)
+	data := []byte("page 0\n")
+	note := func(size int) object { // an artifact whose canonical descriptor has `size` bytes
+		out := object{"descriptor_profile": "aavanam/base/v1", "kind": "artifact", "artifact_type": "sample/document/v1", "logical_id": "",
+			"payload": object{"digest": jsontext.Digest(data), "media_type": "text/plain", "size": len(data)}}
+		text, err := json.Marshal(out)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out["logical_id"] = strings.Repeat("n", size-len(text))
+		return out
+	}
+	notes := c.put([][]byte{data}, note(ops.ReadManyMaxDescriptorBytes/16), note(1024))
+	set := c.put(nil, object{"kind": "binding-set", "bindings": object{"large": notes[0], "small": notes[1]}})
+	c.id = c.context(c.put(nil, object{"kind": "snapshot", "collection": "d", "units": c.put(nil, object{"kind": "knowledge-unit", "binding_set": set[0]})})[0])
+	full := slices.Repeat(notes[:1], 16)
+	for _, only := range []bool{true, false} {
+		c.counts.blobs.Store(0)
+		want(t, "a sum above the limit", c.call("read_many", object{"context": c.id, "refs": append(slices.Clone(full), notes[1]), "descriptors_only": only}), "failed:incomplete_result")
+		if got := c.counts.blobs.Load(); got != 0 {
+			t.Errorf("the refused call read %d payloads", got)
+		}
+		want(t, "a sum at the limit", c.call("read_many", object{"context": c.id, "refs": full, "descriptors_only": only}), "ok")
 	}
 }
 

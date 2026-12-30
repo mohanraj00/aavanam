@@ -72,6 +72,7 @@ A server can stop an operation before the result is complete, if the complete re
 | `max_result_bytes` | The limit of NET-LIM-3, an integer, from `api_minor` 3. The field is absent if the server does not declare the limit |
 | `read_many_max_refs` | Limit 1 of CRD-MANY-4, the integer 1000, from `api_minor` 4 |
 | `read_many_max_payload_bytes` | Limit 2 of CRD-MANY-4, the integer 16777216, from `api_minor` 4 |
+| `read_many_max_descriptor_bytes` | Limit 3 of CRD-MANY-4, the integer 16777216, from `api_minor` 4 |
 
 **NET-VER-2.** A compatible change increments `api_minor`. The compatible changes are a new operation in NET-SCP-1, a new field of the description, a new field of an envelope or of an item, and a new reason code with a status of the status table. A compatible change does not change the path prefix `/v1`.
 
