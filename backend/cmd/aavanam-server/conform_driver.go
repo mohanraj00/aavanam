@@ -62,6 +62,7 @@ type served struct {
 
 	profiles []string
 	gates    []string
+	required [][2]string
 	sections [][2]string
 	policies []string
 
@@ -128,6 +129,9 @@ func (s *served) running() error {
 	for _, gate := range s.gates {
 		args = append(args, "--gate", gate)
 	}
+	for _, required := range s.required {
+		args = append(args, "--require-head", required[0]+"="+required[1])
+	}
 	for _, section := range s.sections {
 		args = append(args, "--section", section[0]+"="+section[1])
 	}
@@ -152,7 +156,7 @@ func (s *served) running() error {
 // fresh stops the service and makes an empty store with no policy, gate or section.
 func (s *served) fresh(profiles []string) {
 	s.stop()
-	s.profiles, s.gates, s.sections, s.policies = profiles, nil, nil, nil
+	s.profiles, s.gates, s.required, s.sections, s.policies = profiles, nil, nil, nil, nil
 	s.storage = memstore.New()
 }
 
@@ -209,6 +213,21 @@ func (s *served) Gate(collection json.RawMessage) error {
 		return err
 	}
 	s.gates = append(s.gates, name)
+	return nil
+}
+
+// RequireHeads declares required names with the flag --require-head (conformance.HeadsRequirer).
+func (s *served) RequireHeads(collection, names json.RawMessage) error {
+	target, required, err := conformance.RequiredNames(collection, names)
+	if err != nil {
+		return err
+	}
+	if err := s.configure(); err != nil {
+		return err
+	}
+	for _, name := range required {
+		s.required = append(s.required, [2]string{target, name})
+	}
 	return nil
 }
 
@@ -284,6 +303,7 @@ func (s *served) Call(store string, operation, request json.RawMessage, validate
 func (s *served) decide(w http.ResponseWriter, r *http.Request) {
 	var call struct {
 		Policy, Candidate, Receipt, Activation json.RawMessage
+		ExpectedHeads                          json.RawMessage `json:"expected_heads"`
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&call); err != nil {
 		http.Error(w, "the body is not a validator call", http.StatusBadRequest)
@@ -295,12 +315,15 @@ func (s *served) decide(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "no call is in progress", http.StatusServiceUnavailable)
 		return
 	}
-	decision, err := s.validate(call.Policy, call.Candidate, call.Receipt, call.Activation)
+	decision, heads, err := s.validate(call.Policy, call.Candidate, call.Receipt, call.Activation, call.ExpectedHeads)
 	switch {
 	case err != nil:
 		s.failure = err
 	case decision == conformance.Accepted:
-		_, _ = w.Write([]byte(`{"accepted":true}`))
+		if len(heads) == 0 {
+			heads = json.RawMessage("null")
+		}
+		_, _ = fmt.Fprintf(w, `{"accepted":true,"heads":%s}`, heads)
 		return
 	case decision == conformance.Rejected:
 		_, _ = w.Write([]byte(`{"accepted":false}`))

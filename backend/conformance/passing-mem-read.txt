@@ -109,9 +109,12 @@ devices/import-read-ok
 devices/import-statement-field-refused
 devices/lock-capability-refused
 devices/lock-ok
+devices/output-heads-moved
+devices/output-heads-ok
 devices/output-put-inherited-ok
 devices/output-ref-missing
 devices/output-ref-ok
+devices/output-req-no-condition
 devices/raw-deep-manifest-refused
 devices/raw-delta-update-ok
 devices/raw-digest-refused
@@ -311,6 +314,8 @@ lifecycle/changes-unknown-field
 lifecycle/changes-unknown-kind
 lifecycle/changes-unknown-ref
 lifecycle/gc-candidate-removed
+lifecycle/gc-heads-candidate-ok
+lifecycle/gc-heads-candidate-removed
 lifecycle/gc-open-context-ok
 lifecycle/gc-output-refused
 lifecycle/gc-removed-snapshot

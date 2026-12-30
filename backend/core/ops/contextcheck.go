@@ -46,13 +46,9 @@ func Intact(read func()) (ok bool) {
 	return true
 }
 
-// StillOpen stops the call with `context_expired` if an update ended the context while the call ran
-// (CTX-LIF-4). Then an absent member is a removed object, and not a damaged store.
-func (rc *ReadContext) StillOpen() {
-	if _, ok := rc.call.S.Context(rc.ID); !ok {
-		Fail("context_expired")
-	}
-}
+// StillOpen stops the call with `context_expired` if the context ended while the call ran, by an update or at the
+// end of its life (CTX-LIF-2). Then an absent member is a removed object, and not a damaged store.
+func (rc *ReadContext) StillOpen() { rc.call.openRecord(rc.ID) }
 
 // Check makes the check of the stored descriptors of the read context, one time for each context while the
 // store is open (CTX-CHK-3, CTX-CHK-5). If the check fails, it stops the call with `descriptor_mismatch`. Calls

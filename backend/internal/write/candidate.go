@@ -34,15 +34,85 @@ func head(r ops.Reader, collection string) string {
 	return r.Heads([]string{collection})[collection]
 }
 
-// CreateCandidate is the operation `create_candidate` (PUB-CND-1 to PUB-CND-5). A candidate is a catalog
+// isCondition is the form test of `expected_heads`. An empty object gives `field_count` (PUB-CND-6). The field
+// is the first field of the request form, so this outcome comes before each `field_type`.
+func isCondition(v jsontext.Value) bool {
+	if v.Kind == jsontext.Object && len(v.Obj) == 0 {
+		ops.Fail("field_count")
+	}
+	return ops.IsCondition(v)
+}
+
+// candidateOf returns a candidate record, with or without a condition. A `gc_collect` of an earlier release does
+// not read a candidate with a condition, so it can remove the snapshot. Then the candidate is not in the catalog
+// (MIG-STG-8).
+func candidateOf(r ops.Reader, id string) (ops.ConditionalCandidate, bool) {
+	if c, has := r.Candidate(id); has {
+		return ops.ConditionalCandidate{Candidate: c}, true
+	}
+	if conditions, ok := r.(ops.Conditions); ok {
+		if c, has := conditions.ConditionalCandidate(id); has {
+			_, _, kept := r.Object(c.Snapshot)
+			return c, kept
+		}
+	}
+	return ops.ConditionalCandidate{}, false
+}
+
+// allCandidates returns each candidate of the catalog, with or without a condition.
+func allCandidates(r ops.Reader) []ops.Candidate {
+	out := r.Candidates()
+	if conditions, ok := r.(ops.Conditions); ok {
+		for _, c := range conditions.ConditionalCandidates() {
+			out = append(out, c.Candidate)
+		}
+	}
+	return out
+}
+
+// headsMoved tells if a head of the condition is not the current head of its collection (PUB-CND-8, PUB-HED-7).
+func headsMoved(r ops.Reader, condition []ops.ExpectedHead) bool {
+	if len(condition) == 0 {
+		return false
+	}
+	names := make([]string, len(condition))
+	for i, h := range condition {
+		names[i] = h.Collection
+	}
+	heads := r.Heads(names)
+	for _, h := range condition {
+		if heads[h.Collection] != h.Head {
+			return true
+		}
+	}
+	return false
+}
+
+// collectionsOf returns the target collection and then each other collection of the condition.
+func collectionsOf(target string, condition []ops.ExpectedHead) []string {
+	out := []string{target}
+	for _, h := range condition {
+		if h.Collection != target {
+			out = append(out, h.Collection)
+		}
+	}
+	return out
+}
+
+// CreateCandidate is the operation `create_candidate` (PUB-CND-1 to PUB-CND-8). A candidate is a catalog
 // record. The store does not run a check and does not read its outcome.
 func CreateCandidate(c *ops.Call) envelope.Envelope {
-	c.Strict([]ops.Field{ops.Req("snapshot", ops.IsRef), ops.Opt("checks", ops.ListOf(ops.IsRef, true)),
+	c.Strict([]ops.Field{ops.Opt("expected_heads", isCondition), ops.Req("snapshot", ops.IsRef), ops.Opt("checks", ops.ListOf(ops.IsRef, true)),
 		ops.Req("policy", ops.IsStr), ops.Req("expected_head", isHead)}, []string{"checks"}, nil) // PUB-CND-1
 	snapshot, _ := c.Request.Get("snapshot")
 	list, _ := c.Request.Get("checks")
 	policy, _ := c.Request.Get("policy")
 	expected, _ := c.Request.Get("expected_head")
+	conditionValue, conditional := c.Request.Get("expected_heads")
+	condition := ops.HeadsOf(conditionValue)
+	if _, keeps := c.S.(ops.Conditions); conditional && !keeps {
+		ops.Fail("capability_unavailable") // the storage does not keep a condition
+	}
 	checks := ops.Strings(list)
 	sort.Strings(checks)
 	one := func(status string, reasons []envelope.Reason) envelope.Envelope {
@@ -81,25 +151,38 @@ func CreateCandidate(c *ops.Call) envelope.Envelope {
 		return one("incompatible", each("check_outside_snapshot", outside))
 	}
 
-	identity := canon.Revision(jsontext.O(jsontext.M("format", jsontext.S("aavanam-candidate/v1")), jsontext.M("snapshot", snapshot),
-		jsontext.M("checks", jsontext.Strings(checks)), jsontext.M("policy", policy), jsontext.M("expected_head", expected))) // PUB-CND-3
+	record := []jsontext.Member{jsontext.M("format", jsontext.S("aavanam-candidate/v1")), jsontext.M("snapshot", snapshot),
+		jsontext.M("checks", jsontext.Strings(checks)), jsontext.M("policy", policy), jsontext.M("expected_head", expected)} // PUB-CND-3
+	if conditional {
+		record = append(record, jsontext.M("expected_heads", conditionValue)) // PUB-CND-7
+	}
+	identity := canon.Revision(jsontext.O(record...))
 	desc, _ := c.Descriptor(snapshot.Str)
 	name, _ := desc.Get("collection")
-	moved := false
+	moved := ""
 	c.S.Update(func(tx ops.Tx) {
-		tx.LockCollections([]string{name.Str})
-		if _, has := tx.Candidate(identity); has { // step 5, PUB-CND-4
+		moved = ""
+		tx.LockCollections(collectionsOf(name.Str, condition))
+		if _, has := candidateOf(tx, identity); has { // step 5, PUB-CND-4
 			return
 		}
 		if head(tx, name.Str) != expected.Str { // step 6
-			moved = true
+			moved = "head_moved"
 			return
 		}
-		tx.PutCandidate(ops.Candidate{ID: identity, Snapshot: snapshot.Str, Collection: name.Str, Policy: policy.Str,
-			ExpectedHead: expected.Str})
+		if headsMoved(tx, condition) { // step 7, PUB-CND-8
+			moved = "other_head_moved"
+			return
+		}
+		candidate := ops.Candidate{ID: identity, Snapshot: snapshot.Str, Collection: name.Str, Policy: policy.Str, ExpectedHead: expected.Str}
+		if conditional {
+			tx.(ops.ConditionsTx).PutConditionalCandidate(ops.ConditionalCandidate{Candidate: candidate, ExpectedHeads: condition})
+			return
+		}
+		tx.PutCandidate(candidate)
 	})
-	if moved {
-		return one("incompatible", []envelope.Reason{envelope.R("head_moved")})
+	if moved != "" {
+		return one("incompatible", []envelope.Reason{envelope.R(moved)})
 	}
 	return c.Result([]envelope.Item{envelope.OK(jsontext.M("candidate", jsontext.S(identity)), jsontext.M("collection", name))})
 }

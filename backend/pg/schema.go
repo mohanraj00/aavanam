@@ -212,13 +212,30 @@ CREATE TRIGGER inserts_only BEFORE UPDATE OR DELETE ON objects FOR EACH STATEMEN
 CREATE TRIGGER inserts_only BEFORE UPDATE OR DELETE ON edges FOR EACH STATEMENT EXECUTE FUNCTION aavanam_removal_only();
 CREATE TRIGGER inserts_only BEFORE UPDATE OR DELETE ON payloads FOR EACH STATEMENT EXECUTE FUNCTION aavanam_removal_only();
 CREATE TRIGGER inserts_only BEFORE UPDATE OR DELETE ON candidates FOR EACH STATEMENT EXECUTE FUNCTION aavanam_removal_only();
+`, `
+-- A candidate with a condition on the heads of other collections (PUB-CND-6). It is not in ` + "`candidates`" + `, so a
+-- program of an earlier version that has the database open cannot publish it (MIG-STG-8). ` + "`condition`" + ` is the
+-- canonical JSON text of the condition.
+CREATE TABLE conditional_candidates (
+    id bytea PRIMARY KEY,
+    snapshot bytea NOT NULL,
+    collection bytea NOT NULL,
+    policy bytea NOT NULL,
+    expected_head bytea,
+    condition bytea NOT NULL
+);
+CREATE TRIGGER inserts_only BEFORE UPDATE OR DELETE ON conditional_candidates FOR EACH STATEMENT EXECUTE FUNCTION aavanam_removal_only();
+-- The required names of a target collection (PUB-REQ-1).
+CREATE TABLE required_heads (collection bytea NOT NULL, name bytea NOT NULL);
+CREATE UNIQUE INDEX required_heads_key ON required_heads ((sha256(collection)), (sha256(name)));
+CREATE TRIGGER inserts_only BEFORE UPDATE OR DELETE ON required_heads FOR EACH STATEMENT EXECUTE FUNCTION aavanam_inserts_only();
 `}
 
 // tables has each table of the schema that has rows of a store, for the reset of the conformance driver.
 // The one row of `removal_epoch` stays: a reset does not make the epoch go back.
 var tables = []string{"objects", "edges", "payloads", "deferred", "candidates", "heads", "publications", "gates", "sections",
 	"collection_locks", "contexts", "closures", "text_tokens", "table_heads", "table_rows", "producer_objects",
-	"producer_entries", "producer_removals", "removals"}
+	"producer_entries", "producer_removals", "removals", "conditional_candidates", "required_heads"}
 
 // migrationLock is the key of the advisory lock that one migration run has.
 const migrationLock = 0x61617661_6e616d00
