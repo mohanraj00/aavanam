@@ -71,8 +71,9 @@ func TestHTTPValidator(t *testing.T) {
 			time.Sleep(600 * time.Millisecond)
 			_, _ = w.Write([]byte(`{"accepted":true}`))
 		}, ops.NoAnswer},
-		"a closed connection":  {func(w http.ResponseWriter) { panic(http.ErrAbortHandler) }, ops.NoAnswer},
-		"accepted with spaces": {text(" {\n\"accepted\" : true } "), ops.Accepted},
+		"a closed connection":                           {func(w http.ResponseWriter) { panic(http.ErrAbortHandler) }, ops.NoAnswer},
+		"accepted with a field heads of an application": {text(`{"accepted":true,"heads":"metadata"}`), ops.Accepted},
+		"accepted with spaces":                          {text(" {\n\"accepted\" : true } "), ops.Accepted},
 	} {
 		set(c.answer)
 		if decision := validate(context.Background(), "sha256:c", "sha256:r", ""); decision != c.want {
@@ -125,6 +126,7 @@ func TestHTTPHeadsValidator(t *testing.T) {
 		{`{"accepted":true,"heads":{}}`, ops.Accepted, nil},
 		{`{"accepted":false,"heads":{"b":null}}`, ops.Rejected, nil},
 		{`{"accepted":true,"heads":["b"]}`, ops.NoAnswer, nil},
+		{`{"accepted":true,"heads":"metadata"}`, ops.NoAnswer, nil},
 		{`{"accepted":true,"heads":{"b":""}}`, ops.NoAnswer, nil},
 		{`{"accepted":true,"heads":{"b":null,"b":null}}`, ops.NoAnswer, nil},
 	} {

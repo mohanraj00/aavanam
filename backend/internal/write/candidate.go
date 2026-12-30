@@ -43,13 +43,18 @@ func isCondition(v jsontext.Value) bool {
 	return ops.IsCondition(v)
 }
 
-// candidateOf returns a candidate record, with or without a condition.
+// candidateOf returns a candidate record, with or without a condition. A `gc_collect` of an earlier release does
+// not read a candidate with a condition, so it can remove the snapshot. Then the candidate is not in the catalog
+// (MIG-STG-8).
 func candidateOf(r ops.Reader, id string) (ops.ConditionalCandidate, bool) {
 	if c, has := r.Candidate(id); has {
 		return ops.ConditionalCandidate{Candidate: c}, true
 	}
 	if conditions, ok := r.(ops.Conditions); ok {
-		return conditions.ConditionalCandidate(id)
+		if c, has := conditions.ConditionalCandidate(id); has {
+			_, _, kept := r.Object(c.Snapshot)
+			return c, kept
+		}
 	}
 	return ops.ConditionalCandidate{}, false
 }

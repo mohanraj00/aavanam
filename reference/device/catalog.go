@@ -293,6 +293,11 @@ func (t tx) Publish(p ops.Publication) {
 	if t.s.role != "output" {
 		ops.Raise(errNoCatalog)
 	}
+	if len(t.RequiredHeads(p.Collection)) > 0 {
+		if _, conditional := t.ConditionalCandidate(p.Candidate); !conditional {
+			ops.ConditionRequired()
+		}
+	}
 	t.exec(publicationTable)
 	t.exec(`CREATE INDEX IF NOT EXISTS main.publications_collection ON publications (collection, seq)`)
 	// The new publication is also the new head. Both become visible at the commit (PUB-HED-3).

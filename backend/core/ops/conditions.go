@@ -6,6 +6,7 @@ import (
 	"sort"
 
 	"github.com/mohanraj00/aavanam/backend/core/canon"
+	"github.com/mohanraj00/aavanam/backend/core/envelope"
 	"github.com/mohanraj00/aavanam/backend/core/jsontext"
 )
 
@@ -25,6 +26,8 @@ type ConditionalCandidate struct {
 // Conditions is an optional part of a Reader: the candidates with a condition and the required names.
 // Reader.Candidate and Reader.Candidates do not give such a candidate. Thus code that does not know a
 // condition cannot publish the candidate without the comparison of the heads (MIG-STG-8).
+//
+// A storage that wraps a different storage gives the two optional parts of that storage too.
 type Conditions interface {
 	// ConditionalCandidate returns a candidate with a condition.
 	ConditionalCandidate(id string) (ConditionalCandidate, bool)
@@ -36,6 +39,9 @@ type Conditions interface {
 
 // ConditionsTx is the optional part of a Tx that writes the records of Conditions. A storage with Conditions
 // in its Session has ConditionsTx in its Tx.
+//
+// Tx.Publish of such a storage calls ConditionRequired if the target collection has required names and the
+// candidate has no condition. Thus a caller that does not see the optional parts cannot publish it.
 type ConditionsTx interface {
 	Conditions
 	PutConditionalCandidate(c ConditionalCandidate)
@@ -43,6 +49,11 @@ type ConditionsTx interface {
 	DeleteConditionalCandidates(ids []string)
 	// DeclareRequiredHeads adds the names to the required names of a target collection (PUB-REQ-2).
 	DeclareRequiredHeads(collection string, names []string)
+}
+
+// ConditionRequired stops an update with the reason `condition_required` (PUB-REQ-3). It does not return.
+func ConditionRequired() {
+	FailWith("incompatible", envelope.R("condition_required"))
 }
 
 // ConditionText returns the canonical JSON text of a condition, the form of PUB-CND-7.
@@ -72,13 +83,14 @@ func ParseCondition(text []byte) ([]ExpectedHead, error) {
 	return HeadsOf(value), nil
 }
 
-// IsCondition tells if the value has the form of a condition. An empty object has the form (PUB-CND-6).
+// IsCondition tells if the value has the form of a condition: each key agrees with I-JSON, and each value is a
+// reference or null. An empty object has the form (PUB-CND-6).
 func IsCondition(v jsontext.Value) bool {
 	if v.Kind != jsontext.Object {
 		return false
 	}
 	for _, m := range v.Obj {
-		if m.Val.Kind != jsontext.Null && !IsRef(m.Val) {
+		if !jsontext.ValidString(m.Key) || m.Val.Kind != jsontext.Null && !IsRef(m.Val) {
 			return false
 		}
 	}

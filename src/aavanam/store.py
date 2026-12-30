@@ -815,7 +815,13 @@ class Store:
         if self.called:
             raise ValueError('declare required names before the first call of this open (PUB-REQ-1)')
         with self.mutex:
-            self.db.executemany('INSERT OR IGNORE INTO required_heads VALUES (?, ?)', [(collection, n) for n in names])
+            self.db.execute('BEGIN IMMEDIATE')  # a different open sees each name of the declaration, or none
+            try:
+                self.db.executemany('INSERT OR IGNORE INTO required_heads VALUES (?, ?)', [(collection, n) for n in names])
+                self.db.execute('COMMIT')
+            except BaseException:
+                self.rollback()
+                raise
 
     def required_heads(self, collection: str) -> set[str]:
         return {n for (n,) in self.db.execute('SELECT name FROM required_heads WHERE collection = ?', (collection,))}

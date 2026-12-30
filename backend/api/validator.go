@@ -33,12 +33,12 @@ const answerLimit = 1 << 16
 // This validator does not know a condition, so `publish` gives `condition_mismatch` for a candidate with a
 // condition. HTTPHeadsValidator knows it.
 func HTTPValidator(policy, address string, deadline time.Duration) (ops.Validator, error) {
-	validate, err := HTTPHeadsValidator(policy, address, deadline)
+	ask, err := asker(policy, address, deadline)
 	if err != nil {
 		return nil, err
 	}
 	return func(ctx context.Context, candidate, receipt, activation string) ops.Decision {
-		decision, _ := validate(ctx, candidate, receipt, activation, nil)
+		decision, _ := ask(ctx, candidate, receipt, activation, nil)
 		return decision
 	}, nil
 }
@@ -48,6 +48,32 @@ func HTTPValidator(policy, address string, deadline time.Duration) (ops.Validato
 // An answer that accepts such a candidate also has `heads`, the heads that the validator read, in the same
 // form. An answer with no `heads`, or with null, gives no heads. `heads` of a different form is no answer.
 func HTTPHeadsValidator(policy, address string, deadline time.Duration) (ops.HeadsValidator, error) {
+	ask, err := asker(policy, address, deadline)
+	if err != nil {
+		return nil, err
+	}
+	return func(ctx context.Context, candidate, receipt, activation string, condition map[string]string) (ops.Decision, map[string]string) {
+		decision, answer := ask(ctx, candidate, receipt, activation, condition)
+		read, _ := answer.Get("heads")
+		switch {
+		case read.Kind != jsontext.Null && !ops.IsCondition(read):
+			return ops.NoAnswer, nil
+		case decision != ops.Accepted || len(read.Obj) == 0:
+			return decision, nil
+		}
+		heads := make(map[string]string, len(read.Obj))
+		for _, h := range ops.HeadsOf(read) {
+			heads[h.Collection] = h.Head
+		}
+		return ops.Accepted, heads
+	}, nil
+}
+
+// question sends one validator call. It returns the decision and, for a decision, the answer object.
+type question func(ctx context.Context, candidate, receipt, activation string, condition map[string]string) (ops.Decision, jsontext.Value)
+
+// asker returns the question of a policy at an HTTP address.
+func asker(policy, address string, deadline time.Duration) (question, error) {
 	target, err := url.Parse(address)
 	if err != nil || (target.Scheme != "http" && target.Scheme != "https") || target.Host == "" || target.User != nil {
 		return nil, errors.New("the address of a validator is an http or https URL with a host and no user part")
@@ -56,7 +82,7 @@ func HTTPHeadsValidator(policy, address string, deadline time.Duration) (ops.Hea
 		deadline = DefaultValidatorDeadline
 	}
 	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	return func(ctx context.Context, candidate, receipt, activation string, condition map[string]string) (ops.Decision, map[string]string) {
+	return func(ctx context.Context, candidate, receipt, activation string, condition map[string]string) (ops.Decision, jsontext.Value) {
 		reference := jsontext.Value{}
 		if activation != "" {
 			reference = jsontext.S(activation)
@@ -75,38 +101,29 @@ func HTTPHeadsValidator(policy, address string, deadline time.Duration) (ops.Hea
 		defer cancel()
 		request, err := http.NewRequestWithContext(ctx, http.MethodPost, target.String(), bytes.NewReader(body))
 		if err != nil {
-			return ops.NoAnswer, nil
+			return ops.NoAnswer, jsontext.Value{}
 		}
 		request.Header.Set("Content-Type", "application/json")
 		response, err := client.Do(request)
 		if err != nil {
-			return ops.NoAnswer, nil
+			return ops.NoAnswer, jsontext.Value{}
 		}
 		defer response.Body.Close()
 		if response.StatusCode != http.StatusOK {
-			return ops.NoAnswer, nil
+			return ops.NoAnswer, jsontext.Value{}
 		}
 		text, err := io.ReadAll(io.LimitReader(response.Body, answerLimit+1))
 		if err != nil || len(text) > answerLimit {
-			return ops.NoAnswer, nil
+			return ops.NoAnswer, jsontext.Value{}
 		}
 		answer, formError := jsontext.Parse(text, jsontext.Strict)
 		accepted, has := answer.Get("accepted")
-		read, _ := answer.Get("heads")
 		switch {
-		case formError != nil || answer.Kind != jsontext.Object || !has || accepted.Kind != jsontext.Bool,
-			read.Kind != jsontext.Null && !ops.IsCondition(read):
-			return ops.NoAnswer, nil
+		case formError != nil || answer.Kind != jsontext.Object || !has || accepted.Kind != jsontext.Bool:
+			return ops.NoAnswer, jsontext.Value{}
 		case accepted.Bool:
-			var heads map[string]string
-			if len(read.Obj) > 0 {
-				heads = make(map[string]string, len(read.Obj))
-				for _, h := range ops.HeadsOf(read) {
-					heads[h.Collection] = h.Head
-				}
-			}
-			return ops.Accepted, heads
+			return ops.Accepted, answer
 		}
-		return ops.Rejected, nil
+		return ops.Rejected, answer
 	}, nil
 }
