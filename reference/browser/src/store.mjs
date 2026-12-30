@@ -279,7 +279,11 @@ export class Store {
   // One tab at a time has the store and a call does not stop at a deadline, so each check has an outcome.
   listing(request, operation) {
     const [context, members] = this.members(request, operation);
-    if (!this.checks.has(context)) this.checks.set(context, this.agrees(context, members));
+    if (!this.checks.has(context)) {
+      const agrees = this.agrees(context, members);
+      this.contextOf(request); // a life that ended during the check gives no outcome (CTX-CHK-5)
+      this.checks.set(context, agrees);
+    }
     if (!this.checks.get(context)) throw fail('descriptor_mismatch');
     return [context, members];
   }

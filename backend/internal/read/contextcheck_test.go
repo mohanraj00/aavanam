@@ -282,6 +282,26 @@ func TestContextEndsDuringACheckThatPasses(t *testing.T) {
 	want(t, "the listing", c.listing(context.Background()), "failed:context_expired")
 }
 
+// The end of a declared life during a check removes no record, and the check has no outcome (CTX-LIF-2, CTX-CHK-5).
+func TestLifeEndsDuringTheCheck(t *testing.T) {
+	c := newChecked(t, 3)
+	opened := c.call("open_context", object{"roots": []string{c.snapshot}, "life": 60})
+	want(t, "the context", opened, "ok")
+	c.id = opened.Context.Str
+	var late atomic.Bool
+	c.store.Clock = func() time.Time {
+		if late.Load() {
+			return time.Now().Add(61 * time.Second)
+		}
+		return time.Now()
+	}
+	c.counts.before = func() { late.Store(true) }
+	want(t, "the listing", c.listing(context.Background()), "failed:context_expired")
+	late.Store(false)
+	c.counts.before = nil
+	want(t, "a listing at an earlier time makes the check again", c.listing(context.Background()), "ok")
+}
+
 // read_many reads each part for the full list, and it reads the bytes only for a request that returns them
 // (CRD-MANY-3, CRD-MANY-4).
 func TestReadManyReads(t *testing.T) {

@@ -1249,11 +1249,17 @@ class Store:
         if not self.checks[context]:
             raise fail('descriptor_mismatch')
 
-    def still_open(self, context: str) -> None:
-        """Raise context_expired if a different open ended the context while the call ran (CTX-LIF-4). Then an absent
-        member is a removed object, and not a damaged store."""
-        if self.db.execute('SELECT 1 FROM contexts WHERE id = ?', (context,)).fetchone() is None:
+    def still_open(self, context: str) -> str:
+        """The stored capabilities of an open read context, or raise context_expired (CTX-LIF-2, CTX-LIF-5). A context can
+        end while a call runs, at the end of its life or by a different open. Then an absent member is a removed object,
+        and not a damaged store."""
+        row = self.db.execute('SELECT capabilities FROM contexts WHERE id = ?', (context,)).fetchone()
+        # The table `contexts` keeps its three columns, so the end of a declared life is in a table of its own (CTX-LIF-1).
+        end = (self.db.execute('SELECT expires FROM context_ends WHERE context = ?', (context,)).fetchone()
+               if self.has_table('context_ends') else None)
+        if row is None or (end is not None and self.now() >= end[0]):
             raise fail('context_expired')
+        return row[0]
 
     def agrees(self, context: str, members: Members) -> bool:
         """Tell if each member has a descriptor that agrees with its reference, and if each root and each reference
@@ -1280,18 +1286,13 @@ class Store:
         context = request.get('context')
         if not isinstance(context, str):
             raise fail('field_type')
-        row = self.db.execute('SELECT capabilities FROM contexts WHERE id = ?', (context,)).fetchone()
-        # The table `contexts` keeps its three columns, so the end of a declared life is in a table of its own (CTX-LIF-1).
-        end = (self.db.execute('SELECT expires FROM context_ends WHERE context = ?', (context,)).fetchone()
-               if self.has_table('context_ends') else None)
-        if row is None or (end is not None and self.now() >= end[0]):  # CTX-LIF-2, CTX-LIF-5
-            raise fail('context_expired')
+        capabilities = self.still_open(context)
         members = Members(r for (r,) in self.db.execute('SELECT ref FROM context_members WHERE context = ?', (context,)))
         view = self.db.execute('SELECT view FROM context_views WHERE context = ?', (context,)).fetchone()
         members.view = json.loads(view[0]) if view else None  # a context with no row has no layer (LYR-OPN-3)
         members.removed = (frozenset(r for (r,) in self.db.execute(
             'SELECT ref FROM context_removed WHERE context = ?', (context,))) if self.has_table('context_removed') else frozenset())
-        return context, members, json.loads(row[0])
+        return context, members, json.loads(capabilities)
 
     def base_roots(self, context: str) -> list[str]:
         """The base roots of a delta export: the roots of the base context and, for a layered context, its layer (BUN-DLT-1)."""
