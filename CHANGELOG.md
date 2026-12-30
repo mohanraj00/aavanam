@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-## 1.4.0 (DATE)
+## 1.4.0 (2026-12-30)
 
 - Add the operation `read_many` (document 20, CRD-MANY-1 to CRD-MANY-6, #337). It reads up to 1000 members of a read context in one call, and each item has the status and the reasons of `read`. With `descriptors_only`, the items have no payload bytes. The base profile is at minor version 25. The Python reference, the backend, the device store and the browser reader have the operation. The network read binding has it from `api_minor` 4, with its three limits in `/v1/about`.
 - Add the check of the stored descriptors (document 08, CTX-CHK-1 to CTX-CHK-6, and CRD-READ-6, #331). Before the first listing in a read context, the store compares each descriptor of the context with its reference. A damaged or lost descriptor gives `failed` with the new reason `descriptor_mismatch`, and a listing does not leave out the item with the status `ok`. The Python reference, the backend, the device store and the browser reader have the check. The Go package `core/ops` has the optional interface `BlobPresence` for a storage that can find payloads with no read of their bytes.
