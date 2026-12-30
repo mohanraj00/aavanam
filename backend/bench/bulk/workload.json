@@ -1,0 +1,256 @@
+{
+ "seed": 20261230,
+ "calls": 200,
+ "cell_seconds": 20,
+ "put_bytes_per_cell": 134217728,
+ "reads": [
+  {
+   "mode": "many",
+   "items": 1,
+   "payload_bytes": 1024,
+   "clients": 1
+  },
+  {
+   "mode": "descriptors",
+   "items": 1,
+   "payload_bytes": 1024,
+   "clients": 1
+  },
+  {
+   "mode": "single",
+   "items": 1,
+   "payload_bytes": 1024,
+   "clients": 1
+  },
+  {
+   "mode": "many",
+   "items": 10,
+   "payload_bytes": 1024,
+   "clients": 1
+  },
+  {
+   "mode": "descriptors",
+   "items": 10,
+   "payload_bytes": 1024,
+   "clients": 1
+  },
+  {
+   "mode": "single",
+   "items": 10,
+   "payload_bytes": 1024,
+   "clients": 1
+  },
+  {
+   "mode": "many",
+   "items": 100,
+   "payload_bytes": 1024,
+   "clients": 1
+  },
+  {
+   "mode": "descriptors",
+   "items": 100,
+   "payload_bytes": 1024,
+   "clients": 1
+  },
+  {
+   "mode": "single",
+   "items": 100,
+   "payload_bytes": 1024,
+   "clients": 1
+  },
+  {
+   "mode": "many",
+   "items": 1000,
+   "payload_bytes": 1024,
+   "clients": 1
+  },
+  {
+   "mode": "descriptors",
+   "items": 1000,
+   "payload_bytes": 1024,
+   "clients": 1
+  },
+  {
+   "mode": "single",
+   "items": 1000,
+   "payload_bytes": 1024,
+   "clients": 1
+  },
+  {
+   "mode": "many",
+   "items": 1,
+   "payload_bytes": 65536,
+   "clients": 1
+  },
+  {
+   "mode": "single",
+   "items": 1,
+   "payload_bytes": 65536,
+   "clients": 1
+  },
+  {
+   "mode": "many",
+   "items": 10,
+   "payload_bytes": 65536,
+   "clients": 1
+  },
+  {
+   "mode": "single",
+   "items": 10,
+   "payload_bytes": 65536,
+   "clients": 1
+  },
+  {
+   "mode": "many",
+   "items": 100,
+   "payload_bytes": 65536,
+   "clients": 1
+  },
+  {
+   "mode": "single",
+   "items": 100,
+   "payload_bytes": 65536,
+   "clients": 1
+  },
+  {
+   "mode": "many",
+   "items": 1,
+   "payload_bytes": 1048576,
+   "clients": 1
+  },
+  {
+   "mode": "single",
+   "items": 1,
+   "payload_bytes": 1048576,
+   "clients": 1
+  },
+  {
+   "mode": "many",
+   "items": 10,
+   "payload_bytes": 1048576,
+   "clients": 1
+  },
+  {
+   "mode": "single",
+   "items": 10,
+   "payload_bytes": 1048576,
+   "clients": 1
+  },
+  {
+   "mode": "many",
+   "items": 1000,
+   "payload_bytes": 65536,
+   "clients": 1
+  },
+  {
+   "mode": "many",
+   "items": 1001,
+   "payload_bytes": 1024,
+   "clients": 1
+  },
+  {
+   "mode": "many",
+   "items": 100,
+   "payload_bytes": 1024,
+   "clients": 4
+  },
+  {
+   "mode": "single",
+   "items": 100,
+   "payload_bytes": 1024,
+   "clients": 4
+  },
+  {
+   "mode": "many",
+   "items": 100,
+   "payload_bytes": 1024,
+   "clients": 16
+  },
+  {
+   "mode": "single",
+   "items": 100,
+   "payload_bytes": 1024,
+   "clients": 16
+  },
+  {
+   "mode": "many",
+   "items": 100,
+   "payload_bytes": 65536,
+   "clients": 4
+  },
+  {
+   "mode": "many",
+   "items": 100,
+   "payload_bytes": 65536,
+   "clients": 16
+  }
+ ],
+ "puts": [
+  {
+   "mode": "put",
+   "items": 1,
+   "payload_bytes": 1024,
+   "clients": 1
+  },
+  {
+   "mode": "put",
+   "items": 10,
+   "payload_bytes": 1024,
+   "clients": 1
+  },
+  {
+   "mode": "put",
+   "items": 100,
+   "payload_bytes": 1024,
+   "clients": 1
+  },
+  {
+   "mode": "put",
+   "items": 500,
+   "payload_bytes": 1024,
+   "clients": 1
+  },
+  {
+   "mode": "put",
+   "items": 1,
+   "payload_bytes": 65536,
+   "clients": 1
+  },
+  {
+   "mode": "put",
+   "items": 10,
+   "payload_bytes": 65536,
+   "clients": 1
+  },
+  {
+   "mode": "put",
+   "items": 100,
+   "payload_bytes": 65536,
+   "clients": 1
+  },
+  {
+   "mode": "put",
+   "items": 1,
+   "payload_bytes": 1048576,
+   "clients": 1
+  },
+  {
+   "mode": "put",
+   "items": 10,
+   "payload_bytes": 1048576,
+   "clients": 1
+  },
+  {
+   "mode": "put",
+   "items": 100,
+   "payload_bytes": 1024,
+   "clients": 4
+  },
+  {
+   "mode": "put",
+   "items": 100,
+   "payload_bytes": 1024,
+   "clients": 16
+  }
+ ]
+}

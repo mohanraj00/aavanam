@@ -31,6 +31,8 @@
   "backend/api/result_limit_test.go": "c6cae1bcee3b542f128f01010e1a2da3743691613a9e6f6e4f6d40de8ebfb1e7",
   "backend/api/validator.go": "5ab9c5a196b95927cb6f1cc71b9107877832c0442580a871ca62d188e4f97993",
   "backend/api/validator_test.go": "8ddc89d079ae70c24d52f0de7cd57c114feff8355ea601d11fd095ffb5320a43",
+  "backend/bench/bulk/main.go": "b74bbb6ef9dd568df4d12d2a8608959fc344c42e59074868767fdb7154609bb7",
+  "backend/bench/bulk/workload.json": "389d7684a731599f1a08392e025c96e222aa5f84598769f6fb3112569ad69db0",
   "backend/bench/main.go": "4dd95a6b8f57e20a789c0a13bebe19e6bae56a4854a9d7aede570a23030c3e4b",
   "backend/bench/measure/measure.go": "b8dede8a326a3aaf886328fac40133f672580a4b85449cf4b70ddcc38e4b6d09",
   "backend/bench/measure/measure_test.go": "a8135162dcf8936f6c5f5239faa6b6fec8cf155316fec2098f2dc9a7ff797529",
