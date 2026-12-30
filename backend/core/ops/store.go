@@ -149,6 +149,11 @@ type Validator func(ctx context.Context, candidate, receipt, activation string) 
 // cacheLimit is the number of parsed descriptors that a store keeps.
 const cacheLimit = 1 << 16
 
+// DefaultDescriptorCacheBytes is the limit of the sum of canonical descriptor
+// byte lengths kept in the parsed descriptor cache. It does not count the
+// parsed representation, the storage driver's buffers or the work of a call.
+const DefaultDescriptorCacheBytes = 64 << 20
+
 // memoLimit is the maximum total cost of the values in ReadContext.Memo across all contexts.
 // Each value that the store keeps has a cost of at least 1.
 const memoLimit = 1 << 19
@@ -182,6 +187,10 @@ type Store struct {
 	// MinVectorsCacheBytes is MinVectorsCacheBytes. The application sets it before the first call. The limit
 	// does not count the buffers of a storage driver during a read.
 	VectorsCacheBytes int64
+	// DescriptorCacheBytes limits the canonical descriptor bytes kept in the
+	// parsed descriptor cache. Zero selects DefaultDescriptorCacheBytes. A
+	// negative value disables the cache. Set it before the first call.
+	DescriptorCacheBytes int64
 
 	registry *Registry
 	called   atomic.Bool // a gate or a section is declared before the first call (PUB-GAT-1, PUB-SEC-1)
@@ -192,6 +201,9 @@ type Store struct {
 	memoCost int
 	epoch    int64 // the removal epoch of the storage at the last call, if the storage has one
 	vectors  *vectorsCache
+
+	cacheSizes map[string]int64 // canonical byte lengths of the same descriptors
+	cacheBytes int64
 
 	checksMu sync.Mutex
 	checks   map[string]*contextCheck // the check of each read context (CTX-CHK-5)
@@ -258,6 +270,8 @@ func (s *Store) Forget(refs []string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, ref := range refs {
+		s.cacheBytes -= s.cacheSizes[ref]
+		delete(s.cacheSizes, ref)
 		delete(s.cache, ref)
 	}
 	s.vectors.drop(s.epoch)
@@ -266,6 +280,7 @@ func (s *Store) Forget(refs []string) {
 // flush drops each parsed descriptor and each value of ReadContext.Memo.
 func (s *Store) flush() {
 	s.cache, s.memo, s.memoCost = map[string]jsontext.Value{}, map[memoKey]memoValue{}, 0
+	s.cacheSizes, s.cacheBytes = nil, 0
 }
 
 // sync reads the removal epoch of a storage that has one (RemovalEpoch), and returns it. If the epoch
