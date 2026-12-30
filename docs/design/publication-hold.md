@@ -1,100 +1,90 @@
 # Stop a published item before its replacement
 
-Refs #316. Design choice for milestone v1.4. The owner must select an option. This note gives proposed behavior and cost. The existing clauses stay in effect until the owner selects a change and its specification PR merges.
+Refs #316. The maintainer selected option 3, the application stop list, on [2026-12-15](https://github.com/mohanraj00/aavanam/issues/316#issuecomment-7735195707). This note gives the comparison and the selected application protocol. The protocol changes no Aavanam clause.
 
-## Required result
+A library publishes 40 fee tables. One table has an incorrect amount. Its desk lead determines at 09:10 that readers must stop using that exact revision, T1. At 11:00 the application publishes the corrected revision, T2, with the same logical ID. The other 39 tables stay the same. A replay of a context and its check from 08:00 gives the result of that earlier check.
 
-A library publishes 40 fee tables. Its desk lead determines that one published table has a wrong amount. At 09:10 the application stops that exact revision. At 11:00 it publishes the corrected table with the same logical ID. A new live read must identify the stopped item and must give no value from it. The 39 other tables remain the same. A replay of the context that the application opened at 08:00 has its 08:00 result.
+The application owns the decision and its authority. The store keeps the exact published content and the typed references. A publication in a gated collection still needs an accepted validator decision and an activation (PUB-RCP-2, PUB-RCP-3, PUB-ACT-3). The `remove` operation applies to evidence material (REL-RMV-3).
 
-The application owns the decision, the authorization of its desk lead and its acceptance policy. Aavanam stores the exact records and reports their declared effects. Access control is outside the store contract.
+## Limit of a reader with no connection
 
-Today PUB-ACT-3 prevents the removal of a member in a gated collection. PUB-RCP-2 and PUB-RCP-3 require a validator decision and an atomic head check. REL-RMV-3 applies to source, reading, excerpt and evidence material. CTX-OPN-2 pins the roots of a context. BUN-EXP-2 gives the full declared closure of an export. A device imports content under BUN-IMP-6, and signed statements bind bundle roots under SGN-STM-2.
+A device that last contacted the authority at 08:30 has the same bytes and the same local state at 10:00 in two cases: the authority stopped T1 at 09:10, or it did not stop T1. The device cannot distinguish these cases until it gets an answer from the authority. A server can apply the current list after the stop. A connected device can obtain a fresh check from the authority. An offline device can apply the stops that it knows and report the time of its last confirmed check.
 
-## Option A. Hold and release records in the catalog
+An old signed Serving bundle is still valid for the roots that its statement names. The signature gives no evidence that this is the newest bundle (SGN-STM-4) or that the device has the current stop list.
 
-Add an optional profile for holds. The application supplies a hold record with a typed subject reference, its collection, an expected head, an expected hold sequence and the reference of its authorization receipt. The store checks the subject and records an accepted hold in one atomic step. A release record names the hold record it releases. Both are immutable. A retry of one record gives its earlier disposition. A release of an already released hold has no new effect.
+## Comparison of the three options
 
-The subject is one exact published revision. The application can choose to hold a different revision with a second record. A replacement revision is a new object. An accepted hold on its earlier revision continues to apply to that revision. A publication has its existing checks.
+| Topic | 1. Hold record in the store | 2. Faster replacement publication | 3. Application stop list |
+|---|---|---|---|
+| Authority | The application gives an approval receipt for a hold or release. A new catalog operation would check the authority for a gated collection. | The validator accepts the changed candidate under the existing publication rules. | The application authorizes stop and release events and signs the list. A later publication has its usual gate checks. |
+| Read and listing | A new profile could give a typed refusal for a held item and give a refused item in a listing. | Reads and listings give the members of the pinned snapshot. They give the old amount until the new publication. | The application refuses a stopped value and reports the stopped item in a listing. |
+| Search and query | A new profile would need a rule for affected candidates. The scan could fail if it cannot establish a complete result. | The operations use the pinned snapshot. A new root has the replacement value. | The application checks candidate or resource closures before use. It reports each suppression or a failure to check the complete scope. |
+| Export and typed closure | A new profile would refuse an affected complete lock or bundle. | The export and lock have their existing closure rules. A replacement publication changes the closure of the new snapshot. | The application checks the full typed closure. It refuses an affected lock or export for a new action. |
+| Pin and replay | The new profile would need to pin the hold sequence with the context. | CTX-OPN-2 pins the snapshot. The replay of the old context gives the old value. | The application pins the context, exact stop-list identity and confirmed time together. |
+| Device with no new bundle | A separate signed hold-state transfer would be necessary. | The device has its earlier roots until it gets a new bundle or delta. | The application can send the signed list independently of the Serving bundle. |
+| Cost | New store clauses, a catalog, transaction and read changes, server and device implementations, a network binding, migration and vectors. | Existing store clauses. A faster approval and publication workflow and content distribution. | Existing store clauses. Each application reader needs the same stop-list verification and use check. |
 
-### Decision and authority
+A hold-profile option would need changes to the kind and reference rules of document 02, the status and reason rules of document 03, the context rules of document 08, the lock and bundle rules of documents 10 and 11, publication authority in document 13, listing and content reads in documents 18 and 20, the device rules of document 21, layer isolation in document 23, retrieval indexes in document 24, and signed statements in document 26. It stays available as a later design if readers of different owners need one store-enforced protocol.
 
-The application registers a hold validator and a release validator before a write. A gated collection needs an accepted decision from these validators, as a publication needs its acceptance policy. The application can have its desk lead approve a hold and a different person approve a release. The store does not interpret the receipt payload or decide whether the amount is wrong.
+A faster replacement uses PUB-CND, PUB-RCP, PUB-HED, PUB-ACT and the existing context and bundle rules. It does not stop T1 during the time when a corrected revision is not yet available. The application stop list uses the current store contract.
 
-The store compares the current head and the current hold sequence again in the transaction after a validator accepts. Two competing operations that expect the same earlier sequence cannot both make a different new sequence. A timed-out validator has no decision. A refusal does not change the head or the hold sequence.
+## Selected protocol: the application stop list
 
-### Reads and closure
+### Stop and release events
 
-The proposed profile adds closed reasons `item_held` and `dependency_held`, with status `failed`. The hold check uses the exact subject reference and the typed closure of a candidate. The store does not infer a dependency from a name or a payload.
+The application gives each authority scope a signed list of events. Each stop event has an identity, an exact descriptor reference, a sequence number and an issue time. A release event has its own sequence and issue time and names the identity of one stop event. Each stop applies until a release of that event. For example, if two authorized stops name T1, a release of the first one leaves the second one active.
 
-| Operation | Result in a live context with a hold |
+The target is the revision (IDN-CAN-2). Its logical ID is not the target. The stop of T1 therefore stays active after publication of T2. An old lock or saved result that includes T1 remains affected.
+
+The application defines the signed form of the list, its authority scope and trust key. The list identifies its latest sequence and issue time and gives the complete active state or a complete sequence of events from a verified earlier state. The reader verifies the signature and the scope before it installs the list. It checks the sequence against the latest sequence that it has confirmed. A gap or a list that goes back to an earlier sequence cannot establish the current state. The reader requests a complete current list from the authority.
+
+The signature proves the source and content of that list under the application's trust configuration. A valid signature on an earlier sequence does not establish currentness. Issue time is the time of the event. Confirmed time is the time at which the reader got a current answer from the authority.
+
+### Check before use
+
+A stop check takes the exact references that a use requires and the typed closure of those references (KND-DEP-2, KND-DEP-3). The application uses the declared references of the exact context. It intersects this closure, including its roots, with the active stop references from the verified list. The application can use an existing input lock for the declared inputs of a saved result. The check does not infer additional application dependencies from a payload or a name.
+
+A stop on a table affects a knowledge unit, lock or retrieval index whose typed closure includes that table. A stop on a knowledge unit affects the unit and objects that require it. A direct read of a table that the stopped unit refers to has no dependency on the unit. It can pass the stop check if the table's own closure has no active stop.
+
+The application gives these results over the existing store operations:
+
+| Use | Application result |
 |---|---|
-| `get`, `read`, `read_many` | A stopped member gives a refused item with `item_held`. A member whose required typed closure contains a stopped member gives `dependency_held`. A different member can still give an `ok` item. |
-| `list_items` | A held candidate, or a candidate that needs a held member, gives a refused item. It stays in the result order and page. The filter cannot make it disappear before the hold check. With other successful items the envelope has the status `partial`. |
-| `search_text`, `semantic_search` | If the declared candidate scope uses a held item, the query gives a whole-operation failure with a hold reason. The store cannot establish the text matches or vector scores for the full scope. A query with a declared scope that excludes each affected item keeps its existing result. |
-| `query_data` | Each affected resource gives a refused item with no rows. Other named resources can give their rows under the existing result-status rules. |
-| `build_inputs`, `execution_inputs` | If any object of the declared closure is held, the operation refuses the complete lock. The store writes no lock. |
-| `export` | If any member of the selected declared closure is held, the operation refuses the complete bundle. If a filter must inspect a held candidate to select roots, the operation also refuses. An export of explicitly unrelated roots keeps the full closure rule. |
+| Exact read, including each entry of `read_many` | A reference with a stopped object in its typed closure has a stop refusal and gives no served value. Other independently checked entries can give values. The underlying store envelope stays a result of the base profile. |
+| Listing, including a filtered listing | Report a stopped candidate with a stop refusal or an explicit stopped mark. The item must not disappear with no notice. A listing that could not check its full declared scope carries that limitation. |
+| Text or semantic search | Check the typed closures of the candidates or matches before using the matches. Report each stopped match, or report that the search cannot establish a complete checked result when the candidate scope is incomplete. |
+| Table query | Refuse a stopped resource or a resource whose typed closure has a stopped object. Give no served row value from it. Unaffected resources can give checked results. |
+| Execution or build inputs | Check the complete declared input closure of the lock. A new action cannot use an affected lock. |
+| Export, including a filtered or delta export | Check the full typed closure of the selected roots. A delta can omit an object already present on the device (BUN-DLT). The stop check still includes that object. Refuse an affected complete export; an export of independently checked unrelated roots can proceed. |
 
-The check happens after context membership and before the operation can give a value. The store uses only the pinned hold records. The reason of a failed item names the requested or affected member already in the context. It does not name an object of a different layer or scope (LYR-ISO-1, LYR-ISO-2). A reference outside a layered context still gives `unknown_ref`.
+If the application cannot establish the required closure, it reports an unchecked result or refuses the action. It must not turn an incomplete store result into a complete stop check. The application owns each additional dependency that is outside the declared closure (LCK-CMPL-3).
 
-The explicit refusal in a listing avoids a complete-looking listing with a missing member. A broad search that includes a held candidate loses availability until the application narrows its declared scope or publishes a replacement. This is a cost of the option.
+### Two classes of use
 
-### Pin and replay
+The application declares the class of each use.
 
-A context pins the hold state with its roots, by the exact hold sequence and its digest. An open on the current head reads the head and the hold sequence in one consistent operation. The sequence does not change for an open context. The store retains the hold records that it needs for replay while that context remains valid.
+- **Display:** The reader applies each stop that it knows and shows the time of its last confirmed check. After a maximum age that the application sets, the result carries the mark `not checked since <date>`. If the reader has no confirmed time, its display states that the current stop state is unknown. It does not claim currentness.
+- **Action:** A use that changes something needs a fresh check with the authority, for that use. The reader obtains a current answer, verifies it and checks the exact typed closure before the action. If it cannot get or verify that answer, it refuses the action. An earlier display check and a replay do not satisfy this requirement.
 
-A new live context uses the current hold state, also if the requested exact root is an earlier snapshot. A replay uses an already pinned context or an explicitly declared replay mode with its old hold-state identity. The application selects the permitted use of a replay. The result states the pinned state so that the consumer can cite it.
+A check result names the context, the exact signed stop-list identity (including its authority scope and sequence) and the time of the last confirmed check. For replay, the application keeps these three inputs and uses them again. A new use has a new check. The application owns the validity and retention of the saved context and check records.
 
-### Device and old statements
+### Devices, restore and saved results
 
-The device needs the hold state with no new content bundle. Add a small signed hold-state transfer to the optional profile. It names the trust scope, the applicable collections, the sequence, the exact hold and release records and the digest of the preceding state. The application supplies the authority key. A device checks the signature, the scope, the sequence and the complete state before it makes the state current.
+A device can obtain the list without importing a new Serving bundle. A restore can put an earlier stop list back on the device. Before it makes a claim of currentness, the reader gets a current answer from the authority. The signature of an old bundle, or of a list in a backup, is not that answer. A display with no new answer follows the Display class. A requested action with no answer is refused.
 
-An old bundle statement remains valid for the exact roots it signs. Its signature gives no evidence of the newest hold state. A device that received the new hold state refuses the affected live read even with the old bundle. A device that cannot obtain current hold state can give a result in an explicitly pinned replay context. An application that needs a live result compares the state with its declared freshness requirement and refuses a live context when the requirement is not met. A device disconnected before 09:10 cannot learn the 09:10 hold.
+For a saved result, the application compares each newly received stop list with the exact typed input closure of that result. It can flag a result that used a stopped revision, irrespective of whether the publication head changed. This check is separate from `stale_inputs`. A stop event changes no typed closure, so `stale_inputs` correctly gives no change in the case where the stop is the only event (CHG-STL-7, #317).
 
-A change of signed hold-state transfer needs its own device spec, vectors and implementation. It must agree with the signed-set sequence work of #329.
+## Library fee table example
 
-### Example and cost
+| Time and use | Option 1 | Option 2 | Selected option 3 |
+|---|---|---|---|
+| 08:00, initial context and check | T1 gives its published amount. | Same. | Same; the saved check records context, sequence and confirmed time. |
+| 09:10, the authority stops T1 | A new store hold would refuse T1 in new contexts. | T1 stays readable until the replacement publication. | The application signs a stop of T1. A reader with this list reports T1 stopped. The 39 unrelated table values remain available for checked use. |
+| 10:00, device last contacted at 08:30 | An unseen hold has no effect on its local copy. | Its old bundle still contains T1. | Display applies its known stops and reports 08:30 as the last confirmed time, with the stale mark if the maximum age passed. Action refuses without a fresh answer. |
+| 10:00, connected device, old bundle, new stop list | The hypothetical hold transfer could refuse T1. | The old bundle can still give T1. | Display or action sees the signed stop of T1 and gives no served value from it. A saved lock with T1 is flagged. |
+| 11:00, corrected T2 published | T2 is a different revision. | A new context on the new snapshot gives T2. | A fresh use of T2 passes if its own closure has no active stop. The stop of T1 and its effect on saved results stay. |
+| Replay of the 08:00 context and check | The hypothetical pinned hold state gives the 08:00 result. | The pinned snapshot gives the 08:00 result. | The saved context, stop list and confirmed time give the 08:00 result. A new action still needs a fresh check. |
 
-At 09:10 the validator accepts a hold of the exact fee table T1. A read of T1 in a new live context gives `failed` with `item_held`. A listing of the 40 tables has 39 `ok` items and one refused item. A new lock that includes T1 fails before it writes a lock. At 11:00 the application publishes T2 with the same logical ID. A new live context reads T2 with `ok`. The 08:00 context keeps the pre-hold state and gives T1.
+For example, the application receives a second independent stop of T1 at 09:20, then a release of the first stop at 09:30. It still refuses T1 because the second stop remains active. A delta export that omits T1 because the device already has its bytes still fails the new-action check if its full closure includes T1.
 
-This option adds a catalog, atomic revision and sequence checks, a closing status rule for each affected operation, typed closure checks, a context pin and a device transfer. It needs migration and tests for old contexts, concurrent hold and publication, validator refusal, layer isolation, all operation families and old signed statements. It also adds work to a read. Measure that work before choosing a cache.
-
-The clauses that need work are KND-REF and KND-DEP for the typed records, STS-RSN and STS-ENV for the reasons, PUB-RCP/PUB-HED/PUB-ACT for the separate catalog and authority, CTX-VIW/CTX-OPN for the pin, DSC-LST/DSC-FLT, CRD-READ/CRD-MANY/CRD-TXT, the query and index clauses, LCK-EXE/LCK-BLD, BUN-EXP/BUN-FLT, the device clauses of document 21, LYR-ISO and the signed statement clauses of document 26. A change to a clause meaning needs a new clause ID under SPEC.md.
-
-## Option B. Faster replacement publication
-
-Keep publication as the sole state change for served content. The application prepares a small temporary replacement revision with the same kind and logical ID as the wrong item. Its declared meaning is that a corrected value is pending. A dedicated acceptance policy can process this revision with fewer application checks. The store still requires a valid candidate, lock, receipt, activation, expected head and validator decision for a gated collection. It has no fast path that avoids the gate.
-
-A temporary replacement that is merely a valid opaque descriptor gives `ok` under the current read clauses. A store-enforced stop needs a small replacement marker profile. The marker applies only to the revision of an item and has no usable value. Define one proposed closed reason, `replacement_pending`. A new `read`, `read_many` or query of it gives `failed`. A listing names it as a refused item. A search whose declared scope includes it gives a whole-operation refusal. A typed closure that includes the placeholder cannot supply a complete lock or export. The profile must make these effects explicit. It must not represent an unavailable table as a table with zero rows.
-
-The publication writes an ordinary new snapshot. CTX-OPN-2 pins the replacement snapshot in new contexts. An existing context pins the earlier snapshot and keeps its earlier result. A new context on an explicitly named earlier root also gives that root's existing result. An application that needs a live result must open on the current head.
-
-A device obtains the replacement with a new bundle or a delta bundle. A device that receives no bundle has its earlier exact roots and continues to read their current local state. An old signed statement remains valid for those roots. A separate application notice could stop use before the device import, with the same limitations as option C.
-
-In the example, the application needs an approved temporary revision ready to publish by 09:10. It publishes T-pending and the reader gets a typed refusal for it. It publishes T2 at 11:00. The 39 other tables and the 08:00 context are unchanged. If the temporary publication does not finish until 09:20, the store serves T1 until 09:20. A device that has only the 08:00 bundle can still give T1.
-
-This option keeps the catalog and context layout of the current store. It adds the replacement marker semantics to the kind or profile, the closed reason, the read, listing, query, search, lock and export checks, and a prepared application workflow. It requires a publication and bundle distribution for each stop and each replacement. The applicable clauses are PUB-CND, PUB-RCP, PUB-HED, PUB-ACT, CTX-OPN, STS-RSN, the kind table, DSC-LST/DSC-FLT, CRD-READ/CRD-MANY/CRD-TXT, the query and index clauses, LCK-EXE/LCK-BLD, BUN-EXP/BUN-FLT and the existing device import and signed-bundle rules.
-
-## Option C. An application stop list
-
-Keep the store contracts. The application keeps a versioned and signed stop list keyed by exact reference and scope. Its authorization workflow decides which item is stopped and when a new revision clears the stop.
-
-The application opens a live context on the current head and checks the latest applicable stop state. It records the stop-list revision and the exact store context identity together. It verifies each affected reference and the declared closure before it uses a value, sends a complete lock to an executor, or sends a bundle. It gives an application result that reports the stopped item expressly. A listing must report an omitted or refused candidate. A search that cannot check each candidate must give an incomplete application result. An exact read or query of a stopped item gives an application refusal with no value. The application can restrict export to unrelated roots or refuse the complete export.
-
-The store continues to give the results of its current clauses. A reader that uses the store directly and does not have this application layer can still use the wrong item. The pattern must cover every reader, including device readers and background jobs, for the application's live-result claim.
-
-The application pins the signed stop-list revision with the context for replay. A device can receive the list independently of a bundle. An earlier bundle statement stays valid for the exact roots it signs. The device application checks the current stop list for a live result and records its version. If the device is offline and cannot establish the required freshness, the application must refuse the live result under its own policy.
-
-In the example, at 09:10 the application adds T1 to the stop list. Its managed reader gives a typed application refusal on T1. It can read the other 39 tables. At 11:00 the application uses the published T2 and the new stop-list revision. An 08:00 replay uses the earlier stop-list revision. A base-store client that does not use the list can still read T1.
-
-This option changes no normative store clause. It needs a documented application pattern and host conformance tests for each path. The application owns the extra state, signature and freshness policy, the mapping to typed refusals and the list transfer. The cost of adoption applies to each reader.
-
-## Choice
-
-Select option A if the store must enforce a stop of an exact revision before an approved replacement exists, with a separate device state transfer. It has the greatest store change and needs a separate server issue and device issue.
-
-Option B uses a normal publication and is suitable when the application can prepare and approve a temporary replacement promptly. Its device readers need delivery of the new content. A marker that causes a store refusal still needs a specification change and separate server and device work.
-
-Option C uses the existing base profile. It is suitable when the application controls each reader and accepts the duty to enforce the stop list for each live result.
-
-The owner decision is pending. No implementation, deletion or outward notice is authorized by this note.
+The selected design is an application protocol with no store contract change. Its tests belong to the application or a later agreed protocol issue. The store continues to give its existing exact results.
