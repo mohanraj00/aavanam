@@ -1,11 +1,14 @@
 package read
 
 import (
+	"encoding/base64"
+
 	"github.com/mohanraj00/aavanam/backend/core/canon"
 	"github.com/mohanraj00/aavanam/backend/core/check"
 	"github.com/mohanraj00/aavanam/backend/core/envelope"
 	"github.com/mohanraj00/aavanam/backend/core/jsontext"
 	"github.com/mohanraj00/aavanam/backend/core/ops"
+	"github.com/mohanraj00/aavanam/backend/internal/budget"
 )
 
 // entry is one different reference of a `read_many` request.
@@ -85,6 +88,24 @@ func ReadMany(c *ops.Call) envelope.Envelope {
 		}
 		if payloads > ops.ReadManyMaxPayloadBytes || descriptors > ops.ReadManyMaxDescriptorBytes {
 			ops.Fail("incomplete_result")
+		}
+	}
+	b := budget.Of(c.Ctx)
+	for _, ref := range refs { // NET-LIM-3: also before the store loads the bytes and makes the items
+		e := entries[ref]
+		if e.item.Status != "ok" {
+			b.Item(e.item)
+			continue
+		}
+		b.Add(int64(len(`{"descriptor":,"kind":"","reasons":[],"ref":"","status":"ok"}`)+len(check.Kind(e.desc))+len(ref))+sizes[ref], 1)
+		if only {
+			continue
+		}
+		b.Add(int64(len(`"data":,"row":null,"selector":null,`)), 1)
+		if e.bytes {
+			b.Add(int64(len(`""`)+base64.StdEncoding.EncodedLen(int(e.payload.Size))), 1)
+		} else {
+			b.Add(int64(len(`null`)), 1)
 		}
 	}
 	var data map[string][]byte
