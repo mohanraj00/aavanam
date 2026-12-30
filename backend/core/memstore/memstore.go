@@ -276,6 +276,9 @@ func (t tx) DeclareRequiredHeads(collection string, names []string) {
 }
 
 func (t tx) Publish(p ops.Publication) {
+	if _, conditional := t.st.conditional[p.Candidate]; !conditional && len(t.st.required[p.Collection]) > 0 {
+		ops.ConditionRequired()
+	}
 	t.st.heads[p.Collection] = p.Head
 	t.st.published[p.Candidate] = struct{}{}
 	t.st.log = append(t.st.log, p)

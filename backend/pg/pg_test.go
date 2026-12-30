@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+
 	"github.com/mohanraj00/aavanam/backend/core/canon"
 	"github.com/mohanraj00/aavanam/backend/core/envelope"
 	"github.com/mohanraj00/aavanam/backend/core/jsontext"
@@ -53,6 +55,25 @@ func TestStorageContract(t *testing.T) {
 	storagetest.Storage(t, func(t *testing.T) storagetest.Backing { return open(t) })
 	storagetest.Core(t, func(t *testing.T) storagetest.Backing { return open(t) })
 	storagetest.Removal(t, func(t *testing.T) storagetest.Backing { return open(t) }, true, true)
+}
+
+// The operations of the core on a database with a different default isolation level (PUB-HED-8).
+func TestCoreWithRepeatableReadAsTheDefault(t *testing.T) {
+	storagetest.Core(t, func(t *testing.T) storagetest.Backing {
+		s := open(t)
+		config := s.pool.Config()
+		config.ConnConfig.RuntimeParams["default_transaction_isolation"] = "repeatable read"
+		pool, err := pgxpool.NewWithConfig(context.Background(), config)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(pool.Close)
+		var level string
+		if err := pool.QueryRow(context.Background(), `SHOW default_transaction_isolation`).Scan(&level); err != nil || level != "repeatable read" {
+			t.Fatalf("the default isolation level is %q: %v", level, err)
+		}
+		return &Store{pool: pool}
+	})
 }
 
 // The reads and the export with a filter give the result of a full evaluation.

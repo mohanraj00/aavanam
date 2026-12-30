@@ -1,10 +1,14 @@
 package read
 
 import (
+	"encoding/base64"
+
+	"github.com/mohanraj00/aavanam/backend/core/canon"
 	"github.com/mohanraj00/aavanam/backend/core/check"
 	"github.com/mohanraj00/aavanam/backend/core/envelope"
 	"github.com/mohanraj00/aavanam/backend/core/jsontext"
 	"github.com/mohanraj00/aavanam/backend/core/ops"
+	"github.com/mohanraj00/aavanam/backend/internal/budget"
 )
 
 // entry is one different reference of a `read_many` request.
@@ -63,28 +67,50 @@ func ReadMany(c *ops.Call) envelope.Envelope {
 			continue
 		}
 		available := stored[e.payload.Digest]
-		if available && deferred[ref] { // BUN-IMP-12
-			if !ops.Intact(func() { _, available = c.Blob(e.payload.Digest, ref) }) {
-				e.item, e.bytes = envelope.Refused([]string{"descriptor_mismatch"}, ref), false
-				continue
-			}
+		if available && deferred[ref] { // BUN-IMP-12. A different damaged descriptor stops the operation (CTX-CHK-2)
+			_, available = c.Blob(e.payload.Digest, ref)
 		}
 		if !available {
 			e.item, e.bytes = envelope.Refused([]string{"payload_missing"}, ref), false
 		}
 	}
+	sizes := make(map[string]int64, len(different)) // the canonical descriptors of the `ok` items
+	for _, ref := range different {
+		if e := entries[ref]; e.item.Status == "ok" {
+			sizes[ref] = int64(len(canon.Canonical(e.desc)))
+		}
+	}
+	var payloads, descriptors int64
+	for _, ref := range refs { // CRD-MANY-4 limits 2 and 3: before the store loads the bytes and makes the items
+		descriptors += sizes[ref]
+		if e := entries[ref]; e.bytes && !only {
+			payloads += e.payload.Size
+		}
+		if payloads > ops.ReadManyMaxPayloadBytes || descriptors > ops.ReadManyMaxDescriptorBytes {
+			ops.Fail("incomplete_result")
+		}
+	}
+	b := budget.Of(c.Ctx)
+	for _, ref := range refs { // NET-LIM-3: also before the store loads the bytes and makes the items
+		e := entries[ref]
+		if e.item.Status != "ok" {
+			b.Item(e.item)
+			continue
+		}
+		b.Add(int64(len(`{"descriptor":,"kind":"","reasons":[],"ref":"","status":"ok"}`)+len(check.Kind(e.desc))+len(ref))+sizes[ref], 1)
+		if only {
+			continue
+		}
+		b.Add(int64(len(`"data":,"row":null,"selector":null,`)), 1)
+		if e.bytes {
+			b.Add(int64(len(`""`)+base64.StdEncoding.EncodedLen(int(e.payload.Size))), 1)
+		} else {
+			b.Add(int64(len(`null`)), 1)
+		}
+	}
 	var data map[string][]byte
 	if !only {
-		var sum int64
 		var needed []string
-		for _, ref := range refs {
-			if e := entries[ref]; e.bytes {
-				sum += e.payload.Size
-				if sum > ops.ReadManyMaxPayloadBytes {
-					ops.Fail("incomplete_result") // CRD-MANY-4 limit 2: before the store loads the bytes
-				}
-			}
-		}
 		for _, ref := range different {
 			if entries[ref].bytes {
 				needed = append(needed, entries[ref].payload.Digest)

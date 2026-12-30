@@ -137,6 +137,15 @@ class ExpectedHeadsTest(unittest.TestCase):
             with self.assertRaises(error):
                 Store().require_heads(collection, names)
 
+    def test_a_declaration_is_one_transaction(self):
+        """A declaration that fails for one name keeps no name."""
+        store = self.open()
+        store.db.execute("CREATE TRIGGER stop BEFORE INSERT ON required_heads WHEN NEW.name = 'notes' "
+                         "BEGIN SELECT RAISE(ABORT, 'stop'); END")
+        with self.assertRaises(sqlite3.Error):
+            store.require_heads('handbook', ['terms', 'notes'])
+        self.assertEqual(store.required_heads('handbook'), set())
+
     def test_a_declaration_during_the_validation(self):
         store = self.open()
         rcpt, cand = receipt(store), candidate(store, snapshot(store, 'handbook', 'page'))

@@ -255,7 +255,8 @@ func (h *handler) about() []byte {
 	}
 	if store.Handles("read_many") { // CRD-MANY-4
 		fields = append(fields, jsontext.M("read_many_max_refs", jsontext.N(ops.ReadManyMaxRefs)),
-			jsontext.M("read_many_max_payload_bytes", jsontext.N(ops.ReadManyMaxPayloadBytes)))
+			jsontext.M("read_many_max_payload_bytes", jsontext.N(ops.ReadManyMaxPayloadBytes)),
+			jsontext.M("read_many_max_descriptor_bytes", jsontext.N(ops.ReadManyMaxDescriptorBytes)))
 	}
 	return canon.Canonical(jsontext.O(fields...))
 }

@@ -134,9 +134,9 @@ Version 1.4.0 is the current version. Version 1.0.0 is the first stable release.
 
 | Fact | Value |
 |---|---|
-| Contract clauses | 682, in 27 documents under `docs/contracts/`. Twenty-seven clauses are withdrawn |
-| Conformance vectors | 1217. The reference implementation passes all of them |
-| Null implementation | Passes 1 vector and fails 1216. The runner exits with 1 |
+| Contract clauses | 683, in 27 documents under `docs/contracts/`. Twenty-seven clauses are withdrawn |
+| Conformance vectors | 1222. The reference implementation passes all of them |
+| Null implementation | Passes 1 vector and fails 1221. The runner exits with 1 |
 | End-to-end acceptance | 9 vectors. Four consumers on two neutral collections, through an export, a device import and a read on the device, plus 1 composed context |
 | Reference implementation | Python over SQLite. The standard library only |
 

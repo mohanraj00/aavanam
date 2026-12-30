@@ -186,6 +186,8 @@ func TestResultLimitExactBytes(t *testing.T) {
 	}{
 		{"list_items", fields{"context": f.context, "kinds": []string{"knowledge-unit"}}},
 		{"query_data", fields{"context": f.context, "resources": []string{f.resource}}},
+		{"read_many", fields{"context": f.context, "refs": []string{f.resource, f.snapshot, f.resource}}},
+		{"read_many", fields{"context": f.context, "refs": []string{f.resource, f.snapshot, f.resource}, "descriptors_only": true}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			request := requestJSON(t, tc.body)
@@ -247,7 +249,7 @@ func TestResultLimitDescriptionAndWrite(t *testing.T) {
 	const prefix = `{"api":"aavanam-read/v1","api_minor":4,"deadline_ms":2000,"max_body_bytes":1000,`
 	suffix := `"operations":["close_context","compare","context_bundle","coverage","evidence","export","get","impact","item_history","list_items",` +
 		`"observations","open_context","publications","query_data","read","read_many","render","search","search_text","semantic_search","snapshot_changes","stale_inputs"],` +
-		fmt.Sprintf(`"profile":"aavanam/base/v1","profile_minor":%d,"read_many_max_payload_bytes":16777216,"read_many_max_refs":1000}`, kinds.ProfileMinor)
+		fmt.Sprintf(`"profile":"aavanam/base/v1","profile_minor":%d,"read_many_max_descriptor_bytes":16777216,"read_many_max_payload_bytes":16777216,"read_many_max_refs":1000}`, kinds.ProfileMinor)
 	for _, tc := range []struct {
 		limit int64
 		field string
@@ -451,12 +453,34 @@ func missingKeys(count int) []string {
 	return keys
 }
 
+// The count of read_many is a lower bound of the result at each limit, also for a repeated entry and for an entry
+// that is not `ok` (NET-LIM-3).
+func TestResultLimitReadMany(t *testing.T) {
+	f := newResultFixture(t, 1, 1)
+	absent := jsontext.Digest([]byte("no object"))
+	for _, refs := range [][]string{{f.snapshot}, {f.resource, f.snapshot, f.resource}, {f.resource, absent}, {absent, absent}} {
+		for _, only := range []bool{false, true} {
+			body := requestJSON(t, fields{"context": f.context, "refs": refs, "descriptors_only": only})
+			full := f.store.Call(context.Background(), jsontext.S("read_many"), body)
+			if stopped := checkResultLimits(t, f, "read_many", body, full); stopped == 0 {
+				t.Errorf("the store did not stop early for %s", body)
+			}
+		}
+	}
+}
+
 // NET-LIM-4: the store stops before it allocates the full result.
 func TestResultLimitAllocations(t *testing.T) {
 	f := newResultFixture(t, 64, 160)
 	textRequest := f.repeatedTextRequest(t, 512, 48)
 	renderRequest := f.renderChecksRequest(t, 48)
 	f.addHistory(48, f.snapshot)
+	page := strings.Repeat("page ", 1<<18)
+	large := f.put(t, fields{"kind": "artifact", "artifact_type": "note", "payload": resultPayload(page, "text/plain")}, page)
+	unit := f.put(t, fields{"kind": "knowledge-unit", "logical_id": "large", "narratives": []string{large},
+		"binding_set": f.put(t, fields{"kind": "binding-set", "bindings": fields{"one": f.resource}})})
+	root := f.put(t, fields{"kind": "snapshot", "collection": "large", "units": []string{unit}})
+	many := fields{"context": f.call(t, "open_context", requestJSON(t, fields{"roots": []string{root}})).Context.Str, "refs": []string{large}}
 	missing := fields{}
 	for _, key := range missingKeys(512) {
 		missing[key] = 1
@@ -477,6 +501,7 @@ func TestResultLimitAllocations(t *testing.T) {
 		{"text matches", "search_text", textRequest, "ok"},
 		{"history records", "item_history", fields{"collection": "sample", "logical_id": "unit-000" + escaped}, "ok"},
 		{"render entries", "render", renderRequest, "ok"},
+		{"many payloads", "read_many", many, "ok"},
 	} {
 		t.Run(tc.label, func(t *testing.T) {
 			if _, ok := tc.request["context"]; !ok && tc.name != "item_history" {

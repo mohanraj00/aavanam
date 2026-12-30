@@ -206,6 +206,24 @@ check('an ended context gives context_expired', refusedWith(() => ctxStore.conte
   const [u, short] = make();
   u.db.run('DELETE FROM context_members WHERE ref = ?', [revision(two)]);
   check('a listing finds a member that the context lost', code(u.call('list_items', { context: short })) === 'descriptor_mismatch');
+  const [x] = make();
+  const brief = x.call('open_context', { roots: [revision(root)], life: 60 }).context;
+  const agrees = x.agrees.bind(x);
+  x.agrees = (...a) => { x.later += 61; return agrees(...a); };
+  check('a life that ends during the check gives no outcome', code(x.call('list_items', { context: brief })) === 'context_expired' && x.checks.size === 0);
+  // CRD-MANY-4 limit 3: one unit whose canonical descriptor has more than 1 MiB and less than 1.05 MiB.
+  const large = made('knowledge-unit', { logical_id: 'n'.repeat(1 << 20), binding_set: revision(set) });
+  const top = made('snapshot', { collection: 'notes', units: [revision(large)] });
+  const w = new Store(new NodeConnection(new DatabaseSync(':memory:')));
+  w.call('import', { bundle: { format: 'aavanam-bundle/v1', roots: [revision(top)], payloads: {},
+    descriptors: [set, large, top].map((v) => JSON.stringify(v)) } });
+  const wide = w.call('open_context', { roots: [revision(top)] }).context;
+  for (const only of [true, false]) {
+    const read = (count) => w.call('read_many', { context: wide, refs: Array(count).fill(revision(large)), descriptors_only: only });
+    check(`15 entries are in the descriptor sum (${only})`, read(15).status === 'ok');
+    const above = read(16);
+    check(`16 entries are above the descriptor sum (${only})`, code(above) === 'incomplete_result' && above.items.length === 0);
+  }
 }
 
 // IDX-VEC-1 to IDX-VEC-6. The vectors have two signed elements. The keys are the fixture references.

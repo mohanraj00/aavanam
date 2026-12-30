@@ -229,6 +229,7 @@ publication/heads-create-repeat-ok
 publication/heads-empty
 publication/heads-list
 publication/heads-mismatch-order
+publication/heads-name-noncharacter
 publication/heads-null-ok
 publication/heads-ok
 publication/heads-publish-created

@@ -59,8 +59,9 @@ var table = map[string]row{
 
 // The limits of `read_many` (CRD-MANY-4). They are the same for each store.
 const (
-	ReadManyMaxRefs         = 1000
-	ReadManyMaxPayloadBytes = 16777216
+	ReadManyMaxRefs            = 1000
+	ReadManyMaxPayloadBytes    = 16777216
+	ReadManyMaxDescriptorBytes = 16777216
 )
 
 // readBinding has the operations of the network read binding, which do not write or remove content

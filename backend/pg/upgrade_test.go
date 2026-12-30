@@ -29,7 +29,7 @@ CREATE TABLE context_members (
 INSERT INTO context_members (context, ref)
     SELECT DISTINCT x.id, c.member FROM contexts x CROSS JOIN LATERAL unnest(x.roots) AS r(root)
     JOIN closures c ON c.root = r.root;
-DROP TABLE closures, text_tokens, table_heads, table_rows;
+DROP TABLE closures, text_tokens, table_heads, table_rows, conditional_candidates, required_heads;
 DROP INDEX objects_layers;
 DROP TRIGGER inserts_only ON objects;
 DROP TRIGGER inserts_only ON edges;
@@ -41,7 +41,7 @@ CREATE TRIGGER inserts_only BEFORE UPDATE OR DELETE ON payloads FOR EACH STATEME
 CREATE TRIGGER inserts_only BEFORE UPDATE OR DELETE ON candidates FOR EACH STATEMENT EXECUTE FUNCTION aavanam_inserts_only();
 DROP FUNCTION aavanam_removal_only();
 ALTER TABLE contexts DROP COLUMN expires, DROP COLUMN gone;
-DROP TABLE removals, removal_epoch, conditional_candidates, required_heads;
+DROP TABLE removals, removal_epoch;
 DELETE FROM schema_migrations WHERE version > 2;
 `
 

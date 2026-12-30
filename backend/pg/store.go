@@ -761,7 +761,9 @@ const rollbackTime = 5 * time.Second
 // Update runs fn in one transaction. The transaction commits when fn returns. If fn panics, or the commit
 // fails, the transaction does not commit (STS-MAL-2).
 func (s session) Update(fn func(tx ops.Tx)) {
-	t, err := s.pool.Begin(s.ctx)
+	// The level is explicit: the default of the database can be different, and a transaction at a higher level
+	// does not see the heads that changed while it waited for a lock.
+	t, err := s.pool.BeginTx(s.ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
 	if err != nil {
 		ops.Raise(err)
 	}
@@ -939,6 +941,10 @@ func (t tx) DeclareRequiredHeads(collection string, names []string) {
 
 func (t tx) Publish(p ops.Publication) {
 	t.enter()
+	if t.exists(`SELECT 1 FROM required_heads WHERE sha256(collection) = sha256($1) AND collection = $1
+		AND NOT EXISTS (SELECT 1 FROM conditional_candidates WHERE id = $2)`, []byte(p.Collection), must(p.Candidate)) {
+		ops.ConditionRequired()
+	}
 	t.exec(`INSERT INTO heads (collection, snapshot) VALUES ($1, $2) ON CONFLICT ((sha256(collection))) DO UPDATE SET snapshot = EXCLUDED.snapshot`,
 		[]byte(p.Collection), must(p.Head))
 	t.exec(`INSERT INTO publications (collection, candidate, receipt, activation, previous_head, head) VALUES ($1, $2, $3, $4, $5, $6)`,
