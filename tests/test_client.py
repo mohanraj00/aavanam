@@ -464,7 +464,8 @@ class ReadServerTest(unittest.TestCase):
             'export': {**in_context, 'roots': [snap]}, 'query_data': {**in_context, 'resources': [table], 'where': {'day': 'friday'}},
             'stale_inputs': {**in_context, 'lock': locked['lock']}, 'semantic_search': {},
         }
-        self.assertEqual(set(calls) | {'open_context', 'close_context'}, binding()[1])
+        later = {'read_many'}  # aavanam-server does not have this operation yet (#337)
+        self.assertEqual(set(calls) | later | {'open_context', 'close_context'}, binding()[1])
         results = {}
         for operation, request in calls.items():
             with self.subTest(operation):
