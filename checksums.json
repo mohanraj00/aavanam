@@ -1434,6 +1434,7 @@
   "docs/design/backend.md": "145442f45880600c0e2b8df0da4fb46865cb6acf96235f68206c88ff7cf468a8",
   "docs/design/layers.md": "1fb2456d5b211b92102988de7dbf8f6a26c8909c67498b7916acda8d4b3aa68f",
   "docs/design/retrieval-index.md": "1918ef7b4bc4eeef56ce678bacff9ce2427c5d3accf4c30e72d89f8c25524877",
+  "docs/design/work-limit-inventory.md": "4774c1e23fa50640d003b76a9a498b9e8710ac53d75e046aa9b89041aee30dc1",
   "docs/how-to/back-up-and-restore.md": "82dc5fb2f52670768bb6fa84b4e84de3834174ac91fd9a2cb656043be1668192",
   "docs/how-to/check-a-store.md": "bf3e265c67f9e2f69427f38f15c8d1f12b31bbd435a24c8d5e9f437bf615df85",
   "docs/how-to/read-from-go.md": "931a20c7f5f0fe38591b14c2a56479ef2f8c71d76f142ec68f2c4d27226647ba",
