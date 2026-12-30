@@ -1,8 +1,11 @@
-"""A client of the write socket of `aavanam-server`, with the standard library only.
+"""Clients of the write socket and of the read socket of `aavanam-server`, with the standard library only.
 
 `WriteClient(path).call(operation, request)` has the form of `Store.call`. Thus `ChainedLogStore` takes the client in
 place of a store. The write socket has the paths and the responses of the network read binding (NET-TRN-1 to
 NET-TRN-4). It is not a part of that binding (NET-TRN-5).
+
+`ReadClient(path).call(operation, request)` has the same form for the read socket, which serves the network read
+binding. It refuses each operation that the binding does not have (NET-SCP-3), with no connect (`OperationRefused`).
 
 A call returns only a result envelope that the server sent. Each other outcome raises `TransportError`:
 
@@ -12,9 +15,10 @@ A call returns only a result envelope that the server sent. Each other outcome r
 - the response is larger than `max_response_bytes`;
 - the call does not end in `timeout` seconds.
 
-`TransportError.sent` tells if the store can have the write. If it is false, the client sent no byte of the request,
+`TransportError.sent` tells if the operation can have run. If it is false, the client sent no byte of the request,
 and the operation did not run. If it is true, the error does not tell if the operation ran: the store can have the
 write, also after a time limit. The client never sends a request again. The caller reads the store, then decides.
+A read changes no content, so the caller of a `ReadClient` can send the call again.
 """
 from __future__ import annotations
 
@@ -39,16 +43,33 @@ PIECE = 1 << 20  # the bytes of one read of the body
 MAX_LINKS = 40  # the symbolic links in the path of a socket folder, as in the server
 
 
-class TransportError(Exception):
-    """The call gave no result envelope. If `sent` is true, the store can have the write."""
+# The operations that are not in the network read binding (NET-SCP-1, NET-SCP-3). The list names what the client
+# refuses, so an operation of a later `api_minor` goes to the server. The read listener runs no operation that is not
+# in the binding, also if this list does not have it.
+NOT_IN_READ_BINDING = frozenset((
+    'put', 'import', 'create_snapshot', 'create_candidate', 'publish', 'execution_inputs', 'build_inputs', 'remove',
+    'removals', 'gc_collect', 'activate_set', 'active_set', 'declare_statement_root', 'rotate_statement_keys',
+    'producer_put', 'producer_get', 'producer_forget', 'producer_removals', 'producer_append', 'producer_read',
+    'producer_keys', 'producer_logs'))
 
-    def __init__(self, message: str, sent: bool):
-        super().__init__(message + ('. The store can have the write' if sent else '. The operation did not run'))
+
+class TransportError(Exception):
+    """The call gave no result envelope. If `sent` is true, the operation can have run: `ran` tells the effect."""
+
+    def __init__(self, message: str, sent: bool, ran: str = 'The store can have the write'):
+        super().__init__(f'{message}. {ran if sent else "The operation did not run"}')
         self.sent = sent
 
 
 class SocketRefused(TransportError):
     """The path of the socket does not pass the checks. The client did not connect."""
+
+    def __init__(self, message: str):
+        super().__init__(message, sent=False)
+
+
+class OperationRefused(TransportError):
+    """The operation is not in the network read binding (NET-SCP-3). The client did not connect."""
 
     def __init__(self, message: str):
         super().__init__(message, sent=False)
@@ -78,7 +99,7 @@ def check_socket(path: str) -> None:
     socket must be a socket file of the user with mode 0600, not a link.
     """
     if not hasattr(os, 'geteuid') or not hasattr(socket, 'AF_UNIX'):
-        raise SocketRefused('the write socket needs a Unix system')
+        raise SocketRefused('the socket needs a Unix system')
     if not path.startswith('/') or '\0' in path:
         raise SocketRefused('the path of the socket must be an absolute file path')
     uid = os.geteuid()
@@ -135,13 +156,15 @@ def _constant(text: str):
     raise ValueError(f'{text} is not JSON')
 
 
-class WriteClient:
-    """The operations of a store behind the write socket at `path`.
+class _SocketClient:
+    """The operations of a store behind the socket at `path`.
 
     `timeout` is the limit in seconds of one full call: the connect, the send and the read of the response.
     `max_response_bytes` is the limit of the body of a response. Each call checks the path, then uses a new
     connection. Thus threads can share a client, and a client needs no close.
     """
+
+    _ran = 'The store can have the write'  # the effect that an operation can have after an error with `sent` true
 
     def __init__(self, path, *, timeout: float = TIMEOUT, max_response_bytes: int = MAX_RESPONSE_BYTES):
         if not (timeout > 0 and math.isfinite(timeout)):
@@ -180,7 +203,7 @@ class WriteClient:
                 return self._envelope(operation, self._body(_Received(connection, remaining)))
         except (OSError, http.client.HTTPException, ValueError) as exc:
             raise TransportError(f'{operation} on {self.path!r} gave no result: {exc or type(exc).__name__}',
-                                 sent) from exc
+                                 sent, self._ran) from exc
 
     def _body(self, received: _Received) -> bytes:
         """Read one HTTP response. Return the body of a response with the HTTP status 200."""
@@ -212,3 +235,24 @@ class WriteClient:
                 and 'operation_profile' in result and 'context' in result):
             raise ValueError('the body of the response is not the envelope of the operation')
         return result
+
+
+class WriteClient(_SocketClient):
+    """The operations of a store behind the write socket at `path` (`aavanam-server --write-socket`)."""
+
+
+class ReadClient(_SocketClient):
+    """The operations of the network read binding behind the read socket at `path` (`aavanam-server --read-socket`).
+
+    The checks of the path are those of `WriteClient`. Thus the server runs as the user of this process, and the socket
+    has the default mode 0600.
+    """
+
+    _ran = 'The operation can have run. It changes no content'
+
+    def call(self, operation: str, request) -> dict:
+        """As `WriteClient.call`. An operation that is not in the binding raises `OperationRefused` before the
+        connect. The server gives an envelope for a name that it does not know (NET-SCP-2)."""
+        if isinstance(operation, str) and operation in NOT_IN_READ_BINDING:
+            raise OperationRefused(f'{operation!r} is not an operation of the network read binding')
+        return super().call(operation, request)

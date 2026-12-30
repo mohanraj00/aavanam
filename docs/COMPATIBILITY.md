@@ -339,7 +339,7 @@ The adapter `conformance/store_adapter.py` runs each vector through these entry 
 
 Each other part of the Python API is experimental, for example the arguments `debug` and `device` of `Store`, the attribute `clock` and each other module. The SQLite layout of the store file is experimental too. A 1.x minor release can change these parts, and CHANGELOG.md names each such change. A later 1.x release opens a store file of an earlier 1.x release (MIG-VER-1).
 
-The module `aavanam.client` is new in release 1.3.0. It is a client of the write socket of `aavanam-server`, and it is experimental. No conformance vector checks it. `tests/test_client.py` checks its faults and refusals. CI also runs the groundgate store vectors through it (`make check-client-mem`, `make check-client-pg`).
+The module `aavanam.client` is new in release 1.3.0. It is a client of the write socket of `aavanam-server`, and it is experimental. No conformance vector checks it. `tests/test_client.py` checks its faults and refusals. CI also runs the groundgate store vectors through it (`make check-client-mem`, `make check-client-pg`). `ReadClient` of the same module is the client of the read socket (#335). It is experimental too. The same two targets run each operation of the network read binding through it.
 
 ## Support period
 

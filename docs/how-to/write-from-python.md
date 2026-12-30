@@ -6,7 +6,7 @@ This page describes the module `aavanam.client`. It is new in release 1.3.0. The
 
 A capture tool is a Python program. It keeps its receipts, its review tasks and its logs in the producer section of a store. `ChainedLogStore` gives the tool a store protocol on that section. The store is on `aavanam-server`, which accepts a write only on its write socket.
 
-`WriteClient` is a client of that socket. It has the method `call(operation, request)` of the reference store, so `ChainedLogStore` takes it in place of a store. It uses only the standard library.
+`WriteClient` is a client of that socket. It has the method `call(operation, request)` of the reference store, so `ChainedLogStore` takes it in place of a store. It uses only the standard library. For the read socket, use `ReadClient` of the same module ([read-from-python.md](read-from-python.md)).
 
 ## Start the server
 
