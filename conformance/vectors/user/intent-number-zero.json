@@ -1,0 +1,41 @@
+{
+  "format": "aavanam-vector/v1",
+  "title": "An expected number is 1 or more",
+  "clauses": [
+    "USR-REQ-9",
+    "USR-PRF-7"
+  ],
+  "provenance": {
+    "type": "spec",
+    "note": "Derived from the cited clauses."
+  },
+  "profile": "aavanam/user-store/v1",
+  "steps": [
+    {
+      "operation": "user_intent",
+      "request": {
+        "request": "req-1",
+        "type": "sample/request/v1",
+        "input": {
+          "$text": "event 0"
+        },
+        "affects": [],
+        "sources": [],
+        "number": 0
+      },
+      "expect": {
+        "status": "failed",
+        "reasons": [
+          "field_type"
+        ],
+        "items": [],
+        "fields": {
+          "sequence": 0
+        },
+        "store_unchanged": true
+      },
+      "store": "user"
+    }
+  ],
+  "pair": "user/intent-number-first"
+}

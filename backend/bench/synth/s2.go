@@ -67,6 +67,9 @@ type S2Store struct {
 	baseTable                S2Table
 	basePublications         int
 	overlayPublications      int
+	before                   S2Scope            // the first scope before the last PublishNext
+	unsettled                bool               // the last PublishNext failed and has no known outcome
+	failed                   map[string]S2Scope // each failed publication, by its head
 }
 
 type S2Scope struct {

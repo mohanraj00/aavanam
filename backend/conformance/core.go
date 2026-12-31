@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sync"
 	"sync/atomic"
@@ -233,23 +234,24 @@ func (c *Core) Accept(policy json.RawMessage) error {
 		return err
 	}
 	for _, store := range c.stores {
-		store.Accept(policyName, func(_ context.Context, candidate, receipt, activation string) ops.Decision {
+		store.AcceptHeads(policyName, func(_ context.Context, candidate, receipt, activation string, condition map[string]string) (ops.Decision, map[string]string) {
 			act := json.RawMessage("null")
 			if activation != "" {
 				act = text1(activation)
 			}
-			decision, err := c.validate(policy, text1(candidate), text1(receipt), act)
-			if err != nil {
+			decision, read, err := c.validate(policy, text1(candidate), text1(receipt), act, conditionText(condition))
+			heads, headsError := headsOf(read)
+			if err = errors.Join(err, headsError); err != nil {
 				c.failure = err
-				return ops.NoAnswer
+				return ops.NoAnswer, nil
 			}
 			switch decision {
 			case Accepted:
-				return ops.Accepted
+				return ops.Accepted, heads
 			case NoAnswer:
-				return ops.NoAnswer
+				return ops.NoAnswer, nil
 			}
-			return ops.Rejected
+			return ops.Rejected, nil
 		})
 	}
 	return nil
@@ -263,6 +265,48 @@ func (c *Core) Gate(collection json.RawMessage) error {
 	}
 	for _, store := range c.stores {
 		if err := store.Gate(context.Background(), collectionName); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// conditionText returns the JSON text of a condition, or no bytes for no condition (PUB-RCP-5).
+func conditionText(condition map[string]string) json.RawMessage {
+	if condition == nil {
+		return nil
+	}
+	heads := make([]ops.ExpectedHead, 0, len(condition))
+	for collection, head := range condition {
+		heads = append(heads, ops.ExpectedHead{Collection: collection, Head: head})
+	}
+	return ops.ConditionText(heads)
+}
+
+// headsOf reads the heads of an answer of the adapter. No bytes and null are no heads.
+func headsOf(text json.RawMessage) (map[string]string, error) {
+	if len(text) == 0 || string(text) == "null" {
+		return nil, nil
+	}
+	value, formError := jsontext.Parse(text, jsontext.Strict)
+	if formError != nil || !ops.IsCondition(value) {
+		return nil, errors.New("the heads of a validator are an object from a collection name to a reference or null")
+	}
+	out := map[string]string{}
+	for _, h := range ops.HeadsOf(value) {
+		out[h.Collection] = h.Head
+	}
+	return out, nil
+}
+
+// RequireHeads declares the required names of a target collection on each store (PUB-REQ-1).
+func (c *Core) RequireHeads(collection, names json.RawMessage) error {
+	target, required, err := RequiredNames(collection, names)
+	if err != nil {
+		return err
+	}
+	for _, store := range c.stores {
+		if err := store.RequireHeads(context.Background(), target, required); err != nil {
 			return err
 		}
 	}

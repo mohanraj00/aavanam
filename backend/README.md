@@ -94,13 +94,27 @@ aavanam-server --storage mem --gate notes --section notes=serving \
   --policy accept=http://127.0.0.1:9001/accept --write-socket /tmp/w.sock --read-addr 127.0.0.1:8080
 ```
 
-Each other flag has the same behavior as with PostgreSQL: `--gate`, `--section`, `--policy`, `--profile`, the read listener and `--write-socket`. These rules apply:
+Each other flag has the same behavior as with PostgreSQL: `--gate`, `--require-head`, `--section`, `--policy`, `--profile`, the read listener and `--write-socket`. These rules apply:
 
 - If `AAVANAM_PG_DSN` is set, `--storage mem` is an error at start. An empty value also counts as set. Thus one run has one storage.
 - The storage in memory has no context life: a read context does not expire. It stays until the process stops. `--context-life` with `--storage mem` is an error, also with the value `0`.
 - Each write adds to the memory of the process. Do not use `--storage mem` for production data.
 
 `make check-server-mem` runs the vectors of `conformance/passing.txt` on the server with `--storage mem`. A write goes to the write socket, and a read goes to the read listener. The driver is the server built with the tag `aavanam_conform`. The command without the tag does not have the driver, and it has no setter of the store clock. The image build uses no build tag. [conformance/server-mem-skip.txt](conformance/server-mem-skip.txt) names each vector that the run does not require, with the reason. CI runs this target.
+
+## A condition on other collections
+
+A candidate can have a condition on the heads of other collections (PUB-CND-6). The service gives the condition to the validator of the policy. The request of the validator then has the field `expected_heads`, an object from a collection name to a reference or null:
+
+```json
+{"policy": "accept", "candidate": "sha256:...", "receipt": "sha256:...", "activation": null, "expected_heads": {"terms": "sha256:..."}}
+```
+
+An answer that accepts such a candidate must have the heads that the validator read, in the same form: `{"accepted": true, "heads": {"terms": "sha256:..."}}`. If the answer has no `heads`, `publish` gives `condition_mismatch`. A validator that does not know the condition gives no `heads`, so it cannot accept the candidate.
+
+With `--require-head handbook=terms`, each candidate of `handbook` needs a condition that has the name `terms` (PUB-REQ-1). The flag can occur more than one time. The store keeps the name, also if a later start does not have the flag.
+
+CAUTION: Stop each service of a release before 1.4.0 on the same database before you use `--require-head`. Such a service does not know the required names.
 
 ## Integrity check
 
@@ -124,6 +138,10 @@ aavanam-server --profile aavanam/layer/v1 --profile aavanam/semantic-index/v1
 ```
 
 `aavanam/layer/v1` is the layer profile of document 23. `aavanam/semantic-index/v1` is the retrieval index profile of document 24. A store that does not declare a profile refuses its kinds, its fields and its operation (LYR-PRF-1, IDX-PRF-1). From `api_minor` 3, the read listener has `semantic_search` if the store declares this profile (NET-SCP-1). If the store does not declare it, the read listener gives HTTP 404.
+
+The store keeps parsed descriptors in a cache with a default limit of 67108864 (64 MiB) canonical descriptor bytes and 65536 descriptors. When the sum would go above the limit, the store takes out descriptors that only earlier calls used, the oldest use first. It does not take out a descriptor that the current call or a later call used. Thus a call that needs more than the limit keeps its first descriptors, and the store does not retain the other ones. A later call can read and check a descriptor again. A Go application that opens a store can set `Store.DescriptorCacheBytes` before the first call. Zero gives the default. A negative value disables retention. `Store.DescriptorCacheUsage()` gives the sum of the canonical byte lengths of the retained descriptors. This is a cache weight; the parsed representation, database driver buffers and work of an active call also use memory.
+
+A `read_many` call loads at most 16 new descriptor references of its list in a part. It applies the payload and descriptor checks and counts each request entry in the result limits (CRD-MANY-4). After the first part that exceeds a limit, it gives `incomplete_result` with no items and reads no later part. A duplicate entry counts each time. A descriptor that the shared cache cannot retain is still available to that call after the check.
 
 A search with the method `aavanam/supplied-vectors/v1` reads the `vectors` payload of its index. The service keeps these payloads in memory, so a later search does not read them from PostgreSQL again. A result does not depend on this memory: each search first examines the membership of the index in its context. Use `--vectors-cache-bytes` to set the limit of this memory. The default is 134217728 (128 MiB). The smallest value is 67108864 (64 MiB), which is the largest size of one payload (IDX-VEC-2). These rules apply:
 

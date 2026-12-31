@@ -49,8 +49,9 @@ class Scripted:
         self.damaged.append((ref, store))  # CTX-CHK-1
 
     def reset(self):
-        self.state = {s: 0 for s in runner.check_spec.STORES}
+        self.state = dict.fromkeys((*runner.check_spec.STORES, runner.check_spec.USER_STORE), 0)
         self.created = {s: set() for s in runner.check_spec.STORES}
+        self.conditions = {}  # the condition of each candidate (PUB-CND-6)
         self.kept = {s: set() for s in runner.check_spec.STORES}  # the refs of ok put items and of written locks
 
     def call(self, operation, request, store='writer'):
@@ -83,14 +84,16 @@ class Scripted:
         late = isinstance(result, dict) and 'deadline_exceeded' in [r.get('code') for r in result.get('reasons') or []]
         if self.validate and operation == 'publish' and late:
             with contextlib.suppress(TimeoutError):  # PUB-RCP-4: the validator does not answer
-                self.validate(request['candidate'], request['receipt'], request.get('activation'))
+                self.validate(request['candidate'], request['receipt'], request.get('activation'), self.conditions.get(request['candidate']))
         elif self.validate and operation == 'publish' and isinstance(item, dict) and (
                 item.get('status') == 'incompatible' or item.get('disposition') == 'published') and (
-                not runner.ACTIVATION_REASONS & {r.get('code') for r in item.get('reasons') or [] if isinstance(r, dict)}):
-            self.validate(request['candidate'], request['receipt'], request.get('activation'))  # step 4 of PUB-HED-3, after PUB-ACT-3
+                not (runner.ACTIVATION_REASONS | {'condition_required'}) & {r.get('code') for r in item.get('reasons') or [] if isinstance(r, dict)}):
+            self.validate(request['candidate'], request['receipt'], request.get('activation'),
+                          self.conditions.get(request['candidate']))  # step 4 of PUB-HED-3, after PUB-ACT-3
             self.state[store] += item.get('disposition') == 'published'
         if self.write_created and operation in runner.CREATE_OPERATIONS and isinstance(result, dict) and result.get('status') == 'ok':
             value = item.get('ref', item.get('candidate'))
+            self.conditions[value] = request.get('expected_heads')  # PUB-CND-6
             self.state[store] += value not in self.created[store]
             self.created[store].add(value)
         return result
@@ -109,6 +112,9 @@ class Scripted:
 
     def gate(self, collection):
         self.gates = getattr(self, 'gates', []) + [collection]
+
+    def require_heads(self, collection, names):
+        self.required = {**getattr(self, 'required', {}), collection: names}
 
     def section(self, collection, section):
         pass
@@ -774,6 +780,7 @@ def echo(vector: dict) -> list[dict]:
     views = {}  # the base snapshot and the layer of each layered context (LYR-LCK-1)
     bases = {}  # the roots of each read context (BUN-DLT-1)
     expander.encode = lambda bundle: b''.join(runner.raw_form(bundle))  # BUN-RAW-3
+    expander.user = {'store_id': 's', 'generation': {'number': 1, 'id': 'g'}, 'sequence': 0}  # USR-PRF-5
     for n, step in enumerate(vector['steps']):
         if step.get('fresh_store'):
             expander.contexts.clear()
@@ -803,6 +810,13 @@ def echo(vector: dict) -> list[dict]:
                 expander.refs[step['as_ref']] = value
         result = envelope(op, e['status'], e['reasons'], items[::-1] if e.get('unordered') else items)
         result.update(expander.value(e.get('fields', {}), {}))
+        if step.get('store') == runner.check_spec.USER_STORE:
+            result.update(operation_profile=runner.check_spec.USER_PROFILE, context=None)
+            if not runner.check_spec.user_refusal(op):
+                expander.user = {**expander.user, 'sequence': result.get('sequence', expander.user['sequence'])}
+                result.update(expander.user)
+            if 'as_grant' in step:
+                result['grant'] = expander.grants[step['as_grant']] = f'grant-{n}'
         if 'reason_details' in e:
             result['reasons'] = [{'code': r['code'], 'refs': r.get('refs', []), 'capabilities': r.get('capabilities', [])}
                                  for r in expander.value(e['reason_details'], {})]
@@ -853,7 +867,8 @@ def echo(vector: dict) -> list[dict]:
             result['document_id'] = runner.digest(runner.canonical(result['document']).encode()) if ok else None
         if op in runner.LOCK_OPERATIONS and e['status'] == 'ok':
             result['lock'] = runner.revision(runner.lock_descriptor(op, request, views.get(request.get('context'))), fields)
-        if op != 'put' and op not in runner.STORE_READS and 'as_context' not in step and 'context' in request:  # LIF-ITM-4
+        if (op != 'put' and op not in runner.STORE_READS and 'as_context' not in step and 'context' in request  # LIF-ITM-4
+                and step.get('store') != runner.check_spec.USER_STORE):  # USR-PRF-5
             result['context'] = request['context']
         results.append(result)
     return results
@@ -1533,6 +1548,54 @@ class PublicationTest(unittest.TestCase):
         for bad in ([], 'c', [''], [1], ['c', 'c']):
             self.assertTrue(runner.check_spec.check_gates('v', bad), bad)
 
+    def test_required_heads(self):
+        n = rev({'descriptor_profile': runner.BASE_PROFILE, 'kind': 'snapshot', 'collection': 'c'})
+        adapter = Scripted(envelope('create_snapshot', 'ok', [], [{**OK_ITEM, 'ref': n}]))
+        self.assertEqual(runner.run_vector(adapter, 't', {'required_heads': {'c': ['d']}, 'steps': [self.SNAP]}), [])
+        self.assertEqual(adapter.required, {'c': ['d']})
+        self.assertEqual(runner.check_spec.check_required_heads('v', {'c': ['d', 'e']}), [])
+        for bad in ({}, [], {'c': []}, {'c': ['c']}, {'c': ['d', 'd']}, {'c': 'd'}, {'c': [1]}):
+            self.assertTrue(runner.check_spec.check_required_heads('v', bad), bad)
+
+        class NoDeclaration(Scripted):
+            def require_heads(self, collection, names):
+                raise AttributeError('require_heads')
+        self.assertIn('PUB-REQ-1', runner.run_vector(NoDeclaration(), 't', {'required_heads': {'c': ['d']}, 'steps': [self.SNAP]})[0])
+
+    def test_condition_of_a_candidate(self):  # PUB-CND-7, PUB-RCP-5, PUB-HED-7
+        request = {'snapshot': REF_A, 'checks': [], 'policy': 'p', 'expected_head': None}
+        record = {**request, 'format': 'aavanam-candidate/v1', 'expected_heads': {'d': None}}
+        self.assertEqual(runner.candidate_identity({**request, 'expected_heads': {'d': None}}),
+                         'sha256:' + hashlib.sha256(json.dumps(record, separators=(',', ':'), sort_keys=True).encode()).hexdigest())
+        call = {'candidate': 'k', 'receipt': 'r'}
+        published = {'status': 'ok', 'reasons': [], 'items': [{'status': 'ok', 'reasons': [], 'fields': {'disposition': 'published'}}]}
+        conditions = {'k': {'d': None}}
+        self.assertEqual(runner.validator_problems('publish', call, published, [('k', 'r', True, None, {'d': None})], conditions), [])
+        for given in (None, {'d': REF_A}):
+            self.assertIn('PUB-RCP-5', runner.validator_problems('publish', call, published, [('k', 'r', True, None, given)], conditions)[0])
+        self.assertIn('PUB-RCP-5', runner.validator_problems('publish', call, published, [('k', 'r', True, None, {'d': None})], {})[0])
+
+        def refusal(code):
+            return {'status': 'incompatible', 'reasons': [code], 'items': [{'status': 'incompatible', 'reasons': [code], 'fields': {}}]}
+        self.assertEqual(runner.validator_problems('publish', call, refusal('condition_required'), []), [])
+        self.assertIn('PUB-HED-7', runner.validator_problems('publish', call, refusal('condition_required'), [('k', 'r', True, None)])[0])
+        for code in ('other_head_moved', 'condition_mismatch'):
+            self.assertEqual(runner.validator_problems('publish', call, refusal(code), [('k', 'r', True, None)]), [])
+            self.assertIn(code, runner.validator_problems('publish', call, refusal(code), [('k', 'r', False, None)])[0])
+
+    def test_heads_of_the_validator(self):
+        seen = {}
+
+        class Accepting(Scripted):
+            def accept(self, policy, validate):
+                seen['validate'] = validate
+
+        n = rev({'descriptor_profile': runner.BASE_PROFILE, 'kind': 'snapshot', 'collection': 'c'})
+        vector = {'acceptance': {'policy': 'p', 'accept': [['k', 'r', {'d': {'$ref': 'n'}, 'e': None}]]}, 'steps': [self.SNAP]}
+        self.assertEqual(runner.run_vector(Accepting(envelope('create_snapshot', 'ok', [], [{**OK_ITEM, 'ref': n}])), 't', vector), [])
+        self.assertEqual(seen['validate']('k', 'r', None, {'d': n}), {'d': n, 'e': None})
+        self.assertIs(seen['validate']('k', 'other'), False)
+
     def test_acceptance_skips_unbound_handles(self):
         seen = {}
 
@@ -1622,6 +1685,11 @@ class PublicationTest(unittest.TestCase):
         self.assertEqual(len(runner.check_spec.check_acceptance('v', {**late, 'other': []}, set())), 1)
         bad = runner.check_spec.check_acceptance('v', {'policy': 'p', 'accept': [[{'$ref': 7}, 'r']]}, set())
         self.assertIn('string or a', bad[0])
+        heads = {'policy': 'p', 'accept': [['k', 'r', {'d': {'$ref': 'n'}, 'e': None}]]}  # PUB-RCP-5
+        self.assertEqual(runner.check_spec.check_acceptance('v', heads, {'n'}), [])
+        self.assertEqual(runner.check_spec.check_acceptance('v', heads, set()), ['v: acceptance handle n is not bound by a step'])
+        for pair in (['k', 'r', ['n']], ['k', 'r', {'d': 1}], ['k', 'r', {}, {}]):
+            self.assertEqual(len(runner.check_spec.check_acceptance('v', {'policy': 'p', 'accept': [pair]}, set())), 1, pair)
 
 
 class StoresTest(unittest.TestCase):
@@ -1821,6 +1889,52 @@ class SignedTest(unittest.TestCase):
             e.bundles['empty'] = {**x, 'payloads': {}}
             with self.assertRaises(runner.VectorError, msg=bad):
                 e.value(bad, {})
+
+
+class UserStoreTest(unittest.TestCase):
+    """A vector over the user store (conformance/README.md)."""
+    GOOD = {'operation': 'user_info', 'operation_profile': 'aavanam/user-store/v1', 'context': None, 'status': 'ok', 'reasons': [],
+            'items': [], 'store_id': 's', 'generation': {'number': 1, 'id': 'g'}, 'sequence': 3}
+
+    def test_the_envelope_of_a_user_store(self):  # USR-PRF-5, USR-ID-1 to USR-ID-3
+        good, before = self.GOOD, {k: self.GOOD[k] for k in ('store_id', 'generation', 'sequence')}
+        self.assertEqual(runner.user_problems(good, {}), [])
+        self.assertEqual(runner.user_problems({**good, 'sequence': 4}, before), [])
+        refused = {'operation': 'get', 'operation_profile': good['operation_profile'], 'context': None}
+        self.assertEqual(runner.user_problems(refused, before), [])  # USR-PRF-4
+        for change, clause in (({'operation_profile': runner.BASE_PROFILE}, 'USR-PRF-5'), ({'context': 'c'}, 'USR-PRF-5'), ({'store_id': 'other'}, 'USR-ID-1'),
+                               ({'store_id': None}, 'USR-ID-1'), ({'generation': {'number': 1, 'id': 'h'}}, 'USR-ID-2'), ({'generation': None}, 'USR-ID-2'),
+                               ({'sequence': 5}, 'USR-ID-3'), ({'sequence': 2}, 'USR-ID-3'), ({'sequence': True}, 'USR-ID-3'),
+                               ({'sequence': 4, 'status': 'incompatible'}, 'USR-ID-3')):
+            found = runner.user_problems({**good, **change}, before)
+            self.assertTrue(len(found) == 1 and clause in found[0], (change, found))
+
+    def test_wrong_user_vectors_are_a_problem(self):
+        ok = {'status': 'ok', 'reasons': []}
+        info = {'operation': 'user_info', 'request': {}, 'store': 'user', 'expect': ok}
+        refused = {'operation': 'get', 'request': {}, 'store': 'user', 'expect': {'status': 'unsupported', 'reasons': ['unsupported_role'], 'items': []}}
+
+        def problems(*steps, clauses=('USR-ID-4',), profile='aavanam/user-store/v1'):
+            vector = {'format': 'aavanam-vector/v1', 'title': 't', 'clauses': list(clauses), 'provenance': {'type': 'spec', 'note': 'n'},
+                      'profile': profile, 'steps': list(steps), 'pair': 'ok'}
+            with tempfile.TemporaryDirectory() as folder:
+                (Path(folder) / 'ok.json').write_text(json.dumps({**{k: v for k, v in vector.items() if k != 'pair'}, 'steps': [info],
+                                                                  'clauses': ['USR-ID-4'], 'profile': 'aavanam/user-store/v1'}))
+                if steps[-1]['expect']['status'] == 'ok':
+                    del vector['pair']
+                (Path(folder) / 'v.json').write_text(json.dumps(vector))
+                return runner.check_spec.check(Path(folder))
+        self.assertEqual(problems(info), [])
+        self.assertEqual(problems(refused), [])
+        other = {**refused, 'expect': {**refused['expect'], 'reasons': ['unsupported_operation']}}
+        for steps, words in (([{**info, 'store': 'writer'}], 'is on the user store'), ([{**info, 'as_grant': 'g'}], 'only user_acquire has as_grant'),
+                             ([{**info, 'request': {'grant': {'$grant': 'g'}}}], 'grant handle g is not bound'), ([other], 'with the one reason unsupported_role'),
+                             ([{**refused, 'expect': {**refused['expect'], 'items': None}}], 'no items'),
+                             ([{**info, 'expect': {'status': 'partial', 'reasons': ['bounds_reached']}}, info], 'cannot return partial')):
+            found = problems(*steps)
+            self.assertTrue(any(words in p for p in found), (words, found))
+        found = problems(info, clauses=('STS-MAL-5',), profile=runner.BASE_PROFILE)
+        self.assertTrue(any('is on the user store' in p for p in found), found)
 
 
 if __name__ == '__main__':

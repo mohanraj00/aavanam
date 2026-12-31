@@ -10,8 +10,8 @@
 // driver, which asks the adapter over the line protocol. The flags of a service apply at its start. Thus the
 // driver starts a new service on a new store at the first call or fingerprint after a reset.
 //
-// Two values do not come from a listener. The driver reads the fingerprint from the storage in memory, and it
-// moves the store clock with prepare (CTX-LIF-2). The command without the tag has a prepare that changes
+// Three parts do not use a listener. The driver reads the fingerprint from the storage in memory, plants a fault
+// in a stored descriptor (CTX-CHK-1), and moves the store clock with prepare (CTX-LIF-2). The command without the tag has a prepare that changes
 // nothing (prepare_default.go), so it has no setter of the store clock. The service has no listener for
 // the raw form of a bundle (BUN-RAW-4), so a raw import fails. backend/conformance/server-mem-skip.txt names
 // each vector that this driver does not pass, with the reason.
@@ -44,8 +44,12 @@ func init() { entry = conformMain }
 // ahead is the time that the store clock is ahead of the system clock, in nanoseconds (CTX-LIF-2).
 var ahead atomic.Int64
 
+// live is the store of the service that runs, for the planted faults of the driver.
+var live atomic.Pointer[ops.Store]
+
 // prepare gives the store of each service the clock of the driver.
 func prepare(store *ops.Store) {
+	live.Store(store)
 	store.Clock = func() time.Time { return time.Now().Add(time.Duration(ahead.Load())) }
 }
 
@@ -58,6 +62,7 @@ type served struct {
 
 	profiles []string
 	gates    []string
+	required [][2]string
 	sections [][2]string
 	policies []string
 
@@ -124,6 +129,9 @@ func (s *served) running() error {
 	for _, gate := range s.gates {
 		args = append(args, "--gate", gate)
 	}
+	for _, required := range s.required {
+		args = append(args, "--require-head", required[0]+"="+required[1])
+	}
 	for _, section := range s.sections {
 		args = append(args, "--section", section[0]+"="+section[1])
 	}
@@ -148,7 +156,7 @@ func (s *served) running() error {
 // fresh stops the service and makes an empty store with no policy, gate or section.
 func (s *served) fresh(profiles []string) {
 	s.stop()
-	s.profiles, s.gates, s.sections, s.policies = profiles, nil, nil, nil
+	s.profiles, s.gates, s.required, s.sections, s.policies = profiles, nil, nil, nil, nil
 	s.storage = memstore.New()
 }
 
@@ -205,6 +213,21 @@ func (s *served) Gate(collection json.RawMessage) error {
 		return err
 	}
 	s.gates = append(s.gates, name)
+	return nil
+}
+
+// RequireHeads declares required names with the flag --require-head (conformance.HeadsRequirer).
+func (s *served) RequireHeads(collection, names json.RawMessage) error {
+	target, required, err := conformance.RequiredNames(collection, names)
+	if err != nil {
+		return err
+	}
+	if err := s.configure(); err != nil {
+		return err
+	}
+	for _, name := range required {
+		s.required = append(s.required, [2]string{target, name})
+	}
 	return nil
 }
 
@@ -280,6 +303,7 @@ func (s *served) Call(store string, operation, request json.RawMessage, validate
 func (s *served) decide(w http.ResponseWriter, r *http.Request) {
 	var call struct {
 		Policy, Candidate, Receipt, Activation json.RawMessage
+		ExpectedHeads                          json.RawMessage `json:"expected_heads"`
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&call); err != nil {
 		http.Error(w, "the body is not a validator call", http.StatusBadRequest)
@@ -291,12 +315,15 @@ func (s *served) decide(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "no call is in progress", http.StatusServiceUnavailable)
 		return
 	}
-	decision, err := s.validate(call.Policy, call.Candidate, call.Receipt, call.Activation)
+	decision, heads, err := s.validate(call.Policy, call.Candidate, call.Receipt, call.Activation, call.ExpectedHeads)
 	switch {
 	case err != nil:
 		s.failure = err
 	case decision == conformance.Accepted:
-		_, _ = w.Write([]byte(`{"accepted":true}`))
+		if len(heads) == 0 {
+			heads = json.RawMessage("null")
+		}
+		_, _ = fmt.Fprintf(w, `{"accepted":true,"heads":%s}`, heads)
 		return
 	case decision == conformance.Rejected:
 		_, _ = w.Write([]byte(`{"accepted":false}`))
@@ -319,6 +346,17 @@ func (s *served) Fingerprint(store string) (fingerprint string, err error) {
 		}
 	}()
 	return s.storage.Fingerprint(), nil
+}
+
+// Damage plants a fault in a stored descriptor (conformance.Damager).
+func (s *served) Damage(store, ref string) error {
+	if err := writer(store); err != nil {
+		return err
+	}
+	if err := s.running(); err != nil {
+		return err
+	}
+	return conformance.Damage(live.Load(), ref)
 }
 
 // RawBundle returns a raw form of a bundle (BUN-RAW-3). It reads no store.

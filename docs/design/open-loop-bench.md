@@ -4,7 +4,7 @@ Refs #348 and #309. The existing size and concurrency benches stay in use. This 
 
 ## Workload
 
-The first storage is the backend with its storage in memory. The server read handler runs on the loopback address with HTTP keep-alive. It has 64 admission places. The bench has 64 concurrent attempt places and a deadline of three seconds from the scheduled arrival of each attempt. Gated publication runs in the same process. One publication at a time updates the first scope of the seeded catalogue. Other calls use the actual read handler of the store.
+The storage is the storage in memory, or PostgreSQL with `-storage pg` and an empty database in `AAVANAM_PG_DSN`. The server read handler runs on the loopback address with HTTP keep-alive. It has 64 admission places. The bench has 64 concurrent attempt places and a deadline of three seconds from the scheduled arrival of each attempt. Gated publication runs in the same process. One publication at a time updates the first scope of the seeded catalogue. Other calls use the actual read handler of the store.
 
 The fixture uses seed 1, 100 base units and 1,000 layer scopes of three units each, with one base publication. The freeze step records the source commit, machine, Go version, CPU count, memory size, GOMAXPROCS, catalogue request digest, and the digest of the expected read views. The run step builds the same fixture and checks both digests before measuring calls.
 
@@ -39,6 +39,14 @@ go build -o "$BENCH_WORK/openloop-candidate" ./bench/openloop
 python3 -B bench/openloop/compare.py "$BENCH_WORK/baseline" "$BENCH_WORK/candidate"
 ```
 
+Three options change the schedule at the freeze step:
+
+- `-cells RATE:ATTEMPTS,...` gives other rates and lengths.
+- `-reuse-scopes` lets a first open use a layer scope again, for a schedule with more first opens than scopes. The context of such an open is new, but the parsed descriptors can be in memory.
+- `-descriptor-cache-bytes` at the run step sets the limit of the descriptor cache.
+
+`rates.sh` runs one version at many rates. `soak.sh mem|pg` makes one long run. On PostgreSQL it stops or pauses the database container each 30 minutes, records the time of each fault, and runs `aavanam-check` at the end. `soak_report.py DIRECTORY mem|pg` gives the result of a long run. It fails for a wrong result, and for a missed attempt that is not in the time of a fault or in the 5 seconds after it. Read the scripts before you use them: they expect the binaries and the frozen digests in their own folder.
+
 This comparison does not replace the operation conformance vectors. Do the independent descriptor-tamper and bulk-read refusal checks on the candidate also. For #347, repeat the same workload with the observer disabled and enabled once its server and device integration is available.
 
 ## Evidence
@@ -47,10 +55,17 @@ Each run directory has the frozen manifest, run metadata, binary SHA-256, each a
 
 A latency is the time from the scheduled arrival to the end of the check. The summaries give the sample count, start count, outcomes, maximum number of outstanding attempts, request and response byte count, total publication queue wait, and p50/p95/p99 of started attempts and verified successful attempts. The achieved rate is the started attempt count divided by the larger of elapsed time and the duration of the offered schedule. The verified rate uses only verified successes in the same rate window. The run metadata gives the machine and exact implementation pin. The resource snapshots give process CPU time, peak RSS, heap and allocation counts and the process-wide mutex wait. The publication also keeps the duration and byte counts of each direct stage. Per-operation storage lock wait and dependency time require the #347 observer integration.
 
-The comparison requires equal workload manifests and machine/storage metadata. It reports verified percentiles and error counts, and makes a p95 comparison only with at least 200 verified attempts on both runs and no unexpected outcomes for that operation. It reports small p99 samples with their count. A single pair does not give run-to-run variation. The full comparison must state the saturation point, the actual misses and the next limit to measure. PostgreSQL and device measurements remain separate work.
+The comparison requires equal workload manifests and machine/storage metadata. It reports verified percentiles and error counts, and makes a p95 comparison only with at least 200 verified attempts on both runs and no unexpected outcomes for that operation. It reports small p99 samples with their count. A single pair does not give run-to-run variation. The full comparison must state the saturation point, the actual misses and the next limit to measure. Device measurements remain separate work.
 
 ## Initial development runs
 
 The first two runs used released pin v1.3.0 (283a2769a24dbb8c2af113d8417c3c7a8a0e25ad) with an Apple M4, 10 CPUs, 24 GiB memory, Darwin 27.0.0 arm64 and Go 1.27.2. The first run used 40 scopes and 82 attempts. All 82 started, 78 gave verified success and four gave expected dependency failures. The second used 50 scopes and 162 attempts. All 162 started, 154 gave verified success, four gave expected dependency failures and four failed the bench check. The failed check expected an empty item list on a missing read. CRD-READ-2 and CRD-READ-3 require one refused item. The new code takes that outcome from the clause and checks the requested reference in the reason.
 
-Both raw records, including the failed run, are retained. The corrected check has not yet run. These samples are development checks and do not establish service rates, performance limits or a paired comparison. The full baseline and combined-release comparison remain open.
+Both raw records, including the failed run, are retained. These samples are development checks and do not establish service rates.
+
+## Measured runs
+
+The plans, the results and the digests of the evidence are in #348. Each plan was written before its run.
+
+- [Rates](https://github.com/mohanraj00/aavanam/issues/348#issuecomment-8246959851): release 1.4.0 and `main` in paired runs, 84,960 attempts. No wrong result and no lost publication. In memory, release 1.4.0 missed attempts from 30 requests/s, and `main` had none at 700 requests/s. On PostgreSQL, the two versions had no missed attempt at 300 requests/s and missed attempts at 500 requests/s.
+- [Long run](https://github.com/mohanraj00/aavanam/issues/348#issuecomment-8260518886): `main` for 10 hours on each storage, with 20 faults of the database. No wrong result and no lost publication in 2,160,000 attempts. The run showed that a publication in memory becomes slower with the number of the publications (#360).

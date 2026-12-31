@@ -80,12 +80,12 @@ func (s meteredSession) SourcesOf(kind string, refs []string) map[string][]strin
 
 // bench is a store with the content of a test.
 type bench struct {
-	t *testing.T
+	t testing.TB
 	metered
 	store *ops.Store
 }
 
-func newBench(t *testing.T) *bench {
+func newBench(t testing.TB) *bench {
 	b := &bench{t: t, metered: metered{memstore.New(), new(int), map[string]int{}, map[string]bool{}}}
 	b.open()
 	return b
@@ -336,6 +336,8 @@ func TestMismatchReadsNoSnapshot(t *testing.T) {
 	} {
 		c.query["context"], c.query["index"] = b.context(c.roots...), index
 		b.open()
+		b.call("coverage", object{"context": c.query["context"], "subject": index}) // the check of the context reads each descriptor (CTX-CHK-3)
+		b.store.Forget([]string{snapshot})
 		clear(b.objects)
 		e := b.call("semantic_search", c.query)
 		if e.Status != "incompatible" || e.Reasons[0].Code != c.want || (b.objects[snapshot] > 0) != c.read {

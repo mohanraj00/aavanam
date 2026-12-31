@@ -87,6 +87,9 @@ CREATE TABLE IF NOT EXISTS candidates (id TEXT PRIMARY KEY, snapshot TEXT NOT NU
 CREATE TABLE IF NOT EXISTS heads (collection TEXT PRIMARY KEY, snapshot TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS publications (candidate TEXT PRIMARY KEY, receipt TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS gates (collection TEXT PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS conditional_candidates (id TEXT PRIMARY KEY, snapshot TEXT NOT NULL, collection TEXT NOT NULL,
+    policy TEXT NOT NULL, expected_head TEXT, expected_heads TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS required_heads (collection TEXT NOT NULL, name TEXT NOT NULL, PRIMARY KEY (collection, name));
 CREATE TABLE IF NOT EXISTS sections (collection TEXT PRIMARY KEY, section TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS producer_objects (producer TEXT NOT NULL, key TEXT NOT NULL, data BLOB NOT NULL,
     PRIMARY KEY (producer, key));
@@ -327,22 +330,28 @@ def filter_keys(flt: dict) -> list[str]:
                                *(c[f] for c in ranges for f in ('lower', 'upper'))]))
 
 
-def strict(request: dict, fields: dict, sets=(), many=()) -> None:
+def strict(request: dict, fields: dict, sets=(), many=(), maps=()) -> None:
     """Check the request form: unknown_field, then field_count, then field_type (PUB-CND-1, PUB-HED-2, RND-DOC-1).
 
     `fields` maps each field to (required, test). A field in `sets` with a duplicate gives field_count (KND-SCH-5).
-    A field in `many` has a count of 1..n, so an empty list gives field_count (KND-SCH-3).
+    A field in `many` has a count of 1..n, so an empty list gives field_count (KND-SCH-3). An empty object of a field
+    in `maps` does the same (PUB-CND-6).
     """
     if set(request) - set(fields):
         raise fail('unknown_field')
     if any(required and f not in request for f, (required, _) in fields.items()):
         raise fail('field_count')
-    if any(request.get(f) == [] for f in many):
+    if any(request.get(f) == [] for f in many) or any(request.get(f) == {} for f in maps):
         raise fail('field_count')
     if any(isinstance(v := request.get(f), list) and len(set(map(repr, v))) != len(v) for f in sets):
         raise fail('field_count')
     if not all(test(request[f]) for f, (_, test) in fields.items() if f in request):
         raise fail('field_type')
+
+
+def is_condition(value) -> bool:
+    """The form of a condition on the heads of other collections (PUB-CND-6)."""
+    return isinstance(value, dict) and all(is_text(k) and (v is None or is_digest(v)) for k, v in value.items())
 
 
 def counted(request: dict, field: str, many: bool = False) -> None:
@@ -763,13 +772,18 @@ class Store:
             self.db.execute('ROLLBACK')
             raise
 
-    def accept(self, policy: str, validate) -> None:
+    def accept(self, policy: str, validate, heads: bool = False) -> None:
         """Register the validator of an acceptance policy: validate(candidate, receipt, activation) -> bool (PUB-RCP-1).
 
         `activation` is the activation reference of the request, or None (PUB-RCP-2). A validator raises
         TimeoutError if it does not answer before its deadline. Then `publish` gives `deadline_exceeded` (PUB-RCP-4).
+
+        With `heads`, the call is validate(candidate, receipt, activation, condition). `condition` is the condition of
+        the candidate, or None (PUB-RCP-5). To accept a candidate with a condition, the validator returns the heads that
+        it read: a dict from a collection name to a reference or None. Without `heads`, a validator cannot accept it.
         """
-        self.policies[policy] = validate
+        self.policies[policy] = validate if heads else lambda candidate, receipt, activation, condition: (
+            validate(candidate, receipt, activation) is True)
 
     def gate(self, collection: str) -> None:
         """Declare a gated collection (PUB-GAT-1). The store keeps the declaration for its life (PUB-GAT-2).
@@ -785,6 +799,32 @@ class Store:
 
     def gated(self, collection: str) -> bool:
         return self.db.execute('SELECT 1 FROM gates WHERE collection = ?', (collection,)).fetchone() is not None
+
+    def require_heads(self, collection: str, names) -> None:
+        """Declare the required names of the condition of a target collection (PUB-REQ-1).
+
+        The store keeps each name, and it adds the names of a later declaration (PUB-REQ-2). The declaration comes
+        before the first call of this open. CAUTION: stop each program of a release before 1.4.0 that writes to the
+        store first. Such a program does not know the declaration (MIG-STG-8).
+        """
+        names = [names] if isinstance(names, str) else list(names)
+        if not isinstance(collection, str) or not names or not all(isinstance(n, str) for n in names):
+            raise TypeError('a declaration of required names has a collection name and one or more other names (PUB-REQ-1)')
+        if collection in names:
+            raise ValueError('a target collection does not require its own name (PUB-REQ-1)')
+        if self.called:
+            raise ValueError('declare required names before the first call of this open (PUB-REQ-1)')
+        with self.mutex:
+            self.db.execute('BEGIN IMMEDIATE')  # a different open sees each name of the declaration, or none
+            try:
+                self.db.executemany('INSERT OR IGNORE INTO required_heads VALUES (?, ?)', [(collection, n) for n in names])
+                self.db.execute('COMMIT')
+            except BaseException:
+                self.rollback()
+                raise
+
+    def required_heads(self, collection: str) -> set[str]:
+        return {n for (n,) in self.db.execute('SELECT name FROM required_heads WHERE collection = ?', (collection,))}
 
     def section(self, collection: str, section: str) -> None:
         """Declare the storage section of a collection (PUB-SEC-1). The store keeps it for its life (PUB-SEC-2)."""
@@ -955,6 +995,7 @@ class Store:
     def fingerprint(self) -> str:
         h = hashlib.sha256()
         for table, key in (('objects', 'ref'), ('blobs', 'digest'), ('deferred', "digest || ' ' || ref"), ('candidates', 'id'),
+                           ('conditional_candidates', 'id'),
                            ('heads', "collection || ' ' || snapshot"), ('publications', "candidate || ' ' || receipt || ' ' || coalesce(activation, '')"),
                            ('producer_objects', "producer || ' ' || key || ' ' || hex(data)"),
                            ('producer_entries', "producer || ' ' || log || ' ' || sequence || ' ' || hex(entry)"),
@@ -963,7 +1004,7 @@ class Store:
                            ('active_set', "set_id || ' ' || roots"),
                            ('statement_trust', "key || ' ' || value"),
                            ('requirement_roots', "statement || ' ' || root"), ('required_roots', "statement || ' ' || required")):
-            if table in ('active_set', 'removals', 'statement_trust', 'requirement_roots', 'required_roots') and not self.has_table(table):
+            if table in ('conditional_candidates', 'active_set', 'removals', 'statement_trust', 'requirement_roots', 'required_roots') and not self.has_table(table):
                 continue
             for (value,) in self.db.execute(f'SELECT {key} FROM {table} ORDER BY {key}'):
                 h.update(f'{table}:{value}\n'.encode())
@@ -1208,11 +1249,17 @@ class Store:
         if not self.checks[context]:
             raise fail('descriptor_mismatch')
 
-    def still_open(self, context: str) -> None:
-        """Raise context_expired if a different open ended the context while the call ran (CTX-LIF-4). Then an absent
-        member is a removed object, and not a damaged store."""
-        if self.db.execute('SELECT 1 FROM contexts WHERE id = ?', (context,)).fetchone() is None:
+    def still_open(self, context: str) -> str:
+        """The stored capabilities of an open read context, or raise context_expired (CTX-LIF-2, CTX-LIF-5). A context can
+        end while a call runs, at the end of its life or by a different open. Then an absent member is a removed object,
+        and not a damaged store."""
+        row = self.db.execute('SELECT capabilities FROM contexts WHERE id = ?', (context,)).fetchone()
+        # The table `contexts` keeps its three columns, so the end of a declared life is in a table of its own (CTX-LIF-1).
+        end = (self.db.execute('SELECT expires FROM context_ends WHERE context = ?', (context,)).fetchone()
+               if self.has_table('context_ends') else None)
+        if row is None or (end is not None and self.now() >= end[0]):
             raise fail('context_expired')
+        return row[0]
 
     def agrees(self, context: str, members: Members) -> bool:
         """Tell if each member has a descriptor that agrees with its reference, and if each root and each reference
@@ -1239,18 +1286,13 @@ class Store:
         context = request.get('context')
         if not isinstance(context, str):
             raise fail('field_type')
-        row = self.db.execute('SELECT capabilities FROM contexts WHERE id = ?', (context,)).fetchone()
-        # The table `contexts` keeps its three columns, so the end of a declared life is in a table of its own (CTX-LIF-1).
-        end = (self.db.execute('SELECT expires FROM context_ends WHERE context = ?', (context,)).fetchone()
-               if self.has_table('context_ends') else None)
-        if row is None or (end is not None and self.now() >= end[0]):  # CTX-LIF-2, CTX-LIF-5
-            raise fail('context_expired')
+        capabilities = self.still_open(context)
         members = Members(r for (r,) in self.db.execute('SELECT ref FROM context_members WHERE context = ?', (context,)))
         view = self.db.execute('SELECT view FROM context_views WHERE context = ?', (context,)).fetchone()
         members.view = json.loads(view[0]) if view else None  # a context with no row has no layer (LYR-OPN-3)
         members.removed = (frozenset(r for (r,) in self.db.execute(
             'SELECT ref FROM context_removed WHERE context = ?', (context,))) if self.has_table('context_removed') else frozenset())
-        return context, members, json.loads(row[0])
+        return context, members, json.loads(capabilities)
 
     def base_roots(self, context: str) -> list[str]:
         """The base roots of a delta export: the roots of the base context and, for a layered context, its layer (BUN-DLT-1)."""
@@ -2665,10 +2707,14 @@ class Store:
         strict(request, {'snapshot': (True, is_digest),
                          'checks': (False, lambda v: is_refs(v, empty=True)),
                          'policy': (True, is_str),
-                         'expected_head': (True, lambda v: v is None or is_digest(v))}, sets=('checks',))  # PUB-CND-1
-        snapshot, checks = request['snapshot'], sorted(request.get('checks', []))
-        identity = revision({'format': 'aavanam-candidate/v1', 'snapshot': snapshot, 'checks': checks,
-                             'policy': request['policy'], 'expected_head': request['expected_head']})  # PUB-CND-3
+                         'expected_head': (True, lambda v: v is None or is_digest(v)),
+                         'expected_heads': (False, is_condition)}, sets=('checks',), maps=('expected_heads',))  # PUB-CND-1, PUB-CND-6
+        snapshot, checks, condition = request['snapshot'], sorted(request.get('checks', [])), request.get('expected_heads')
+        record = {'format': 'aavanam-candidate/v1', 'snapshot': snapshot, 'checks': checks,
+                  'policy': request['policy'], 'expected_head': request['expected_head']}  # PUB-CND-3
+        if condition is not None:
+            record['expected_heads'] = condition  # PUB-CND-7
+        identity = revision(record)
 
         def outcome(*codes, refs=()):
             return self.result('create_candidate', [refused(list(codes), refs)])
@@ -2689,27 +2735,52 @@ class Store:
         ok = item(candidate=identity, collection=collection)
         self.begin()
         try:
-            if self.db.execute('SELECT 1 FROM candidates WHERE id = ?', (identity,)).fetchone():
+            if self.candidate(identity):
                 self.db.execute('COMMIT')
                 return self.result('create_candidate', [ok])  # step 5, PUB-CND-4
             if self.head(collection) != request['expected_head']:
                 self.db.execute('ROLLBACK')
                 return outcome('head_moved')  # step 6
-            self.db.execute('INSERT INTO candidates VALUES (?, ?, ?, ?, ?)',
-                            (identity, snapshot, collection, request['policy'], request['expected_head']))
+            values = (identity, snapshot, collection, request['policy'], request['expected_head'])
+            if condition is None:
+                self.db.execute('INSERT INTO candidates VALUES (?, ?, ?, ?, ?)', values)
+            elif self.other_heads_moved(condition):
+                self.db.execute('ROLLBACK')
+                return outcome('other_head_moved')  # step 7, PUB-CND-8
+            else:  # a table that an earlier release does not read (MIG-STG-8)
+                self.db.execute('INSERT OR IGNORE INTO conditional_candidates VALUES (?, ?, ?, ?, ?, ?)', (*values, canonical(condition)))
             self.db.execute('COMMIT')
         except BaseException:
             self.rollback()
             raise
         return self.result('create_candidate', [ok])
 
+    def candidate(self, identity: str) -> tuple | None:
+        """The snapshot, the collection, the policy, the expected head and the condition of a candidate, or None.
+
+        A `gc_collect` of an earlier release does not read a candidate with a condition (MIG-STG-8), so it can remove the
+        snapshot. Such a candidate is not in the catalog (LIF-GC-5)."""
+        row = self.db.execute('SELECT snapshot, collection, policy, expected_head FROM candidates WHERE id = ?', (identity,)).fetchone()
+        if row:
+            return (*row, None)
+        row = self.db.execute('SELECT snapshot, collection, policy, expected_head, expected_heads FROM conditional_candidates '
+                              'WHERE id = ?', (identity,)).fetchone() if self.has_table('conditional_candidates') else None
+        return (*row[:4], loads(row[4])) if row and self.has(row[0]) else None
+
+    def other_heads_moved(self, condition: dict) -> bool:
+        """Tell if a head of the condition is not the current head of its collection (PUB-CND-8, PUB-HED-7)."""
+        return any(self.head(name) != head for name, head in condition.items())
+
+    def condition_absent(self, collection: str, condition: dict | None) -> bool:
+        """Tell if the condition does not have each required name of the target collection (PUB-REQ-3)."""
+        return not self.required_heads(collection) <= set(condition or ())
+
     def published(self, candidate: str, collection: str) -> dict | None:
         """The item of step 3 of PUB-HED-3, if the store published the candidate before (PUB-HED-4, PUB-HED-5)."""
         row = self.db.execute('SELECT 1 FROM publications WHERE candidate = ?', (candidate,)).fetchone()
         if row is None:
             return None
-        snapshot = self.db.execute('SELECT snapshot FROM candidates WHERE id = ?', (candidate,)).fetchone()[0]
-        head = self.head(collection)
+        snapshot, head = self.candidate(candidate)[0], self.head(collection)
         return item(candidate=candidate, disposition='already_published' if head == snapshot else 'superseded', head=head)
 
     def covered(self, lock: str) -> set[str]:
@@ -2771,8 +2842,7 @@ class Store:
                          'activation': (False, is_digest)})  # PUB-HED-2
         identity, receipt, activation = request['candidate'], request['receipt'], request.get('activation')
         refs = [receipt] + ([activation] if activation is not None else [])
-        row = self.db.execute('SELECT snapshot, collection, policy, expected_head FROM candidates WHERE id = ?',
-                              (identity,)).fetchone()
+        row = self.candidate(identity)
         missing = ([reason('unknown_candidate')] if row is None else []) + \
                   [reason('unknown_ref', [r]) for r in refs if self.descriptor(r) is None]
         if missing:  # PUB-HED-3 step 1
@@ -2781,19 +2851,25 @@ class Store:
         if wrong:  # step 2
             return self.result('publish', [item('unsupported', [reason('unsupported_target_kind', [r]) for r in wrong],
                                                 candidate=identity)])
-        snapshot, collection, policy, expected = row
+        snapshot, collection, policy, expected, condition = row
         before = self.published(identity, collection)
         if before:  # step 3: no validator call and no activation check
             return self.result('publish', [before])
         failed = self.activation_checks(identity, snapshot, collection, expected, activation)
         if failed:  # PUB-ACT-3, before step 4: no validator call
             return self.result('publish', [item('incompatible', failed, candidate=identity)])
+
+        def refusal(code):  # PUB-HED-7
+            return self.result('publish', [item('incompatible', [reason(code)], candidate=identity)])
+        if self.condition_absent(collection, condition):
+            return refusal('condition_required')  # PUB-REQ-3: no validator call
         validate = self.policies.get(policy)
         held = [self.device.mutex, self.mutex] if self.device else [self.mutex]
         for mutex in reversed(held):  # the store keeps no update open while the validator runs (PUB-RCP-3)
             mutex.release()
         try:
-            accepted = validate is not None and validate(identity, receipt, activation) is True  # PUB-RCP-2
+            answer = validate(identity, receipt, activation, dict(condition) if condition else None) if validate is not None else False
+            accepted = answer is True or isinstance(answer, dict)  # PUB-RCP-2
         except TimeoutError:  # PUB-RCP-4: no decision, so no receipt_rejected and no change of the store
             raise fail('deadline_exceeded') from None
         finally:
@@ -2801,10 +2877,12 @@ class Store:
                 mutex.acquire()
         if not accepted:  # step 4
             return self.result('publish', [item('incompatible', [reason('receipt_rejected', [receipt])], candidate=identity)])
+        if (answer if isinstance(answer, dict) else {}) != (condition or {}):
+            return refusal('condition_mismatch')  # PUB-RCP-5
         self.db.execute('BEGIN IMMEDIATE')  # step 5, one atomic step
         try:
             kept = self.db.execute('SELECT count(*) FROM objects WHERE ref IN (%s)' % ', '.join('?' * len(refs)), refs).fetchone()[0]
-            if kept != len(set(refs)) or not self.db.execute('SELECT 1 FROM candidates WHERE id = ?', (identity,)).fetchone():
+            if kept != len(set(refs)) or not self.candidate(identity):
                 self.cache.clear()  # a `gc_collect` removed an object of the request while the validator ran (LIF-GC-5)
                 raise Stale  # the call runs again, and step 1 gives the result
             again = self.published(identity, collection)
@@ -2815,10 +2893,16 @@ class Store:
             if failed:  # 5.1: checks 2 to 5 and the exact rule of check 6 read immutable objects only
                 self.db.execute('ROLLBACK')
                 return self.result('publish', [item('incompatible', failed, candidate=identity)])
+            if self.condition_absent(collection, condition):  # a declaration can start during the validation (PUB-HED-7)
+                self.db.execute('ROLLBACK')
+                return refusal('condition_required')
             head = self.head(collection)
             if head != expected:  # 5.2
                 self.db.execute('ROLLBACK')
                 return self.result('publish', [item('incompatible', [reason('head_moved')], candidate=identity, head=head)])
+            if self.other_heads_moved(condition or {}):  # PUB-HED-7, PUB-HED-8
+                self.db.execute('ROLLBACK')
+                return refusal('other_head_moved')
             self.db.execute('INSERT OR REPLACE INTO heads VALUES (?, ?)', (collection, snapshot))  # 5.3
             self.db.execute('INSERT INTO publications VALUES (?, ?, ?, ?, ?, ?)',
                             (identity, receipt, activation, collection, head, snapshot))  # PUB-LOG-2
@@ -3038,6 +3122,9 @@ class Store:
         roots = {s for (s,) in self.db.execute('SELECT snapshot FROM heads')}
         roots |= {s for (s,) in self.db.execute(
             'SELECT snapshot FROM candidates WHERE id NOT IN (SELECT candidate FROM publications)')}
+        if self.has_table('conditional_candidates'):
+            roots |= {s for (s,) in self.db.execute(
+                'SELECT snapshot FROM conditional_candidates WHERE id NOT IN (SELECT candidate FROM publications)') if self.has(s)}
         newest = self.db.execute('SELECT receipt, activation FROM publications WHERE rowid IN '
                                  '(SELECT max(rowid) FROM publications GROUP BY collection)')
         return roots | {r for row in newest for r in row if r is not None}
@@ -3128,8 +3215,10 @@ class Store:
                         self.db.execute('DELETE FROM edges WHERE source = ?', (source,))
                 payloads = self.drop_blobs()
                 snapshots = {r for r, k in gone if k == 'snapshot'}
-                candidates = sorted(c for c, s in self.db.execute('SELECT id, snapshot FROM candidates') if s in snapshots)
-                self.db.executemany('DELETE FROM candidates WHERE id = ?', [(c,) for c in candidates])
+                candidates = sorted(c for table in ('candidates', 'conditional_candidates')
+                                    for c, s in self.db.execute(f'SELECT id, snapshot FROM {table}') if s in snapshots)
+                for table in ('candidates', 'conditional_candidates'):
+                    self.db.executemany(f'DELETE FROM {table} WHERE id = ?', [(c,) for c in candidates])
                 self.end_contexts('id IN (SELECT context FROM context_ends WHERE expires <= ?)', (self.now(),))  # an ended context keeps no row
                 if gone or payloads or candidates:
                     self.db.execute('UPDATE removal_epoch SET epoch = epoch + 1')

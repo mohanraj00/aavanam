@@ -1,0 +1,386 @@
+{
+  "format": "aavanam-vector/v1",
+  "title": "An erase removes the value, the values made from it and the requests that wrote them",
+  "clauses": [
+    "USR-ERS-1",
+    "USR-ERS-2",
+    "USR-ERS-3",
+    "USR-ERS-4",
+    "USR-CMT-6"
+  ],
+  "provenance": {
+    "type": "spec",
+    "note": "Derived from the cited clauses."
+  },
+  "profile": "aavanam/user-store/v1",
+  "steps": [
+    {
+      "operation": "user_acquire",
+      "request": {
+        "life": 60
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [],
+        "fields": {
+          "sequence": 0
+        }
+      },
+      "store": "user",
+      "as_grant": "g"
+    },
+    {
+      "operation": "user_intent",
+      "request": {
+        "request": "req-1",
+        "type": "sample/request/v1",
+        "input": {
+          "$text": "north"
+        },
+        "affects": [
+          "home-branch"
+        ],
+        "sources": []
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "request": "req-1",
+              "number": 1,
+              "state": "open",
+              "repeated": false
+            }
+          }
+        ],
+        "fields": {
+          "sequence": 1
+        }
+      },
+      "store": "user"
+    },
+    {
+      "operation": "user_commit",
+      "request": {
+        "grant": {
+          "$grant": "g"
+        },
+        "request": "req-1",
+        "intent": "stored",
+        "type": "sample/decision/v1",
+        "decision": {
+          "$text": "done"
+        },
+        "sources": [],
+        "writes": [
+          {
+            "key": "home-branch",
+            "expected": 0,
+            "type": "sample/text/v1",
+            "value": {
+              "$text": "north"
+            },
+            "sources": [
+              {
+                "request": "req-1"
+              }
+            ]
+          }
+        ],
+        "erases": []
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "request": "req-1",
+              "number": 1,
+              "state": "committed",
+              "repeated": false,
+              "receipt": {
+                "type": "sample/decision/v1",
+                "decision": {
+                  "$text": "done"
+                },
+                "sources": [],
+                "writes": [
+                  {
+                    "key": "home-branch",
+                    "revision": 1
+                  }
+                ],
+                "erases": [],
+                "sequence": 2,
+                "generation": {
+                  "$user": "generation"
+                }
+              }
+            }
+          }
+        ],
+        "fields": {
+          "sequence": 2
+        }
+      },
+      "store": "user"
+    },
+    {
+      "operation": "user_commit",
+      "request": {
+        "grant": {
+          "$grant": "g"
+        },
+        "request": "req-2",
+        "intent": "none",
+        "type": "sample/decision/v1",
+        "decision": {
+          "$text": "done"
+        },
+        "sources": [],
+        "writes": [
+          {
+            "key": "summary",
+            "expected": 0,
+            "type": "sample/text/v1",
+            "value": {
+              "$text": "collect at north"
+            },
+            "sources": [
+              {
+                "key": "home-branch",
+                "revision": 1
+              }
+            ]
+          }
+        ],
+        "erases": []
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "request": "req-2",
+              "number": null,
+              "state": "committed",
+              "repeated": false,
+              "receipt": {
+                "type": "sample/decision/v1",
+                "decision": {
+                  "$text": "done"
+                },
+                "sources": [],
+                "writes": [
+                  {
+                    "key": "summary",
+                    "revision": 1
+                  }
+                ],
+                "erases": [],
+                "sequence": 3,
+                "generation": {
+                  "$user": "generation"
+                }
+              },
+              "intent": null
+            }
+          }
+        ],
+        "fields": {
+          "sequence": 3
+        }
+      },
+      "store": "user"
+    },
+    {
+      "operation": "user_commit",
+      "request": {
+        "grant": {
+          "$grant": "g"
+        },
+        "request": "req-3",
+        "intent": "none",
+        "type": "sample/decision/v1",
+        "decision": {
+          "$text": "done"
+        },
+        "sources": [],
+        "writes": [],
+        "erases": [
+          {
+            "key": "home-branch",
+            "expected": 1
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "request": "req-3",
+              "number": null,
+              "state": "committed",
+              "repeated": false,
+              "receipt": {
+                "type": "sample/decision/v1",
+                "decision": {
+                  "$text": "done"
+                },
+                "sources": [],
+                "writes": [],
+                "erases": [
+                  {
+                    "key": "home-branch",
+                    "revision": 2
+                  }
+                ],
+                "sequence": 4,
+                "generation": {
+                  "$user": "generation"
+                }
+              },
+              "intent": null
+            }
+          }
+        ],
+        "fields": {
+          "sequence": 4
+        }
+      },
+      "store": "user"
+    },
+    {
+      "operation": "user_list",
+      "request": {},
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "key": "home-branch",
+              "revision": 2,
+              "state": "erased"
+            },
+            "no_other_fields": [
+              "key",
+              "revision",
+              "state"
+            ]
+          },
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "key": "summary",
+              "revision": 2,
+              "state": "erased"
+            },
+            "no_other_fields": [
+              "key",
+              "revision",
+              "state"
+            ]
+          }
+        ],
+        "fields": {
+          "sequence": 4
+        },
+        "store_unchanged": true
+      },
+      "store": "user"
+    },
+    {
+      "operation": "user_requests",
+      "request": {},
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "request": "req-1",
+              "number": 1,
+              "state": "erased"
+            },
+            "no_other_fields": [
+              "request",
+              "number",
+              "state"
+            ]
+          }
+        ],
+        "fields": {
+          "sequence": 4
+        },
+        "store_unchanged": true
+      },
+      "store": "user"
+    },
+    {
+      "operation": "user_request",
+      "request": {
+        "request": "req-3"
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "request": "req-3",
+              "number": null,
+              "state": "committed",
+              "intent": null,
+              "receipt": {
+                "type": "sample/decision/v1",
+                "decision": {
+                  "$text": "done"
+                },
+                "sources": [],
+                "writes": [],
+                "erases": [
+                  {
+                    "key": "home-branch",
+                    "revision": 2
+                  }
+                ],
+                "sequence": 4,
+                "generation": {
+                  "$user": "generation"
+                }
+              }
+            }
+          }
+        ],
+        "fields": {
+          "sequence": 4
+        },
+        "store_unchanged": true
+      },
+      "store": "user"
+    }
+  ]
+}

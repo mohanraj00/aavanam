@@ -174,6 +174,58 @@ check('contextOf keeps the members of a context', first.has(abcKey) && ctxStore.
 ctxStore.transaction(() => ctxStore.endContexts(['ctx:a']));
 check('an ended context gives context_expired', refusedWith(() => ctxStore.contextOf({ context: 'ctx:a' })) !== null && !ctxStore.contexts.has('ctx:a'));
 
+// CTX-CHK-1 to CTX-CHK-5 and CRD-READ-6: a stored descriptor that does not agree with its reference.
+{
+  const made = (kind, rest) => ({ __proto__: null, descriptor_profile: BASE_PROFILE, kind, ...rest });
+  const set = made('binding-set', {});
+  const [one, two] = ['one', 'two'].map((n) => made('knowledge-unit', { logical_id: n, binding_set: revision(set) }));
+  const root = made('snapshot', { collection: 'notes', units: [revision(one), revision(two)].sort() });
+  const make = () => {
+    const s = new Store(new NodeConnection(new DatabaseSync(':memory:')));
+    const imported = s.call('import', { bundle: { format: 'aavanam-bundle/v1', roots: [revision(root)], payloads: {},
+      descriptors: [set, one, two, root].map((v) => JSON.stringify(v)) } });
+    check('the bundle for the context check imports', imported.status === 'ok');
+    return [s, s.call('open_context', { roots: [revision(root)] }).context];
+  };
+  const code = (r) => (r.reasons.length ? r.reasons[0].code : r.status);
+  const [s, context] = make();
+  s.db.run('UPDATE objects SET descriptor = replace(descriptor, ?, ?) WHERE ref = ?', ['base/v1', 'base/v2', revision(two)]);
+  s.cache.clear();
+  check('a listing finds a damaged descriptor', code(s.call('list_items', { context })) === 'descriptor_mismatch');
+  check('the outcome stays', code(s.call('list_items', { context })) === 'descriptor_mismatch' && s.checks.size === 1);
+  check('a read of a different member', code(s.call('read', { context, ref: revision(one) })) === 'ok');
+  check('a read of the damaged member', code(s.call('read', { context, ref: revision(two) })) === 'descriptor_mismatch');
+  const many = s.call('read_many', { context, refs: [revision(one), revision(two), revision(one)] });
+  check('read_many has one item for each entry', many.status === 'partial' && many.items.map(code).join() === 'ok,descriptor_mismatch,ok');
+  check('the end of a context removes the outcome', s.call('close_context', { context }).status === 'ok' && s.checks.size === 0);
+  const [t, open] = make();
+  t.db.run('DELETE FROM objects WHERE ref = ?', [revision(two)]);
+  t.cache.clear();
+  check('a listing finds an absent member', code(t.call('list_items', { context: open })) === 'descriptor_mismatch');
+  check('a read of an absent member', code(t.call('read', { context: open, ref: revision(two) })) === 'descriptor_mismatch');
+  const [u, short] = make();
+  u.db.run('DELETE FROM context_members WHERE ref = ?', [revision(two)]);
+  check('a listing finds a member that the context lost', code(u.call('list_items', { context: short })) === 'descriptor_mismatch');
+  const [x] = make();
+  const brief = x.call('open_context', { roots: [revision(root)], life: 60 }).context;
+  const agrees = x.agrees.bind(x);
+  x.agrees = (...a) => { x.later += 61; return agrees(...a); };
+  check('a life that ends during the check gives no outcome', code(x.call('list_items', { context: brief })) === 'context_expired' && x.checks.size === 0);
+  // CRD-MANY-4 limit 3: one unit whose canonical descriptor has more than 1 MiB and less than 1.05 MiB.
+  const large = made('knowledge-unit', { logical_id: 'n'.repeat(1 << 20), binding_set: revision(set) });
+  const top = made('snapshot', { collection: 'notes', units: [revision(large)] });
+  const w = new Store(new NodeConnection(new DatabaseSync(':memory:')));
+  w.call('import', { bundle: { format: 'aavanam-bundle/v1', roots: [revision(top)], payloads: {},
+    descriptors: [set, large, top].map((v) => JSON.stringify(v)) } });
+  const wide = w.call('open_context', { roots: [revision(top)] }).context;
+  for (const only of [true, false]) {
+    const read = (count) => w.call('read_many', { context: wide, refs: Array(count).fill(revision(large)), descriptors_only: only });
+    check(`15 entries are in the descriptor sum (${only})`, read(15).status === 'ok');
+    const above = read(16);
+    check(`16 entries are above the descriptor sum (${only})`, code(above) === 'incomplete_result' && above.items.length === 0);
+  }
+}
+
 // IDX-VEC-1 to IDX-VEC-6. The vectors have two signed elements. The keys are the fixture references.
 const newStore = (...profiles) => new Store(new NodeConnection(new DatabaseSync(':memory:')), { profiles });
 const value = (kind, fields = {}) => ({ __proto__: null, descriptor_profile: BASE_PROFILE, kind, ...fields });

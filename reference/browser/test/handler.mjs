@@ -68,6 +68,14 @@ export class Handler {
         return { ok: true };
       case 'restore':
         return { restored: false };
+      case 'damage': { // a planted fault for CTX-CHK-1 (conformance/README.md)
+        const [from, to] = ['"descriptor_profile":"aavanam/base/v1"', '"descriptor_profile":"aavanam/base/v2"'];
+        const row = message.store === 'device' && this.store.db.get('SELECT descriptor FROM objects WHERE ref = ?', [message.ref]);
+        if (!row || !row[0].includes(from)) throw new Error(`the store has no descriptor of ${message.ref} to damage`);
+        this.store.db.run('UPDATE objects SET descriptor = ? WHERE ref = ?', [row[0].replace(from, to), message.ref]);
+        this.store.cache.clear();
+        return { ok: true };
+      }
       case 'clock':
         this.store.later += message.advance;
         return { ok: true };

@@ -164,6 +164,8 @@ class Expander:
         self.payloads = vector.get('payloads', {})
         self.refs: dict[str, str] = {}
         self.contexts: dict[str, str] = {}
+        self.grants: dict[str, str] = {}
+        self.user: dict = {}  # the last envelope of the user store (USR-PRF-5)
         self.bundles: dict[str, dict] = {}
         self.stored: dict[str, str] = {}
         self.encode = None  # the raw form of a bundle from the implementation of the current step (BUN-RAW-3)
@@ -327,6 +329,14 @@ class Expander:
             if v['$context'] not in self.contexts:
                 raise VectorError(f'{self.vid}: context handle {v["$context"]} is not bound')
             return self.contexts[v['$context']]
+        if '$grant' in v:
+            if v['$grant'] not in self.grants:
+                raise VectorError(f'{self.vid}: grant handle {v["$grant"]} is not bound')
+            return self.grants[v['$grant']]
+        if '$text' in v:  # the base64 text of the UTF-8 bytes (USR-PRF-7)
+            return base64.b64encode(v['$text'].encode()).decode()
+        if '$user' in v:  # a value of the store that the vector cannot know, for example the generation (USR-ID-2)
+            return self.user.get(v['$user'])
         if '$bundle' in v:
             return self.bundle(v['$bundle'], v.get('fault'), v.get('form'), v.get('encoder'), v.get('statement'), v.get('with'),
                                v.get('repeat_roots'))
@@ -353,7 +363,7 @@ class Expander:
     def request(self, operation: str, request: dict) -> tuple[dict, list[str | None]]:
         """Return the adapter request and the handle of each `put` descriptor."""
         sent: dict[str, str] = {}
-        if operation != 'put':
+        if operation != 'put' or 'descriptors' not in request:  # a user store does not check the input of a put (USR-PRF-4)
             return self.value(request, sent), []
         texts, names = [], []
         for entry in request['descriptors']:
@@ -554,9 +564,11 @@ def snapshot_descriptor(request: dict) -> dict:
 
 
 def candidate_identity(request: dict) -> str:
-    """Return the identity of the candidate of a create_candidate request (PUB-CND-3)."""
+    """Return the identity of the candidate of a create_candidate request (PUB-CND-3, PUB-CND-7)."""
     record = {'format': 'aavanam-candidate/v1', 'snapshot': request['snapshot'], 'checks': sorted(request.get('checks', [])),
               'policy': request['policy'], 'expected_head': request['expected_head']}
+    if 'expected_heads' in request:
+        record['expected_heads'] = request['expected_heads']  # PUB-CND-7
     return digest(canonical(record).encode('utf-8'))
 
 
@@ -862,6 +874,26 @@ def reserved_problems(operation: str, expect: dict, actual: dict, profiles: dict
 VALUE_FIELDS = {'query_data': ('rows', 'next', 'metadata')}
 
 
+def user_problems(actual: dict, before: dict) -> list[str]:
+    """The envelope of a user store (USR-PRF-5). `before` is its last envelope. The store and its generation stay."""
+    problems = []
+    if actual.get('operation_profile') != check_spec.USER_PROFILE or actual.get('context') is not None:
+        problems.append(f'the operation_profile is not {check_spec.USER_PROFILE}, or the context is not null (USR-PRF-5)')
+    if check_spec.user_refusal(str(actual.get('operation'))):
+        return problems  # USR-PRF-4: the fields of USR-PRF-5 are for the operations of the profile
+    store_id, generation, sequence = (actual.get(f) for f in ('store_id', 'generation', 'sequence'))
+    if not isinstance(store_id, str) or not store_id or before.get('store_id', store_id) != store_id:
+        problems.append('the envelope does not have the store_id of the store (USR-ID-1)')
+    if (not isinstance(generation, dict) or set(generation) != {'number', 'id'} or same(generation['number']) != same(1)
+            or not isinstance(generation['id'], str) or not generation['id'] or before.get('generation', generation) != generation):
+        problems.append('the envelope does not have the generation of the store (USR-ID-2)')
+    if not isinstance(sequence, int) or isinstance(sequence, bool) or sequence - before.get('sequence', sequence) not in (0, 1):
+        problems.append('the envelope does not have the sequence of the store (USR-ID-3)')
+    if actual.get('status') not in ('ok', 'partial') and sequence != before.get('sequence', sequence):
+        problems.append('a refusal changed the sequence (USR-ID-3)')
+    return problems
+
+
 def value_problems(operation: str, actual: dict) -> list[str]:
     """An item that is not ok has no value field (QRY-DAT-3)."""
     items = actual.get('items') if isinstance(actual.get('items'), list) else []
@@ -952,22 +984,24 @@ def register(adapter, expander: Expander, acceptance: dict, calls: list) -> None
     The decision does not depend on the activation. The activation is null if the request has none (PUB-RCP-2).
     For a pair in `no_answer`, the validator does not answer before its deadline: the decision is None, and the
     validator raises TimeoutError (PUB-RCP-4).
+    An accepted pair can have a third member, the heads that the validator read (PUB-RCP-5). The validator then
+    returns these heads in place of True. `condition` is the condition of the candidate that the store gives, or None.
     """
-    def listed(field: str, candidate, receipt) -> bool:
+    def listed(field: str, candidate, receipt):
         for pair in acceptance.get(field, []):
             try:
-                if expander.value(pair, {}) == [candidate, receipt]:
-                    return True
+                if (value := expander.value(pair, {}))[:2] == [candidate, receipt]:
+                    return value[2] if len(value) == 3 else True
             except VectorError:
                 continue
         return False
 
-    def validate(candidate: str, receipt: str, activation: str | None = None) -> bool:
+    def validate(candidate: str, receipt: str, activation: str | None = None, condition: dict | None = None):
         if listed('no_answer', candidate, receipt):
-            calls.append((candidate, receipt, None, activation))
+            calls.append((candidate, receipt, None, activation, condition))
             raise TimeoutError('the validator did not answer before its deadline (PUB-RCP-4)')
         decision = listed('accept', candidate, receipt)
-        calls.append((candidate, receipt, decision, activation))
+        calls.append((candidate, receipt, decision is not False, activation, condition))
         return decision
     adapter.accept(acceptance['policy'], validate)
 
@@ -982,7 +1016,7 @@ ACTIVATION_REASONS = frozenset({'activation_required', 'activation_mismatch', 'l
                                 'lock_outside_snapshot', 'change_outside_lock', 'removal_refused'})
 
 
-def validator_problems(operation: str, request: dict, expect: dict, calls: list) -> list[str]:
+def validator_problems(operation: str, request: dict, expect: dict, calls: list, conditions: dict | None = None) -> list[str]:
     """The store calls the validator only in step 4 of PUB-HED-3, with the pair of the request (PUB-RCP-2, PUB-HED-5).
 
     An ok publish with disposition `published` and an `incompatible` publish pass step 4, so they call it.
@@ -991,14 +1025,17 @@ def validator_problems(operation: str, request: dict, expect: dict, calls: list)
     A vector declares each gate before its first step, so no gate starts while a validator runs.
     Each call has the activation of the request, or None if the request has none (PUB-RCP-2).
     A publish that expects `deadline_exceeded` passes step 4 with a validator that does not answer (PUB-RCP-4).
+    A publish that expects `condition_required` does not call it (PUB-HED-7). `conditions` has the condition of each
+    candidate that has one, by its identity. Each call has it, or None for a candidate without a condition (PUB-RCP-5).
     """
     item = expected_item(operation, expect)
     published = item.get('fields', {}).get('disposition') == 'published'
-    gated = bool(ACTIVATION_REASONS & set(item.get('reasons', [])))
+    required = 'condition_required' in item.get('reasons', [])
+    gated = required or bool(ACTIVATION_REASONS & set(item.get('reasons', [])))
     late = operation == 'publish' and 'deadline_exceeded' in expect.get('reasons', [])
     if gated or not (item.get('status') == 'incompatible' or published or late):
         if calls:
-            clause = 'PUB-ACT-3' if gated else 'PUB-HED-3, PUB-HED-5'
+            clause = 'PUB-HED-7' if required else 'PUB-ACT-3' if gated else 'PUB-HED-3, PUB-HED-5'
             return [f'the store called the validator {len(calls)} time(s), but this step does not call it ({clause})']
         return []
     pair = (request.get('candidate'), request.get('receipt'))
@@ -1008,6 +1045,10 @@ def validator_problems(operation: str, request: dict, expect: dict, calls: list)
         return [f'the store called the validator with {[list(c[:2]) for c in calls]}, not with the pair of the request {list(pair)} (PUB-RCP-2)']
     if any(call[3] != request.get('activation') for call in calls):
         return [f'the store called the validator with the activation {[c[3] for c in calls]}, not with {request.get("activation")} (PUB-RCP-2)']
+    condition = (conditions or {}).get(request.get('candidate'))
+    given = [call[4] if len(call) > 4 else None for call in calls]
+    if any(value != condition for value in given):
+        return [f'the store called the validator with the condition {given}, not with {condition} (PUB-RCP-5)']
     accepted = calls[-1][2]
     if late and accepted is not None:
         return ['the validator answered, but the result has deadline_exceeded (PUB-RCP-4)']
@@ -1017,8 +1058,9 @@ def validator_problems(operation: str, request: dict, expect: dict, calls: list)
         return ['the validator did not accept the receipt, but the store published the candidate (PUB-RCP-2)']
     if 'receipt_rejected' in item.get('reasons', []) and accepted:
         return ['the validator accepted the receipt, but the result has receipt_rejected (PUB-HED-3 step 4)']
-    if 'head_moved' in item.get('reasons', []) and not accepted:
-        return ['the validator did not accept the receipt, but the result has head_moved (PUB-HED-3 steps 4 and 5)']
+    for code in ('head_moved', 'other_head_moved', 'condition_mismatch'):
+        if code in item.get('reasons', []) and not accepted:
+            return [f'the validator did not accept the receipt, but the result has {code} (PUB-HED-3 steps 4 and 5, PUB-HED-7)']
     return []
 
 
@@ -1091,6 +1133,7 @@ def run_vector(adapter, vid: str, vector: dict) -> list[str]:
     profiles = check_spec.reserved()
     complete = complete_operations(profile, *vector.get('other_profiles', []))
     calls = []  # the validator calls of the current step (PUB-RCP-2)
+    conditions: dict[str, dict] = {}  # the condition of each candidate that has one (PUB-CND-6)
     if 'acceptance' in vector:
         register(adapter, expander, vector['acceptance'], calls)
     for collection in vector.get('gates', []):
@@ -1098,13 +1141,19 @@ def run_vector(adapter, vid: str, vector: dict) -> list[str]:
             adapter.gate(collection)  # PUB-GAT-1: before the first call
         except Exception as e:  # noqa: BLE001  a missing gate fails this vector only
             return [f'the adapter did not declare the gated collection {collection}: {e!r} (PUB-GAT-1)']
+    for collection, names in vector.get('required_heads', {}).items():
+        try:
+            adapter.require_heads(collection, names)  # PUB-REQ-1: before the first call
+        except Exception as e:  # noqa: BLE001  a missing declaration fails this vector only
+            return [f'the adapter did not declare the required names of {collection}: {e!r} (PUB-REQ-1)']
     for collection, section in vector.get('sections', {}).items():
         try:
             adapter.section(collection, section)  # PUB-SEC-1: before the first call
         except Exception as e:  # noqa: BLE001  a missing declaration fails this vector only
             return [f'the adapter did not declare the section of {collection}: {e!r} (PUB-SEC-1)']
-    kept = {s: set() for s in check_spec.STORES}  # the revisions that each store has, for the lock check (LCK-EXE-4, LCK-BLD-3)
-    known = {s: set() for s in check_spec.STORES}  # the candidate identities that each store has (PUB-CND-4)
+    stores = (check_spec.USER_STORE,) if profile == check_spec.USER_PROFILE else check_spec.STORES  # USR-PRF-1
+    kept = {s: set() for s in stores}  # the revisions that each store has, for the lock check (LCK-EXE-4, LCK-BLD-3)
+    known = {s: set() for s in stores}  # the candidate identities that each store has (PUB-CND-4)
     views: dict[tuple, list] = {}  # the base snapshot and the layer of each layered context (LYR-LCK-1)
     bases: dict[tuple, list] = {}  # the roots of each read context, the base roots of a delta export (BUN-DLT-1)
     for n, step in enumerate(vector['steps'], 1):
@@ -1113,7 +1162,9 @@ def run_vector(adapter, vid: str, vector: dict) -> list[str]:
             if problem := declare_problem(adapter, declared):
                 return [problem]
             expander.contexts.clear()
-            for s in check_spec.STORES:
+            expander.grants.clear()
+            expander.user = {}
+            for s in stores:
                 kept[s].clear()
                 known[s].clear()
             views.clear()
@@ -1147,14 +1198,21 @@ def run_vector(adapter, vid: str, vector: dict) -> list[str]:
                     adapter.damage(expander.value(step['damage'], {}), store=store)  # CTX-CHK-1: before the call and its fingerprint
                 except Exception as e:  # noqa: BLE001  an adapter that cannot damage a descriptor fails this vector only
                     return [f'step {n} ({operation}): the adapter did not damage the stored descriptor: {e!r} (CTX-CHK-1)']
-            prints = {s: adapter.fingerprint(store=s) for s in check_spec.STORES}
+            prints = {s: adapter.fingerprint(store=s) for s in stores}
             before = prints[store]
             calls.clear()
             try:
                 actual = adapter.call(operation, copy.deepcopy(request), store=store)  # the checks use the request of the vector
             except Exception as e:  # noqa: BLE001  STS-MAL-1: no raw exception crosses the API
                 return [f'step {n} ({operation}): the adapter raised {type(e).__name__}: {e}']
+            before_user = expander.user
+            if store == check_spec.USER_STORE and isinstance(actual, dict):
+                if not check_spec.user_refusal(operation):
+                    expander.user = {f: actual.get(f) for f in ('store_id', 'generation', 'sequence')}
+                expect = expander.value(step['expect'], {})  # `$user` has the values of this result
             problems = compare(expect, actual, operation)
+            if store == check_spec.USER_STORE and isinstance(actual, dict):
+                problems += user_problems(actual, before_user)
             if isinstance(actual, dict):
                 problems += context_problems(operation, step, request, expect, actual)
                 base = request.get('base_context')
@@ -1170,7 +1228,9 @@ def run_vector(adapter, vid: str, vector: dict) -> list[str]:
                 problems += reserved_problems(operation, expect, actual, profiles)
                 problems += complete_problems(operation, actual, complete)
                 problems += render_problems(operation, request, actual)
-            problems += validator_problems(operation, request, expect, calls)
+            if operation == 'create_candidate' and expect['status'] == 'ok' and 'expected_heads' in request:
+                conditions[candidate_identity(request)] = request['expected_heads']
+            problems += validator_problems(operation, request, expect, calls, conditions)
             if operation == 'open_context' and expect['status'] == 'ok' and not problems:
                 roots = {i['ref'] for i in actual.get('items') or [] if isinstance(i, dict) and isinstance(i.get('ref'), str)}  # CTX-OPN-1
                 if isinstance(request.get('layer'), dict):
@@ -1180,7 +1240,7 @@ def run_vector(adapter, vid: str, vector: dict) -> list[str]:
                 root = request['roots'][0] if request.get('roots') else actual['items'][0]['ref']  # the head snapshot (CTX-VIW-2)
                 views[(store, actual['context'])] = [root, request['layer']['ref']]
             if expect.get('store_unchanged'):
-                problems += [f'the {s} store changed (STS-MAL-2)' for s in check_spec.STORES if adapter.fingerprint(store=s) != prints[s]]
+                problems += [f'the {s} store changed (STS-MAL-2)' for s in stores if adapter.fingerprint(store=s) != prints[s]]
             if operation in LOCK_OPERATIONS and expect['status'] == 'ok' and not problems:
                 if lock_store != store and adapter.fingerprint(store=store) != prints[store]:
                     problems.append(f'the {store} store changed, but the lock goes to the {lock_store} store (BUN-IMP-7)')
@@ -1205,6 +1265,10 @@ def run_vector(adapter, vid: str, vector: dict) -> list[str]:
             if not isinstance(actual.get('context'), str):
                 return [f'step {n} ({operation}): no context identity for handle {step["as_context"]}']
             expander.contexts[step['as_context']] = actual['context']
+        if 'as_grant' in step:
+            if not isinstance(actual.get('grant'), str) or not actual['grant'] or actual['grant'] in expander.grants.values():
+                return [f'step {n} ({operation}): no new grant for handle {step["as_grant"]} (USR-WRT-1)']
+            expander.grants[step['as_grant']] = actual['grant']
         if 'as_bundle' in step:
             if not isinstance(actual.get('bundle'), dict):
                 return [f'step {n} ({operation}): no bundle for handle {step["as_bundle"]} (BUN-EXP-2)']

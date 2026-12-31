@@ -1,6 +1,6 @@
 # Read from a server with Python
 
-This page describes the class `ReadClient` of the module `aavanam.client`. It is new after release 1.3.0. The class is not an operation of the contract. It uses these clauses: [document 08](../contracts/08-views-contexts-and-capabilities.md), CTX-LIF-1 to CTX-LIF-3, and [document 22](../contracts/22-network-read-binding.md), NET-TRN-1 to NET-TRN-4, NET-SCP-1 to NET-SCP-3.
+This page describes the class `ReadClient` of the module `aavanam.client`. It is new in release 1.4.0. The class is not an operation of the contract. It uses these clauses: [document 08](../contracts/08-views-contexts-and-capabilities.md), CTX-LIF-1 to CTX-LIF-3, and [document 22](../contracts/22-network-read-binding.md), NET-TRN-1 to NET-TRN-4, NET-SCP-1 to NET-SCP-3.
 
 ## Problem
 

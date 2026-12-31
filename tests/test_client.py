@@ -452,6 +452,7 @@ class ReadServerTest(unittest.TestCase):
         self.assertEqual(locked['status'], 'ok', locked)
         calls = {
             'get': {**in_context, 'refs': [unit]}, 'read': {**in_context, 'ref': page},
+            'read_many': {**in_context, 'refs': [page, unit]},
             'list_items': {**in_context, 'kinds': ['artifact']}, 'search_text': {**in_context, 'query': 'opening hours'},
             'search': {**in_context, 'query': 'hours'}, 'context_bundle': {**in_context, 'roots': [unit]},
             'evidence': {**in_context, 'subject': unit}, 'coverage': {**in_context, 'subject': unit},
@@ -464,8 +465,7 @@ class ReadServerTest(unittest.TestCase):
             'export': {**in_context, 'roots': [snap]}, 'query_data': {**in_context, 'resources': [table], 'where': {'day': 'friday'}},
             'stale_inputs': {**in_context, 'lock': locked['lock']}, 'semantic_search': {},
         }
-        later = {'read_many'}  # aavanam-server does not have this operation yet (#337)
-        self.assertEqual(set(calls) | later | {'open_context', 'close_context'}, binding()[1])
+        self.assertEqual(set(calls) | {'open_context', 'close_context'}, binding()[1])
         results = {}
         for operation, request in calls.items():
             with self.subTest(operation):

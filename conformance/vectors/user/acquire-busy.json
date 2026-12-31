@@ -1,0 +1,51 @@
+{
+  "format": "aavanam-vector/v1",
+  "title": "One grant at most has the writer role",
+  "clauses": [
+    "USR-WRT-1",
+    "USR-WRT-2"
+  ],
+  "provenance": {
+    "type": "spec",
+    "note": "Derived from the cited clauses."
+  },
+  "profile": "aavanam/user-store/v1",
+  "steps": [
+    {
+      "operation": "user_acquire",
+      "request": {
+        "life": 60
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [],
+        "fields": {
+          "sequence": 0
+        }
+      },
+      "store": "user",
+      "as_grant": "g"
+    },
+    {
+      "operation": "user_acquire",
+      "request": {
+        "life": 1
+      },
+      "expect": {
+        "status": "incompatible",
+        "reasons": [
+          "writer_busy"
+        ],
+        "items": [],
+        "fields": {
+          "sequence": 0
+        },
+        "store_unchanged": true
+      },
+      "store": "user",
+      "advance_clock": 50
+    }
+  ],
+  "pair": "user/acquire-after-life"
+}

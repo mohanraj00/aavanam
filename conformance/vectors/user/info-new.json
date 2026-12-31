@@ -1,0 +1,32 @@
+{
+  "format": "aavanam-vector/v1",
+  "title": "A new user store has the sequence 0 and no items",
+  "clauses": [
+    "USR-PRF-5",
+    "USR-ID-1",
+    "USR-ID-2",
+    "USR-ID-3",
+    "USR-ID-4"
+  ],
+  "provenance": {
+    "type": "spec",
+    "note": "Derived from the cited clauses."
+  },
+  "profile": "aavanam/user-store/v1",
+  "steps": [
+    {
+      "operation": "user_info",
+      "request": {},
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [],
+        "fields": {
+          "sequence": 0
+        },
+        "store_unchanged": true
+      },
+      "store": "user"
+    }
+  ]
+}

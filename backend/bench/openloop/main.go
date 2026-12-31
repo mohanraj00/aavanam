@@ -17,6 +17,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"runtime/debug"
 	"runtime/metrics"
@@ -35,6 +36,7 @@ import (
 	"github.com/mohanraj00/aavanam/backend/core/kinds"
 	"github.com/mohanraj00/aavanam/backend/core/memstore"
 	"github.com/mohanraj00/aavanam/backend/core/ops"
+	"github.com/mohanraj00/aavanam/backend/pg"
 )
 
 const (
@@ -63,6 +65,8 @@ type manifest struct {
 	Schedule       []string        `json:"schedule"`
 	Network        string          `json:"network"`
 	ReadLimit      int             `json:"server_read_limit"`
+	// ReuseScopes lets a long run open the scopes again after the last one. Such an open is not a first open.
+	ReuseScopes bool `json:"reuse_scopes,omitempty"`
 }
 
 var schedule = []string{
@@ -93,8 +97,8 @@ type workload struct {
 	version     int
 }
 
-func build(ctx context.Context, m manifest) (*workload, error) {
-	store := ops.New(ops.Writer, memstore.New(), conformance.Registry())
+func build(ctx context.Context, m manifest, storage ops.Storage) (*workload, error) {
+	store := ops.New(ops.Writer, storage, conformance.Registry())
 	fixture, err := synth.BuildS2(ctx, store, m.Shape, m.Seed)
 	if err != nil {
 		return nil, err
@@ -219,6 +223,10 @@ func expectedFailure(body []byte, status, code string) error {
 	if err := json.Unmarshal(body, &e); err != nil {
 		return err
 	}
+	if e.Status == "failed" && status != "failed" && len(e.Reasons) == 1 {
+		got, _ := e.Reasons[0]["code"].(string)
+		return &measure.StatusError{Status: e.Status, Code: got} // The store gives no answer about the reference.
+	}
 	if e.Status != status || len(e.Reasons) != 1 || e.Reasons[0]["code"] != code {
 		return fmt.Errorf("incorrect negative outcome: %s", e.Status)
 	}
@@ -298,6 +306,16 @@ func (w *workload) execute(ctx context.Context, a *attempt, scope int) {
 		}
 		defer func() { <-w.writer }()
 		a.WriterWaitMS = measure.Ms(time.Since(wait))
+		// A failed publication can be stored. The next one needs the head that the store has.
+		if _, err := w.fixture.SettlePublication(ctx, w.store); err != nil {
+			classify(a, ctx, err)
+			if a.Detail = "settle: " + err.Error(); errors.Is(err, synth.ErrUnknownHead) {
+				a.Outcome = "lost_publication"
+			} else if ctx.Err() == nil {
+				a.Outcome, a.Code = "dependency", "head_not_readable"
+			}
+			return
+		}
 		w.version++
 		stages, err := w.fixture.PublishNext(ctx, w.store, w.version)
 		a.Stages = stages
@@ -467,6 +485,7 @@ func summarize(rows []attempt) summary {
 }
 
 type cellResult struct {
+	Started           time.Time          `json:"started"` // the planned times of the attempts count from here
 	Cell              cell               `json:"cell"`
 	ElapsedSeconds    float64            `json:"elapsed_seconds"`
 	RateWindowSeconds float64            `json:"rate_window_seconds"`
@@ -486,14 +505,18 @@ func runCell(ctx context.Context, w *workload, m manifest, c cell, cold *int, en
 	var logMu sync.Mutex
 	var logErr error
 	record := func(a attempt) {
-		rows[a.Index] = a
 		logMu.Lock()
 		defer logMu.Unlock()
 		if err := encoder.Encode(a); err != nil && logErr == nil {
 			logErr = err
 		}
+		if m.ReuseScopes {
+			a.Stages, a.Detail = nil, "" // The event has them. A long run must not keep them in memory.
+		}
+		rows[a.Index] = a
 	}
 	start := time.Now()
+	result.Started = start.UTC()
 	for i := range c.Attempts {
 		due := time.Duration(int64(i) * int64(time.Second) / int64(c.Rate))
 		op := m.Schedule[i%len(m.Schedule)]
@@ -507,7 +530,9 @@ func runCell(ctx context.Context, w *workload, m manifest, c cell, cold *int, en
 		scope := 1 + i%m.WarmScopes
 		if op == "cold_open" {
 			scope = *cold
-			*cold = *cold + 1
+			if *cold = *cold + 1; m.ReuseScopes && *cold == len(w.views) {
+				*cold = 1 + m.WarmScopes
+			}
 		}
 		a := attempt{Cell: c.Rate, Index: i, Operation: op, ScheduledMS: measure.Ms(due)}
 		if remaining := time.Until(start.Add(due)); remaining > 0 && ctx.Err() == nil {
@@ -584,6 +609,10 @@ func run(ctx context.Context) (runErr error) {
 	source := flag.String("source", "", "exact source commit of the implementation")
 	scopes := flag.Int("scopes", 1000, "scope count for freeze")
 	smoke := flag.Bool("smoke", false, "freeze a short development schedule")
+	cells := flag.String("cells", "", "freeze this schedule, for example 1:220,10:1100 (rate:attempts)")
+	reuse := flag.Bool("reuse-scopes", false, "freeze a long schedule that opens the scopes again")
+	storage := flag.String("storage", "mem", "mem or pg. pg uses AAVANAM_PG_DSN and an empty database")
+	cacheBytes := flag.Int64("descriptor-cache-bytes", 0, "limit of the descriptor cache, for an implementation that has one")
 	flag.Parse()
 	commit, commitErr := hex.DecodeString(*source)
 	if *manifestPath == "" || commitErr != nil || len(commit) != 20 {
@@ -596,10 +625,21 @@ func run(ctx context.Context) (runErr error) {
 		if *smoke {
 			m.Cells = []cell{{1, 2}, {10, 40}, {30, 40}, {70, 40}, {100, 40}}
 		}
+		m.ReuseScopes = *reuse
+		if *cells != "" {
+			m.Cells = nil
+			for _, text := range strings.Split(*cells, ",") {
+				var c cell
+				if _, err := fmt.Sscanf(text, "%d:%d", &c.Rate, &c.Attempts); err != nil {
+					return fmt.Errorf("invalid cell %q", text)
+				}
+				m.Cells = append(m.Cells, c)
+			}
+		}
 		if err := validate(m); err != nil {
 			return err
 		}
-		w, err := build(ctx, m)
+		w, err := build(ctx, m, memstore.New())
 		if err != nil {
 			return err
 		}
@@ -638,7 +678,7 @@ func run(ctx context.Context) (runErr error) {
 		}
 	}()
 	meta := map[string]any{"format": format, "source": *source, "manifest_sha256": fmt.Sprintf("%x", sha256.Sum256(body)),
-		"machine": measure.Describe(), "started": time.Now().UTC(), "storage": "mem", "gomaxprocs": runtime.GOMAXPROCS(0)}
+		"machine": measure.Describe(), "started": time.Now().UTC(), "storage": *storage, "descriptor_cache_bytes": *cacheBytes, "gomaxprocs": runtime.GOMAXPROCS(0)}
 	if info, ok := debug.ReadBuildInfo(); ok {
 		meta["build"] = info.String()
 	}
@@ -665,10 +705,27 @@ func run(ctx context.Context) (runErr error) {
 	if m.Machine != measure.Describe() || m.GOMAXPROCS != runtime.GOMAXPROCS(0) {
 		return errors.New("machine or Go runtime differs from the frozen workload")
 	}
-	w, err := build(ctx, m)
+	backing, closeStorage, err := openStorage(ctx, *storage)
 	if err != nil {
 		return err
 	}
+	defer closeStorage()
+	w, err := build(ctx, m, backing)
+	if err != nil {
+		return err
+	}
+	if *cacheBytes != 0 {
+		limit := reflect.ValueOf(w.store).Elem().FieldByName("DescriptorCacheBytes")
+		if !limit.IsValid() {
+			return errors.New("the implementation has no limit of the descriptor cache")
+		}
+		limit.SetInt(*cacheBytes)
+	}
+	stopSamples, err := sampleResources(filepath.Join(*output, "resources.jsonl"))
+	if err != nil {
+		return err
+	}
+	defer stopSamples()
 	if w.fixture.Summary() != m.Fixture || w.digest() != m.ExpectedDigest {
 		return errors.New("fixture differs from frozen manifest")
 	}
@@ -681,6 +738,7 @@ func run(ctx context.Context) (runErr error) {
 	enc := json.NewEncoder(events)
 	failed := false
 	for _, c := range m.Cells {
+		fmt.Printf("rate %d: start %s\n", c.Rate, time.Now().UTC().Format(time.RFC3339Nano))
 		r, err := runCell(ctx, w, m, c, &cold, enc)
 		if err != nil {
 			return err
@@ -700,6 +758,51 @@ func run(ctx context.Context) (runErr error) {
 	return nil
 }
 
+// openStorage gives the storage of a run and the function that closes it.
+func openStorage(ctx context.Context, name string) (ops.Storage, func(), error) {
+	switch name {
+	case "mem":
+		return memstore.New(), func() {}, nil
+	case "pg":
+		store, err := pg.Open(ctx, os.Getenv("AAVANAM_PG_DSN"))
+		if err != nil {
+			return nil, nil, err
+		}
+		return store, store.Close, nil
+	}
+	return nil, nil, fmt.Errorf("unknown storage %q", name)
+}
+
+// sampleResources writes the resources of the process each 10 seconds, so a
+// long run shows a growth of the memory.
+func sampleResources(path string) (func(), error) {
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if err != nil {
+		return nil, err
+	}
+	stop, done := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(done)
+		defer f.Close()
+		tick := time.NewTicker(10 * time.Second)
+		defer tick.Stop()
+		enc := json.NewEncoder(f)
+		for {
+			_ = enc.Encode(struct {
+				Time       time.Time `json:"time"`
+				Goroutines int       `json:"goroutines"`
+				resources
+			}{time.Now().UTC(), runtime.NumGoroutine(), resourceSnapshot()})
+			select {
+			case <-tick.C:
+			case <-stop:
+				return
+			}
+		}
+	}()
+	return func() { close(stop); <-done }, nil
+}
+
 func validate(m manifest) error {
 	if m.Format != format || !slices.Equal(m.Schedule, schedule) || m.WarmScopes < 1 || m.DeadlineMS < 1 || m.Workers < 1 || m.ReadLimit < 1 {
 		return errors.New("invalid frozen workload")
@@ -716,6 +819,9 @@ func validate(m manifest) error {
 				cold++
 			}
 		}
+	}
+	if m.ReuseScopes {
+		cold = 1
 	}
 	if 1+m.WarmScopes+cold > m.Shape.Overlays {
 		return errors.New("not enough distinct cold scopes")

@@ -43,20 +43,24 @@ type state struct {
 	sections   map[string]string
 	gates      map[string]struct{}
 	candidates map[string]ops.Candidate
-	published  map[string]struct{}
-	log        []ops.Publication
-	contexts   map[string]ops.ContextRecord
-	members    map[string]map[string]struct{}
-	producer   map[producerKey][]byte
-	removals   map[string][]ops.Removal
-	entries    map[logKey][]ops.Entry
-	gone       []ops.RemovalRecord    // the removal records of the Evidence section (REL-RMV-5)
-	imports    [][]string             // the roots of each `ok` import of a device store (BUN-RMV-4)
-	active     *activeSet             // the active set of a device store, or nil (BUN-SET-1)
-	trust      map[string]string      // the trust state of a device store, by its part (SGN-KEY-1)
-	requires   map[string]requirement // the requirement record of a device store: the entry of each statement digest (SGN-SET-5)
-	tokens     map[string][]uint64    // derived: the different word tokens of a text digest, in ascending order
-	tables     map[string]*table      // derived: the columns and the rows of a table digest
+	// conditional has the candidates with a condition, and required has the required names of each target
+	// collection. An update replaces an inner set, and it does not change it.
+	conditional map[string]ops.ConditionalCandidate
+	required    map[string]map[string]struct{}
+	published   map[string]struct{}
+	log         []ops.Publication
+	contexts    map[string]ops.ContextRecord
+	members     map[string]map[string]struct{}
+	producer    map[producerKey][]byte
+	removals    map[string][]ops.Removal
+	entries     map[logKey][]ops.Entry
+	gone        []ops.RemovalRecord    // the removal records of the Evidence section (REL-RMV-5)
+	imports     [][]string             // the roots of each `ok` import of a device store (BUN-RMV-4)
+	active      *activeSet             // the active set of a device store, or nil (BUN-SET-1)
+	trust       map[string]string      // the trust state of a device store, by its part (SGN-KEY-1)
+	requires    map[string]requirement // the requirement record of a device store: the entry of each statement digest (SGN-SET-5)
+	tokens      map[string][]uint64    // derived: the different word tokens of a text digest, in ascending order
+	tables      map[string]*table      // derived: the columns and the rows of a table digest
 }
 
 // table is one entry of the row cache (ops.RowCache).
@@ -70,6 +74,7 @@ func newState() *state {
 		objects: map[string]object{}, targets: map[string][]string{}, sources: map[string]map[string]struct{}{},
 		snapshots: map[string]int{}, layers: map[string]int{}, blobs: map[string][]byte{}, deferred: map[string]map[string]struct{}{},
 		heads: map[string]string{}, sections: map[string]string{}, gates: map[string]struct{}{},
+		conditional: map[string]ops.ConditionalCandidate{}, required: map[string]map[string]struct{}{},
 		candidates: map[string]ops.Candidate{}, published: map[string]struct{}{}, contexts: map[string]ops.ContextRecord{},
 		members: map[string]map[string]struct{}{}, producer: map[producerKey][]byte{}, removals: map[string][]ops.Removal{},
 		entries: map[logKey][]ops.Entry{}, tokens: map[string][]uint64{}, tables: map[string]*table{}, trust: map[string]string{},
@@ -155,13 +160,58 @@ func (v session) Update(fn func(tx ops.Tx)) {
 	if v.seen.known && v.s.removals().Load() != v.seen.epoch {
 		ops.Raise(ops.ErrRemoved)
 	}
-	work := tx{view{v.s, v.s.st.clone()}}
+	st := v.s.st
+	before := *st // the lists and the single values. The undo record has the entries of the maps.
+	work := tx{view{v.s, st}, &undo{}}
+	done := false
+	defer func() {
+		if !done { // fn did not return: give back the state of before the update
+			work.undo.run()
+			*st = before
+		}
+	}()
 	fn(work)
-	if work.st.advance {
-		work.st.advance = false
+	if st.advance {
+		st.advance = false
 		v.s.removals().Add(1)
 	}
-	v.s.st = work.st // the commit. A panic of fn keeps the old state.
+	done = true // the commit
+}
+
+// undo has one function for each change of a map entry, in the order of the changes.
+type undo struct{ steps []func() }
+
+// run restores each changed entry, the last change first.
+func (u *undo) run() {
+	for i := len(u.steps) - 1; i >= 0; i-- {
+		u.steps[i]()
+	}
+}
+
+// keep records the entry of a key before a change.
+func keep[K comparable, V any](u *undo, m map[K]V, key K) {
+	old, had := m[key]
+	u.steps = append(u.steps, func() {
+		if had {
+			m[key] = old
+		} else {
+			delete(m, key)
+		}
+	})
+}
+
+// change sets one entry of a map of the state. An update changes a map only with change and remove.
+func change[K comparable, V any](u *undo, m map[K]V, key K, value V) {
+	keep(u, m, key)
+	m[key] = value
+}
+
+// remove deletes one entry of a map of the state.
+func remove[K comparable, V any](u *undo, m map[K]V, key K) {
+	if _, had := m[key]; had {
+		keep(u, m, key)
+		delete(m, key)
+	}
 }
 
 func copyMap[K comparable, V any](m map[K]V) map[K]V {
@@ -172,23 +222,12 @@ func copyMap[K comparable, V any](m map[K]V) map[K]V {
 	return out
 }
 
-// clone returns a copy of the state for one update. The copy shares each inner map, each list and each
-// byte sequence with the state, so an update makes a new one before a change.
-func (st *state) clone() *state {
-	return &state{
-		objects: copyMap(st.objects), targets: copyMap(st.targets), sources: copyMap(st.sources),
-		snapshots: copyMap(st.snapshots), layers: copyMap(st.layers), blobs: copyMap(st.blobs), deferred: copyMap(st.deferred),
-		heads: copyMap(st.heads), sections: copyMap(st.sections), gates: copyMap(st.gates),
-		candidates: copyMap(st.candidates), published: copyMap(st.published), log: st.log[:len(st.log):len(st.log)],
-		contexts: copyMap(st.contexts), members: copyMap(st.members), producer: copyMap(st.producer),
-		removals: copyMap(st.removals), entries: copyMap(st.entries), tokens: copyMap(st.tokens), tables: copyMap(st.tables),
-		gone: st.gone[:len(st.gone):len(st.gone)], imports: st.imports[:len(st.imports):len(st.imports)],
-		active: st.active, trust: copyMap(st.trust), requires: copyMap(st.requires),
-	}
+// tx is one update. It changes the state in place, under the write lock of the store. It shares each inner
+// map, each list and each byte sequence with the readers of before, so it makes a new one before a change.
+type tx struct {
+	view
+	undo *undo
 }
-
-// tx is one update. It changes a copy of the state.
-type tx struct{ view }
 
 func (t tx) LockCollections([]string) {} // an update has the write lock of the store
 
@@ -205,49 +244,78 @@ func (t tx) PutObject(o ops.Object) {
 		return // the store has the descriptor, or its device store has it (IDN-CAN-3, BUN-IMP-8)
 	}
 	// A removal keeps the `refs` of an object, so a second write of a removed descriptor finds them (REL-RMV-11).
-	t.st.objects[o.Ref] = object{o.Kind, append([]byte(nil), o.Text...), o.Collection}
-	t.st.targets[o.Ref] = append([]string(nil), o.Targets...)
+	change(t.undo, t.st.objects, o.Ref, object{o.Kind, append([]byte(nil), o.Text...), o.Collection})
+	change(t.undo, t.st.targets, o.Ref, append([]string(nil), o.Targets...))
 	sort.Strings(t.st.targets[o.Ref])
 	for _, target := range o.Targets {
 		set := copyMap(t.st.sources[target])
 		set[o.Ref] = struct{}{}
-		t.st.sources[target] = set
+		change(t.undo, t.st.sources, target, set)
 	}
 	switch o.Kind {
 	case "snapshot":
-		t.st.snapshots[o.Collection]++
+		change(t.undo, t.st.snapshots, o.Collection, t.st.snapshots[o.Collection]+1)
 	case "layer":
-		t.st.layers[o.Collection]++
+		change(t.undo, t.st.layers, o.Collection, t.st.layers[o.Collection]+1)
 	}
 }
 
 func (t tx) PutBlob(digest string, data []byte) {
 	if _, ok := t.Blob(digest); !ok {
-		t.st.blobs[digest] = append([]byte(nil), data...)
+		change(t.undo, t.st.blobs, digest, append([]byte(nil), data...))
 	}
 }
 
-func (t tx) ClearDeferred(digest string) { delete(t.st.deferred, digest) }
+func (t tx) ClearDeferred(digest string) { remove(t.undo, t.st.deferred, digest) }
 
 func (t tx) PutDeferred(digest, ref string) {
 	set := copyMap(t.st.deferred[digest])
 	set[ref] = struct{}{}
-	t.st.deferred[digest] = set
+	change(t.undo, t.st.deferred, digest, set)
 }
 
-func (t tx) DeclareGate(collection string) { t.st.gates[collection] = struct{}{} }
+func (t tx) DeclareGate(collection string) { change(t.undo, t.st.gates, collection, struct{}{}) }
 
-func (t tx) DeclareSection(collection, section string) { t.st.sections[collection] = section }
+func (t tx) DeclareSection(collection, section string) {
+	change(t.undo, t.st.sections, collection, section)
+}
 
 func (t tx) PutCandidate(c ops.Candidate) {
 	if _, ok := t.st.candidates[c.ID]; !ok {
-		t.st.candidates[c.ID] = c
+		change(t.undo, t.st.candidates, c.ID, c)
 	}
 }
 
+// PutConditionalCandidate adds a candidate with a condition (ops.ConditionsTx).
+func (t tx) PutConditionalCandidate(c ops.ConditionalCandidate) {
+	if _, ok := t.st.conditional[c.ID]; !ok {
+		c.ExpectedHeads = append([]ops.ExpectedHead(nil), c.ExpectedHeads...)
+		change(t.undo, t.st.conditional, c.ID, c)
+	}
+}
+
+// DeleteConditionalCandidates removes candidates with a condition (ops.ConditionsTx).
+func (t tx) DeleteConditionalCandidates(ids []string) {
+	for _, id := range ids {
+		remove(t.undo, t.st.conditional, id)
+	}
+}
+
+// DeclareRequiredHeads adds required names of a target collection (ops.ConditionsTx).
+func (t tx) DeclareRequiredHeads(collection string, names []string) {
+	set := copyMap(t.st.required[collection])
+	for _, name := range names {
+		set[name] = struct{}{}
+	}
+	change(t.undo, t.st.required, collection, set)
+}
+
 func (t tx) Publish(p ops.Publication) {
-	t.st.heads[p.Collection] = p.Head
-	t.st.published[p.Candidate] = struct{}{}
+	if _, conditional := t.st.conditional[p.Candidate]; !conditional && len(t.st.required[p.Collection]) > 0 {
+		ops.ConditionRequired()
+	}
+	change(t.undo, t.st.heads, p.Collection, p.Head)
+	change(t.undo, t.st.published, p.Candidate, struct{}{})
 	t.st.log = append(t.st.log, p)
 }
 
@@ -258,14 +326,14 @@ func (t tx) PutContext(id string, record ops.ContextRecord) {
 	for _, ref := range t.RemovedRefs() {
 		delete(members, ref)
 	}
-	t.st.contexts[id] = record
-	t.st.members[id] = members
+	change(t.undo, t.st.contexts, id, record)
+	change(t.undo, t.st.members, id, members)
 }
 
 func (t tx) DeleteContexts(ids []string) {
 	for _, id := range ids {
-		delete(t.st.contexts, id)
-		delete(t.st.members, id)
+		remove(t.undo, t.st.contexts, id)
+		remove(t.undo, t.st.members, id)
 	}
 }
 
@@ -278,11 +346,11 @@ func (t tx) DeleteObjects(refs []string) {
 		}
 		switch o.kind {
 		case "snapshot":
-			t.st.snapshots[o.collection]--
+			change(t.undo, t.st.snapshots, o.collection, t.st.snapshots[o.collection]-1)
 		case "layer":
-			t.st.layers[o.collection]--
+			change(t.undo, t.st.layers, o.collection, t.st.layers[o.collection]-1)
 		}
-		delete(t.st.objects, ref)
+		remove(t.undo, t.st.objects, ref)
 	}
 }
 
@@ -292,12 +360,12 @@ func (t tx) DeleteEdges(sources []string) {
 			set := copyMap(t.st.sources[target])
 			delete(set, ref)
 			if len(set) == 0 {
-				delete(t.st.sources, target)
+				remove(t.undo, t.st.sources, target)
 			} else {
-				t.st.sources[target] = set
+				change(t.undo, t.st.sources, target, set)
 			}
 		}
-		delete(t.st.targets, ref)
+		remove(t.undo, t.st.targets, ref)
 	}
 }
 
@@ -315,9 +383,9 @@ func (t tx) DeleteDeferred(refs []string) {
 		switch {
 		case set == nil:
 		case len(set) == 0:
-			delete(t.st.deferred, digest)
+			remove(t.undo, t.st.deferred, digest)
 		default:
-			t.st.deferred[digest] = set
+			change(t.undo, t.st.deferred, digest, set)
 		}
 	}
 }
@@ -325,15 +393,15 @@ func (t tx) DeleteDeferred(refs []string) {
 // DeleteBlobs removes the bytes, the tokens and the table of each digest.
 func (t tx) DeleteBlobs(digests []string) {
 	for _, digest := range digests {
-		delete(t.st.blobs, digest)
-		delete(t.st.tokens, digest)
-		delete(t.st.tables, digest)
+		remove(t.undo, t.st.blobs, digest)
+		remove(t.undo, t.st.tokens, digest)
+		remove(t.undo, t.st.tables, digest)
 	}
 }
 
 func (t tx) DeleteCandidates(ids []string) {
 	for _, id := range ids {
-		delete(t.st.candidates, id)
+		remove(t.undo, t.st.candidates, id)
 	}
 }
 
@@ -359,7 +427,7 @@ func (v view) ActiveSet() (string, []string, bool) {
 }
 
 // PutTrust sets one part of the trust state (ops.TrustUpdate). Only a device store gets this call (SGN-PRF-4).
-func (t tx) PutTrust(part, value string) { t.st.trust[part] = value }
+func (t tx) PutTrust(part, value string) { change(t.undo, t.st.trust, part, value) }
 
 // requirement is one entry of the requirement record: the roots and the required roots of a statement, each
 // one time in ascending order (SGN-SET-5). The record has the pair of each root with each required root.
@@ -369,7 +437,7 @@ type requirement struct{ roots, required []string }
 // SGN-SET-5). The lists of the entry are new lists, so the state of before the update does not change.
 func (t tx) PutRequired(statement string, roots, required []string) {
 	e := t.st.requires[statement]
-	t.st.requires[statement] = requirement{union(e.roots, roots), union(e.required, required)}
+	change(t.undo, t.st.requires, statement, requirement{union(e.roots, roots), union(e.required, required)})
 }
 
 // DeleteRequired removes each root of the list from each entry, then each entry with no root
@@ -383,9 +451,9 @@ func (t tx) DeleteRequired(roots []string) {
 		kept := slices.DeleteFunc(slices.Clone(e.roots), func(r string) bool { return removed[r] })
 		switch {
 		case len(kept) == 0:
-			delete(t.st.requires, statement)
+			remove(t.undo, t.st.requires, statement)
 		case len(kept) < len(e.roots):
-			t.st.requires[statement] = requirement{kept, e.required}
+			change(t.undo, t.st.requires, statement, requirement{kept, e.required})
 		}
 	}
 }
@@ -438,7 +506,7 @@ func (t tx) PutTextTokens(digest string, tokens []string) {
 		set = append(set, tokenValue(token))
 	}
 	slices.Sort(set)
-	t.st.tokens[digest] = slices.Clip(slices.Compact(set))
+	change(t.undo, t.st.tokens, digest, slices.Clip(slices.Compact(set)))
 }
 
 // PutTable records the columns and the rows of a table (ops.RowCache).
@@ -450,27 +518,27 @@ func (t tx) PutTable(digest string, columns []string, rows [][]byte) {
 	for i, row := range rows {
 		entry.rows[i] = append([]byte(nil), row...)
 	}
-	t.st.tables[digest] = entry
+	change(t.undo, t.st.tables, digest, entry)
 }
 
 func (t tx) PutProducerObject(producer, key string, data []byte) {
-	t.st.producer[producerKey{producer, key}] = append([]byte(nil), data...)
+	change(t.undo, t.st.producer, producerKey{producer, key}, append([]byte(nil), data...))
 }
 
 func (t tx) DeleteProducerObject(producer, key string) {
-	delete(t.st.producer, producerKey{producer, key})
+	remove(t.undo, t.st.producer, producerKey{producer, key})
 }
 
 func (t tx) PutProducerRemoval(producer string, r ops.Removal) {
 	old := t.st.removals[producer]
-	t.st.removals[producer] = append(old[:len(old):len(old)], r)
+	change(t.undo, t.st.removals, producer, append(old[:len(old):len(old)], r))
 }
 
 func (t tx) PutProducerEntry(producer, log string, e ops.Entry) {
 	k := logKey{producer, log}
 	old := t.st.entries[k]
 	e.Data = append([]byte(nil), e.Data...)
-	t.st.entries[k] = append(old[:len(old):len(old)], e)
+	change(t.undo, t.st.entries, k, append(old[:len(old):len(old)], e))
 }
 
 func (v session) read() (view, func()) {
@@ -599,6 +667,27 @@ func (v view) Gated(collection string) bool {
 func (v view) Candidate(id string) (ops.Candidate, bool) {
 	c, ok := v.st.candidates[id]
 	return c, ok
+}
+
+// ConditionalCandidate returns a candidate with a condition (ops.Conditions).
+func (v view) ConditionalCandidate(id string) (ops.ConditionalCandidate, bool) {
+	c, ok := v.st.conditional[id]
+	return c, ok
+}
+
+// ConditionalCandidates returns each candidate with a condition (ops.Conditions).
+func (v view) ConditionalCandidates() []ops.ConditionalCandidate {
+	out := make([]ops.ConditionalCandidate, 0, len(v.st.conditional))
+	for _, c := range v.st.conditional {
+		out = append(out, c)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	return out
+}
+
+// RequiredHeads returns the required names of a target collection (ops.Conditions).
+func (v view) RequiredHeads(collection string) []string {
+	return ops.Sorted(v.st.required[collection])
 }
 
 func (v view) Published(candidate string) bool {
@@ -990,6 +1079,24 @@ func (v session) Gated(collection string) bool {
 	return r.Gated(collection)
 }
 
+func (v session) ConditionalCandidate(id string) (ops.ConditionalCandidate, bool) {
+	r, done := v.read()
+	defer done()
+	return r.ConditionalCandidate(id)
+}
+
+func (v session) ConditionalCandidates() []ops.ConditionalCandidate {
+	r, done := v.read()
+	defer done()
+	return r.ConditionalCandidates()
+}
+
+func (v session) RequiredHeads(collection string) []string {
+	r, done := v.read()
+	defer done()
+	return r.RequiredHeads(collection)
+}
+
 func (v session) Candidate(id string) (ops.Candidate, bool) {
 	r, done := v.read()
 	defer done()
@@ -1218,6 +1325,9 @@ func (s *Store) Fingerprint() string {
 	}
 	for _, c := range st.candidates {
 		add("candidates", c)
+	}
+	for _, c := range st.conditional {
+		add("conditional_candidates", c)
 	}
 	for collection, head := range st.heads {
 		add("heads", collection, head)
