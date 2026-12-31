@@ -39,6 +39,7 @@
   "backend/bench/openloop/main_test.go": "9b21b170919d7be8418e6e20427069d6371d4e150adb78b18f3fa655bfde556f",
   "backend/bench/openloop/rates.sh": "4fa5f08520cb6d9cc168b6f20b696fc41b494eaa7cba2e3e29290996071bb3e0",
   "backend/bench/openloop/soak.sh": "b719d69a793ee7f589add5d8fab18fef8fcaaa103a7bdcd33f5b2eaccadaa877",
+  "backend/bench/openloop/soak_report.py": "903ca8f82f9f1408b359124b5c163c1a1bb43428da210a5b35a5c428c121aa3a",
   "backend/bench/s2_test.go": "2a6165e678b637eadb2518b79fc67be289fe805398a5f9eec33ba452fa9c1748",
   "backend/bench/suite/index.go": "7205536e5a806fb428ab3e0a110cb7412a5191d1ffd5a5a26b1722afcaddd2d6",
   "backend/bench/suite/openloop.go": "81e6da83d9e787d87c3ed331cdc0f3edd543fcc7facded2f6165f851f3e276ca",
