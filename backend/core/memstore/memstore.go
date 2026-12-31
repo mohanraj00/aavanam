@@ -224,6 +224,8 @@ func copyMap[K comparable, V any](m map[K]V) map[K]V {
 
 // tx is one update. It changes the state in place, under the write lock of the store. It shares each inner
 // map, each list and each byte sequence with the readers of before, so it makes a new one before a change.
+// The sets of `sources` are the exception. A set can have an entry for each snapshot of the store, and no
+// reader keeps one after it gives back the lock. Thus an update changes a set in place, with an undo step.
 type tx struct {
 	view
 	undo *undo
@@ -248,9 +250,10 @@ func (t tx) PutObject(o ops.Object) {
 	change(t.undo, t.st.targets, o.Ref, append([]string(nil), o.Targets...))
 	sort.Strings(t.st.targets[o.Ref])
 	for _, target := range o.Targets {
-		set := copyMap(t.st.sources[target])
-		set[o.Ref] = struct{}{}
-		change(t.undo, t.st.sources, target, set)
+		if t.st.sources[target] == nil {
+			change(t.undo, t.st.sources, target, map[string]struct{}{})
+		}
+		change(t.undo, t.st.sources[target], o.Ref, struct{}{})
 	}
 	switch o.Kind {
 	case "snapshot":
@@ -357,12 +360,9 @@ func (t tx) DeleteObjects(refs []string) {
 func (t tx) DeleteEdges(sources []string) {
 	for _, ref := range sources {
 		for _, target := range t.st.targets[ref] {
-			set := copyMap(t.st.sources[target])
-			delete(set, ref)
-			if len(set) == 0 {
+			remove(t.undo, t.st.sources[target], ref)
+			if len(t.st.sources[target]) == 0 {
 				remove(t.undo, t.st.sources, target)
-			} else {
-				change(t.undo, t.st.sources, target, set)
 			}
 		}
 		remove(t.undo, t.st.targets, ref)

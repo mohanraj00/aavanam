@@ -130,6 +130,76 @@ func TestStoppedUpdateRestoresEachField(t *testing.T) {
 	}
 }
 
+// shared returns a store with one object that `size` snapshots refer to.
+func shared(size int) *Store {
+	s := New()
+	update(s, func(w ops.Tx) {
+		w.PutObject(ops.Object{Ref: "a", Kind: "source", Text: []byte(`{}`)})
+		for i := range size {
+			w.PutObject(ops.Object{Ref: fmt.Sprint("s", i), Kind: "snapshot", Text: []byte(`{}`), Targets: []string{"a"}, Collection: "col"})
+		}
+	})
+	return s
+}
+
+// One more reference to an object must not copy the set of all references to it.
+func TestCostOfAReferenceToASharedObject(t *testing.T) {
+	cost := func(size int) uint64 {
+		s := shared(size)
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+		update(s, func(w ops.Tx) {
+			for i := range 20 {
+				w.PutObject(ops.Object{Ref: fmt.Sprint("n", i), Kind: "source", Text: []byte(`{}`), Targets: []string{"a"}})
+			}
+			w.(tx).DeleteEdges([]string{"n1", "n2", "n3"})
+		})
+		runtime.ReadMemStats(&after)
+		if got := len(s.st.sources["a"]); got != size+17 {
+			t.Errorf("%d references, want %d", got, size+17)
+		}
+		return after.TotalAlloc - before.TotalAlloc
+	}
+	// One copy of a set of 2,000 references needs more than 50 KB, and the update has 23 changes.
+	if got := cost(2000); got > 256<<10 {
+		t.Errorf("the update allocated %d bytes", got)
+	}
+}
+
+// A stopped update gives back the set of the references, also if it made the set or made it empty.
+func TestStoppedUpdateRestoresTheReferences(t *testing.T) {
+	s := shared(2)
+	before := fields(s)["sources"]
+	func() {
+		defer func() { recover() }()
+		update(s, func(w ops.Tx) {
+			w.PutObject(ops.Object{Ref: "n", Kind: "source", Text: []byte(`{}`), Targets: []string{"a", "b"}})
+			w.(tx).DeleteEdges([]string{"s0", "s1", "n"})
+			w.PutObject(ops.Object{Ref: "m", Kind: "source", Text: []byte(`{}`), Targets: []string{"a"}})
+			panic("stop")
+		})
+	}()
+	if after := fields(s)["sources"]; after != before {
+		t.Errorf("the references changed:\n%s\n%s", before, after)
+	}
+}
+
+// The cost of a reference must not increase with the number of the references to the same object.
+func BenchmarkReferenceToASharedObject(b *testing.B) {
+	for _, size := range []int{1000, 10000, 100000} {
+		b.Run(fmt.Sprint(size), func(b *testing.B) {
+			s := shared(size)
+			b.ReportAllocs()
+			b.ResetTimer()
+			for i := range b.N {
+				update(s, func(w ops.Tx) {
+					w.PutObject(ops.Object{Ref: fmt.Sprint("n", i), Kind: "source", Text: []byte(`{}`), Targets: []string{"a"}})
+				})
+			}
+		})
+	}
+}
+
 // The cost of a small update must not increase with the size of the store.
 func BenchmarkSmallUpdate(b *testing.B) {
 	for _, size := range []int{1000, 10000, 100000} {
