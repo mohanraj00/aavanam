@@ -328,6 +328,14 @@ type SelectiveReader interface {
 	SourcesOf(kind string, refs []string) map[string][]string
 }
 
+// TargetReader is an optional part of a Reader: the `refs` of a list of objects in one read. Without it, an
+// operation makes one read for each object.
+type TargetReader interface {
+	// TargetsOf returns, for each reference of the list, what Targets gives. A reference with no `refs` is not
+	// in the result.
+	TargetsOf(refs []string) map[string][]string
+}
+
 // ContextSourceReader is an optional part of a Reader for layered precedence (LYR-PRE-2).
 // Each method reads the full list in one batch. The result has one entry for each target
 // with a matching source, in ascending source order and without duplicates.

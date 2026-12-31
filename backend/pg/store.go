@@ -211,6 +211,14 @@ func (v view) Targets(ref string) []string {
 	return v.refs(`SELECT dst FROM edges WHERE src = $1 ORDER BY dst`, key)
 }
 
+// TargetsOf returns the `refs` of each object of a list, in one statement (ops.TargetReader).
+func (v view) TargetsOf(refs []string) map[string][]string {
+	if len(refs) == 0 {
+		return map[string][]string{}
+	}
+	return v.sourcePairs(`SELECT src, dst FROM edges WHERE src = ANY($1::bytea[]) ORDER BY src, dst`, keys(refs))
+}
+
 func (v view) Sources(ref string) []string {
 	key, ok := raw(ref)
 	if !ok {
@@ -441,6 +449,7 @@ func (v view) RemovalSources(context string, refs []string) map[string][]string 
 		[]byte(context), keys(refs))
 }
 
+// sourcePairs returns the second column of a query for each value of the first column.
 func (v view) sourcePairs(query string, args ...any) map[string][]string {
 	out := map[string][]string{}
 	v.each(func(rows pgx.Rows) error {
