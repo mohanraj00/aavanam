@@ -3,7 +3,9 @@ package text_test
 import (
 	"context"
 	"fmt"
+	"maps"
 	"reflect"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -523,6 +525,7 @@ type counted struct {
 	mem   *memstore.Store
 	edges int
 	reads int
+	batch bool // the sessions are of batchSession
 }
 
 type countedSession struct {
@@ -531,7 +534,31 @@ type countedSession struct {
 }
 
 func (c *counted) Session(ctx context.Context) ops.Session {
-	return countedSession{c.mem.Session(ctx), c}
+	session := countedSession{c.mem.Session(ctx), c}
+	if c.batch {
+		return batchSession{session}
+	}
+	return session
+}
+
+// batchSession has ops.TargetReader and ops.ClosureIndex, as the storage on PostgreSQL has. One list is one read.
+type batchSession struct{ countedSession }
+
+func (s batchSession) Closure(root string) []string {
+	s.storage.reads++
+	return slices.Sorted(maps.Keys(ops.ClosureIn(s.Session, []string{root})))
+}
+
+func (s batchSession) TargetsOf(refs []string) map[string][]string {
+	out := map[string][]string{}
+	for _, ref := range refs {
+		if targets := s.Session.Targets(ref); len(targets) > 0 {
+			out[ref] = targets
+		}
+		s.storage.edges += 1 + len(out[ref])
+	}
+	s.storage.reads++
+	return out
 }
 
 func (s countedSession) Targets(ref string) []string {
@@ -554,11 +581,15 @@ func (s countedSession) Sources(ref string) []string {
 // and the number of reads of the edges of the filtered search_text.
 func sharedClosure(t *testing.T, n, outside int) (int, int, int) {
 	t.Helper()
+	return sharedClosureIn(t, &counted{mem: memstore.New()}, n, outside)
+}
+
+func sharedClosureIn(t *testing.T, storage *counted, n, outside int) (int, int, int) {
+	t.Helper()
 	r := ops.NewRegistry()
 	read.Register(r)
 	write.Register(r)
 	text.Register(r)
-	storage := &counted{mem: memstore.New()}
 	store := ops.New(ops.Writer, storage, r)
 	store.Profiles = kinds.Profiles{kinds.IndexProfile: true} // IDX-PRF-1
 	var descs []string
@@ -646,6 +677,25 @@ func TestSharedClosureWorkIsNotSquare(t *testing.T) {
 		t.Errorf("semantic_search read %d edges for 20 units and %d for 40", semantic20, semantic40)
 	}
 	t.Logf("search_text %d, %d; semantic_search %d, %d", text20, text40, semantic20, semantic40)
+}
+
+// With ops.TargetReader, the number of reads of a filtered search_text does not grow with the number of units.
+func TestFilterReadsTheReferencesInLists(t *testing.T) {
+	edges20, _, reads20 := sharedClosureIn(t, &counted{mem: memstore.New(), batch: true}, 20, 0)
+	edges80, _, reads80 := sharedClosureIn(t, &counted{mem: memstore.New(), batch: true}, 80, 0)
+	if reads20 != reads80 || reads80 > 10 {
+		t.Errorf("search_text made %d reads for 20 units and %d for 80, want the same small number", reads20, reads80)
+	}
+	if want, _, _ := sharedClosure(t, 20, 0); edges20 > want {
+		t.Errorf("search_text read %d edges in lists and %d one at a time", edges20, want)
+	}
+	if 10*edges80 > 44*edges20 {
+		t.Errorf("search_text read %d edges for 20 units and %d for 80", edges20, edges80)
+	}
+	outsideEdges, _, _ := sharedClosureIn(t, &counted{mem: memstore.New(), batch: true}, 20, 40)
+	if outsideEdges != edges20 {
+		t.Errorf("search_text read %d edges with 40 units outside the context, want %d", outsideEdges, edges20)
+	}
 }
 
 // A filtered search_text does not read the edges of a unit outside the read context, and no read gives a

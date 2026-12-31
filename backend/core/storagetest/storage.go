@@ -260,6 +260,12 @@ func contentAndCatalog(t *testing.T, s Backing) {
 			t.Errorf("the sources of a list: %v", got)
 		}
 	}
+	if batch, ok := r.(ops.TargetReader); ok {
+		if got := batch.TargetsOf([]string{refC, refA, refB, "not a reference"}); !reflect.DeepEqual(got, map[string][]string{refC: {refA, refB}}) ||
+			len(batch.TargetsOf(nil)) != 0 {
+			t.Errorf("the references of a list: %v", got)
+		}
+	}
 	if batch, ok := r.(ops.BatchReader); ok {
 		texts := batch.Objects([]string{refA, refB, refC, "not a reference"})
 		if len(texts) != 2 || string(texts[refA]) != "A" || string(texts[refC]) != "S" {

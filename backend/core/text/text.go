@@ -403,8 +403,9 @@ func filterTextMatches(c *ops.Call, flt jsontext.Value, matches []textMatch, mem
 			return a != "" && (b == "" || a < b)
 		})
 		seen := map[string]struct{}{}
+		targets := references(c, units)
 		give := func(starts []string, outcome filter.Outcome) {
-			for ref := range walk(c, starts, seen) {
+			for ref := range walk(targets, starts, seen) {
 				if _, ok := hits[ref]; ok {
 					hits[ref] = outcome
 				}
@@ -535,7 +536,7 @@ func Matches(words, query []Word) [][2]int {
 // walk adds to seen the starts and each object that their references reach, and returns the objects that it
 // adds. It does not go past an object of seen, so walks that share seen visit each object one time. The walk
 // follows the kept `refs` of a removed object (KND-DEP-2, REL-RMV-8).
-func walk(c *ops.Call, starts []string, seen map[string]struct{}) map[string]struct{} {
+func walk(targets func(string) []string, starts []string, seen map[string]struct{}) map[string]struct{} {
 	out := map[string]struct{}{}
 	var todo []string
 	take := func(ref string) {
@@ -550,9 +551,46 @@ func walk(c *ops.Call, starts []string, seen map[string]struct{}) map[string]str
 	for len(todo) > 0 {
 		ref := todo[len(todo)-1]
 		todo = todo[:len(todo)-1]
-		for _, target := range c.S.Targets(ref) {
+		for _, target := range targets(ref) {
 			take(target)
 		}
 	}
 	return out
+}
+
+// referencePart is the largest number of objects whose references one read gives.
+const referencePart = 1000
+
+// references returns a function that gives the `refs` of each object that the starts reach. A storage with
+// TargetReader gives them for one level of the references at a time, in parts of a fixed size, so the number of
+// reads does not grow with the number of the objects of a part. Another storage gives them for one object at a
+// time.
+func references(c *ops.Call, starts []string) func(string) []string {
+	batch, ok := c.S.(ops.TargetReader)
+	if !ok {
+		return c.S.Targets
+	}
+	found := map[string][]string{}
+	seen := make(map[string]struct{}, len(starts))
+	var level []string
+	take := func(refs []string) {
+		for _, ref := range refs {
+			if _, done := seen[ref]; !done {
+				seen[ref] = struct{}{}
+				level = append(level, ref)
+			}
+		}
+	}
+	take(starts)
+	for len(level) > 0 {
+		todo := level
+		level = nil
+		for part := range slices.Chunk(todo, referencePart) {
+			for ref, targets := range batch.TargetsOf(part) {
+				found[ref] = targets
+				take(targets)
+			}
+		}
+	}
+	return func(ref string) []string { return found[ref] }
 }
