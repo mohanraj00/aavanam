@@ -4,7 +4,7 @@
 
 The image name is `ghcr.io/mohanraj00/aavanam-server`. The Git tag `backend/vX.Y.Z` gives the image tag `X.Y.Z`. The owner runs **Publish backend image** from `main` and supplies the Git tag. The workflow tests the tagged source on PostgreSQL 17 before it publishes the Linux amd64 image. A tag push does not start publication.
 
-The image runs `aavanam-server` as `nonroot` and accepts the same flags and environment as the binary. Set `AAVANAM_PG_DSN` to a PostgreSQL 17 database that the container can reach. The default read address is `127.0.0.1:8437` inside the container. Set `--read-addr 0.0.0.0:8437` to accept connections on the container network. Put access control in front of the read listener. See [document 22](../docs/contracts/22-network-read-binding.md).
+The image runs `aavanam-server` as `nonroot` and accepts the same flags and environment as the binary. Set `AAVANAM_PG_DSN` to a PostgreSQL 17 or 18 database that the container can reach. The default read address is `127.0.0.1:8437` inside the container. Set `--read-addr 0.0.0.0:8437` to accept connections on the container network. Put access control in front of the read listener. See [document 22](../docs/contracts/22-network-read-binding.md).
 
 Use `--write-socket` to enable the optional Unix socket for writes. Use a private directory that the container user owns. See [Socket directory](#socket-directory). The image adds no network listener for writes.
 

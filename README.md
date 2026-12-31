@@ -149,7 +149,7 @@ The repository has three implementations of the spec. Each implementation passes
 | Implementation | Use it to | Storage | Code |
 |---|---|---|---|
 | Reference | Learn the spec, write a producer, run the examples and test an adapter. | SQLite, the Python standard library only | `src/` |
-| Backend service | Run a shared store that many consumers read over a network. | PostgreSQL 17, with a storage in memory for tests only | `backend/` |
+| Backend service | Run a shared store that many consumers read over a network. | PostgreSQL 17 or 18, with a storage in memory for tests only | `backend/` |
 | Device store | Read an exported bundle on a device, with no server and with the text search. | Two SQLite files, with an FTS5 index | `reference/` |
 
 - The reference is the first choice to start. It has no dependency outside Python, and the examples in this file use it.
