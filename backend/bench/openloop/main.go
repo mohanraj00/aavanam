@@ -716,7 +716,7 @@ func run(ctx context.Context) (runErr error) {
 	}
 	if *cacheBytes != 0 {
 		limit := reflect.ValueOf(w.store).Elem().FieldByName("DescriptorCacheBytes")
-		if !limit.IsValid() {
+		if !limit.CanSet() || !limit.CanInt() {
 			return errors.New("the implementation has no limit of the descriptor cache")
 		}
 		limit.SetInt(*cacheBytes)

@@ -2,6 +2,7 @@ package synth
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/mohanraj00/aavanam/backend/conformance"
@@ -50,8 +51,17 @@ func TestSettlePublication(t *testing.T) {
 	if err := publish(); err != nil {
 		t.Fatal("after a stored publication:", err)
 	}
-	s.unsettled, s.before, s.failed = true, S2Scope{}, nil
-	if _, err := s.SettlePublication(ctx, store); err == nil {
-		t.Fatal("an unknown head gave no error")
+	// The store loses a confirmed publication and has the head of an earlier failed one again.
+	s.failed = map[string]S2Scope{s.Scopes[0].Head: s.Scopes[0]}
+	lost := s.Scopes[0]
+	if err := publish(); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := s.failed[lost.Head]; ok {
+		t.Fatal("a confirmed publication keeps an earlier failed one")
+	}
+	s.unsettled, s.before = true, S2Scope{}
+	if _, err := s.SettlePublication(ctx, store); !errors.Is(err, ErrUnknownHead) {
+		t.Fatalf("an unknown head: %v", err)
 	}
 }

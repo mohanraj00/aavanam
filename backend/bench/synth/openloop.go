@@ -13,9 +13,9 @@ import (
 	"github.com/mohanraj00/aavanam/backend/core/ops"
 )
 
-// PublishNext writes a new version of the first scope. The caller serializes these calls.
-// PublishNext publishes a new version of the first scope. If it fails, the
-// caller must call SettlePublication before the next one.
+// PublishNext publishes a new version of the first scope. The caller serializes
+// these calls. If one fails, the caller must call SettlePublication before the
+// next one.
 func (s *S2Store) PublishNext(ctx context.Context, store *ops.Store, version int) ([]PublicationStage, error) {
 	s.before = s.Scopes[0]
 	s.before.units = slices.Clone(s.before.units)
@@ -26,6 +26,10 @@ func (s *S2Store) PublishNext(ctx context.Context, store *ops.Store, version int
 			s.failed = map[string]S2Scope{}
 		}
 		s.failed[s.Scopes[0].Head] = s.Scopes[0]
+	}
+	if err == nil {
+		// The head moved, so an earlier failed publication cannot be stored later.
+		s.failed = nil
 	}
 	return stages, err
 }
@@ -65,7 +69,7 @@ func (s *S2Store) SettlePublication(ctx context.Context, store *ops.Store) (bool
 		return false, nil
 	}
 	if stored, ok := s.failed[head]; ok {
-		s.Scopes[0], s.unsettled = stored, false
+		s.Scopes[0], s.unsettled, s.failed = stored, false, nil
 		return true, nil
 	}
 	return false, ErrUnknownHead
