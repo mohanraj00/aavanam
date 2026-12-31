@@ -13,7 +13,8 @@ AFTER = 5.0
 
 
 def seconds(text):
-    return datetime.datetime.fromisoformat(text.replace("Z", "+00:00")[:26].rstrip("+") + "+00:00").timestamp()
+    whole, _, fraction = text.removesuffix("Z").partition(".")  # Go writes 0 to 9 digits, and the shell writes 3
+    return datetime.datetime.fromisoformat(whole + "+00:00").timestamp() + float("0." + (fraction or "0"))
 
 
 def main(root, storage):
