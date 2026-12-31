@@ -485,6 +485,7 @@ func summarize(rows []attempt) summary {
 }
 
 type cellResult struct {
+	Started           time.Time          `json:"started"` // the planned times of the attempts count from here
 	Cell              cell               `json:"cell"`
 	ElapsedSeconds    float64            `json:"elapsed_seconds"`
 	RateWindowSeconds float64            `json:"rate_window_seconds"`
@@ -504,14 +505,18 @@ func runCell(ctx context.Context, w *workload, m manifest, c cell, cold *int, en
 	var logMu sync.Mutex
 	var logErr error
 	record := func(a attempt) {
-		rows[a.Index] = a
 		logMu.Lock()
 		defer logMu.Unlock()
 		if err := encoder.Encode(a); err != nil && logErr == nil {
 			logErr = err
 		}
+		if m.ReuseScopes {
+			a.Stages, a.Detail = nil, "" // The event has them. A long run must not keep them in memory.
+		}
+		rows[a.Index] = a
 	}
 	start := time.Now()
+	result.Started = start.UTC()
 	for i := range c.Attempts {
 		due := time.Duration(int64(i) * int64(time.Second) / int64(c.Rate))
 		op := m.Schedule[i%len(m.Schedule)]
@@ -733,6 +738,7 @@ func run(ctx context.Context) (runErr error) {
 	enc := json.NewEncoder(events)
 	failed := false
 	for _, c := range m.Cells {
+		fmt.Printf("rate %d: start %s\n", c.Rate, time.Now().UTC().Format(time.RFC3339Nano))
 		r, err := runCell(ctx, w, m, c, &cold, enc)
 		if err != nil {
 			return err
