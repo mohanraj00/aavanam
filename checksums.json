@@ -182,7 +182,7 @@
   "backend/pg/readonly_test.go": "21cac6305ed70ceda4f5a8dab0bfb2eed7ecb9b2565b870e2ae2bc1a8beabe5a",
   "backend/pg/release_test.go": "55ebf8dbd8a80008fd73e75ee48ac9e587dbba0d41f1b01d016374910f69d4e4",
   "backend/pg/schema.go": "8c6781164fbe7fb690f0c394c970edde378fec31dfdd0af1fa36c69a53868290",
-  "backend/pg/store.go": "a39d9b96bfe43d1fb6fbad5aae58e19e6ac54216dfb6f89faf7c8f11dba27828",
+  "backend/pg/store.go": "74228439927f71490090f6c62bab4bd99cc7c1fd2d5e507fee32d2b978fd8c5a",
   "backend/pg/upgrade_test.go": "32d11702cb22722980a6bba1307cc42c2a492c2f0f9c236264fd229b940687d0",
   "backend/signature/signature.go": "edb858f5ba096484a42e73a3c21e26b8b214a7564aec14021076cdff192525e6",
   "backend/signature/signature_test.go": "b949dc0965f9e5bbfb1ecc401e529d46d28ec0bcf4e90ed1373e3ef765a88e24",
