@@ -28,6 +28,11 @@ type Call struct {
 	epoch int64
 	// synced tells that the storage of the call has a removal epoch (RemovalEpoch).
 	synced bool
+	// number is the position of the call in the order of the calls of the store. The descriptor cache uses it.
+	number int64
+	// swept tells that the call took out each descriptor that it can take out of the cache, and noRoom tells
+	// that the cache then had no room for a descriptor of the call. The lock of the store protects both.
+	swept, noRoom bool
 }
 
 // On returns a call of the same operation and request on a different store, for example on the local
@@ -39,7 +44,7 @@ func (c *Call) On(store *Store) *Call {
 	if carrier, has := session.(RemovalSeen); has && c.synced {
 		carrier.SeeRemovalEpoch(c.epoch)
 	}
-	return &Call{Ctx: c.Ctx, Store: store, S: session, Operation: c.Operation, Request: c.Request, epoch: c.epoch, synced: c.synced}
+	return &Call{Ctx: c.Ctx, Store: store, S: session, Operation: c.Operation, Request: c.Request, epoch: c.epoch, synced: c.synced, number: store.calls.Add(1)}
 }
 
 // DescriptorIn returns the normal descriptor of a reference from a reader, for example from an update. A stored
@@ -62,7 +67,7 @@ func readDescriptor(r Reader, ref string) (jsontext.Value, int64, bool) {
 func (c *Call) Descriptor(ref string) (jsontext.Value, bool) {
 	s := c.Store
 	s.mu.RLock()
-	value, ok := s.cache[ref]
+	value, ok := c.cached(ref)
 	s.mu.RUnlock()
 	if ok {
 		return value, true
@@ -73,7 +78,7 @@ func (c *Call) Descriptor(ref string) (jsontext.Value, bool) {
 	}
 	s.mu.Lock()
 	if s.epoch == c.epoch {
-		s.keepDescriptor(ref, value, size)
+		c.keepDescriptor(ref, value, size)
 	}
 	s.mu.Unlock()
 	return value, true
@@ -94,14 +99,14 @@ func (c *Call) Env() check.Env {
 }
 
 // Preload tries to keep the descriptors of a list for later calls of Descriptor.
-// It reads bounded parts and stops if the cache is full. A later Descriptor
-// call reads a descriptor that the cache did not keep.
+// It reads bounded parts and stops if the cache has no room for this call. A
+// later Descriptor call reads a descriptor that the cache did not keep.
 func (c *Call) Preload(refs []string) {
 	if _, ok := c.S.(BatchReader); !ok {
 		return
 	}
 	for start := 0; start < len(refs); start += descriptorPreloadPart {
-		if c.Store.descriptorCacheFull() {
+		if c.descriptorCacheFull() {
 			return
 		}
 		if err := c.Ctx.Err(); err != nil {
@@ -679,7 +684,7 @@ func (c *Call) layered(record ContextRecord) bool {
 		return false
 	}
 	c.Store.mu.RLock()
-	desc, ok := c.Store.cache[record.Roots[1]]
+	desc, ok := c.cached(record.Roots[1])
 	c.Store.mu.RUnlock()
 	if ok {
 		return check.Kind(desc) == "layer"

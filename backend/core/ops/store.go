@@ -196,14 +196,14 @@ type Store struct {
 	called   atomic.Bool // a gate or a section is declared before the first call (PUB-GAT-1, PUB-SEC-1)
 	mu       sync.RWMutex
 	policies map[string]HeadsValidator
-	cache    map[string]jsontext.Value // descriptors do not change (IDN-CAN-1)
-	memo     map[memoKey]memoValue     // the content of a context does not change (CTX-OPN-2)
+	cache    map[string]*cachedDescriptor // descriptors do not change (IDN-CAN-1)
+	memo     map[memoKey]memoValue        // the content of a context does not change (CTX-OPN-2)
 	memoCost int
 	epoch    int64 // the removal epoch of the storage at the last call, if the storage has one
 	vectors  *vectorsCache
 
-	cacheSizes map[string]int64 // canonical byte lengths of the same descriptors
-	cacheBytes int64
+	cacheBytes int64        // the sum of the sizes in cache
+	calls      atomic.Int64 // the number of the last call, for the use of a descriptor in cache
 
 	checksMu sync.Mutex
 	checks   map[string]*contextCheck // the check of each read context (CTX-CHK-5)
@@ -212,7 +212,7 @@ type Store struct {
 // New returns a store. The registry does not change after this call.
 func New(role Role, storage Storage, registry *Registry) *Store {
 	return &Store{Role: role, Storage: storage, registry: registry, policies: map[string]HeadsValidator{},
-		cache: map[string]jsontext.Value{}, memo: map[memoKey]memoValue{}, vectors: newVectorsCache(),
+		cache: map[string]*cachedDescriptor{}, memo: map[memoKey]memoValue{}, vectors: newVectorsCache(),
 		checks: map[string]*contextCheck{}}
 }
 
@@ -270,17 +270,18 @@ func (s *Store) Forget(refs []string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, ref := range refs {
-		s.cacheBytes -= s.cacheSizes[ref]
-		delete(s.cacheSizes, ref)
-		delete(s.cache, ref)
+		if entry, ok := s.cache[ref]; ok {
+			s.cacheBytes -= entry.size
+			delete(s.cache, ref)
+		}
 	}
 	s.vectors.drop(s.epoch)
 }
 
 // flush drops each parsed descriptor and each value of ReadContext.Memo.
 func (s *Store) flush() {
-	s.cache, s.memo, s.memoCost = map[string]jsontext.Value{}, map[memoKey]memoValue{}, 0
-	s.cacheSizes, s.cacheBytes = nil, 0
+	s.cache, s.memo, s.memoCost = map[string]*cachedDescriptor{}, map[memoKey]memoValue{}, 0
+	s.cacheBytes = 0
 }
 
 // sync reads the removal epoch of a storage that has one (RemovalEpoch), and returns it. If the epoch
@@ -543,7 +544,7 @@ func (s *Store) once(ctx context.Context, name string, operation jsontext.Value,
 	}
 	session := s.Storage.Session(ctx)
 	epoch, synced := s.sync(session)
-	call = &Call{Ctx: ctx, Store: s, S: session, Operation: name, Request: value, Raw: raw, epoch: epoch, synced: synced}
+	call = &Call{Ctx: ctx, Store: s, S: session, Operation: name, Request: value, Raw: raw, epoch: epoch, synced: synced, number: s.calls.Add(1)}
 	return s.marked(call, handler(call)), false
 }
 
