@@ -379,6 +379,7 @@ type writer struct {
 	s      *Store
 	err    error
 	timing *Timing
+	stages *[]PublicationStage
 }
 
 // call sends one request and returns the items of an `ok` result.
@@ -393,13 +394,29 @@ func (w *writer) call(operation string, request any) []map[string]any {
 	}
 	w.s.digest.Write([]byte(operation))
 	w.s.digest.Write(body)
+	var began time.Time
+	if w.stages != nil {
+		began = time.Now()
+	}
 	out := w.store.Call(w.ctx, jsontext.S(operation), body).JSON()
+	var elapsed time.Duration
+	if w.stages != nil {
+		elapsed = time.Since(began)
+	}
 	var result struct {
 		Status  string           `json:"status"`
 		Reasons []map[string]any `json:"reasons"`
 		Items   []map[string]any `json:"items"`
 	}
-	if err := json.Unmarshal(out, &result); err != nil {
+	err = json.Unmarshal(out, &result)
+	if w.stages != nil {
+		stage := PublicationStage{Operation: operation, Duration: elapsed, RequestBytes: len(body), ResponseBytes: len(out), Status: result.Status}
+		if len(result.Reasons) > 0 {
+			stage.Code, _ = result.Reasons[0]["code"].(string)
+		}
+		*w.stages = append(*w.stages, stage)
+	}
+	if err != nil {
 		w.err = err
 		return nil
 	}

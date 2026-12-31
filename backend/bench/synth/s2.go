@@ -67,6 +67,9 @@ type S2Store struct {
 	baseTable                S2Table
 	basePublications         int
 	overlayPublications      int
+	before                   S2Scope            // the first scope before the last PublishNext
+	unsettled                bool               // the last PublishNext failed and has no known outcome
+	failed                   map[string]S2Scope // each failed publication, by its head
 }
 
 type S2Scope struct {
@@ -286,7 +289,12 @@ func (s *S2Store) publish(w *writer, collection, previous string, version int, u
 	}
 	set := w.putOne(desc{value: map[string]any{"kind": "overlay-set", "logical_id": collection + "-metadata", "members": metadata}})
 	receipt := w.putOne(s2Receipt("sample-producer", receiptText(collection, version)))
-	head = w.ref("create_snapshot", "ref", map[string]any{"collection": collection, "units": roots, "overlay_sets": []string{set}})
+	snapshot := map[string]any{"collection": collection, "units": roots, "overlay_sets": []string{set}}
+	head = w.ref("create_snapshot", "ref", snapshot)
+	if w.err == nil {
+		snapshot["kind"] = "snapshot"
+		w.err = checkS2Revision(head, desc{value: snapshot})
+	}
 	var expected any
 	if previous != "" {
 		expected = previous
@@ -326,6 +334,9 @@ func (w *writer) putOne(d desc) string {
 	}
 	if len(refs) != 1 || refs[0] == "" {
 		w.err = fmt.Errorf("put did not give one reference")
+		return ""
+	}
+	if w.err = checkS2Revision(refs[0], d); w.err != nil {
 		return ""
 	}
 	return refs[0]
