@@ -97,8 +97,16 @@ type workload struct {
 	version     int
 }
 
-func build(ctx context.Context, m manifest, storage ops.Storage) (*workload, error) {
+func build(ctx context.Context, m manifest, storage ops.Storage, cacheBytes int64) (*workload, error) {
 	store := ops.New(ops.Writer, storage, conformance.Registry())
+	if cacheBytes != 0 {
+		// The generator reads descriptors, so set the limit before it starts.
+		limit := reflect.ValueOf(store).Elem().FieldByName("DescriptorCacheBytes")
+		if !limit.CanSet() || !limit.CanInt() {
+			return nil, errors.New("the implementation has no limit of the descriptor cache")
+		}
+		limit.SetInt(cacheBytes)
+	}
 	fixture, err := synth.BuildS2(ctx, store, m.Shape, m.Seed)
 	if err != nil {
 		return nil, err
@@ -255,6 +263,18 @@ func expectedFailure(body []byte, status, code string) error {
 	return nil
 }
 
+// wrongResult is a complete answer that failed its check. It stays wrong if the
+// deadline of the attempt ends during the check.
+type wrongResult struct{ error }
+
+func checked(err error) error {
+	var status *measure.StatusError
+	if err == nil || errors.As(err, &status) {
+		return err
+	}
+	return wrongResult{err}
+}
+
 func classify(a *attempt, ctx context.Context, err error) {
 	if err == nil {
 		a.Outcome = "ok"
@@ -263,7 +283,12 @@ func classify(a *attempt, ctx context.Context, err error) {
 	}
 	var status *measure.StatusError
 	var transport *measure.TransportError
+	var wrong wrongResult
 	switch {
+	case errors.As(err, &wrong):
+		a.Outcome = "incorrect"
+		a.Code = "check_failed"
+		a.Detail = err.Error()
 	case errors.Is(err, context.DeadlineExceeded) || errors.Is(ctx.Err(), context.DeadlineExceeded):
 		a.Outcome = "deadline"
 	case errors.Is(err, context.Canceled) || errors.Is(ctx.Err(), context.Canceled):
@@ -340,7 +365,7 @@ func (w *workload) execute(ctx context.Context, a *attempt, scope int) {
 		a.RequestBytes += len(openReq)
 		a.ResponseBytes += len(openBody)
 		if err == nil {
-			err = openCheck(openBody)
+			err = checked(openCheck(openBody))
 		}
 		if err == nil {
 			e, _ := suite.Decode(openBody)
@@ -351,7 +376,7 @@ func (w *workload) execute(ctx context.Context, a *attempt, scope int) {
 			a.ResponseBytes += len(body)
 			err = callErr
 			if err == nil {
-				err = check(body)
+				err = checked(check(body))
 			}
 		}
 		classify(a, ctx, err)
@@ -384,7 +409,7 @@ func (w *workload) execute(ctx context.Context, a *attempt, scope int) {
 	body, err := w.call(ctx, base, op, req)
 	a.RequestBytes, a.ResponseBytes = len(req), len(body)
 	if err == nil {
-		err = check(body)
+		err = checked(check(body))
 	}
 	classify(a, ctx, err)
 	if err == nil {
@@ -639,7 +664,7 @@ func run(ctx context.Context) (runErr error) {
 		if err := validate(m); err != nil {
 			return err
 		}
-		w, err := build(ctx, m, memstore.New())
+		w, err := build(ctx, m, memstore.New(), 0)
 		if err != nil {
 			return err
 		}
@@ -710,16 +735,9 @@ func run(ctx context.Context) (runErr error) {
 		return err
 	}
 	defer closeStorage()
-	w, err := build(ctx, m, backing)
+	w, err := build(ctx, m, backing, *cacheBytes)
 	if err != nil {
 		return err
-	}
-	if *cacheBytes != 0 {
-		limit := reflect.ValueOf(w.store).Elem().FieldByName("DescriptorCacheBytes")
-		if !limit.CanSet() || !limit.CanInt() {
-			return errors.New("the implementation has no limit of the descriptor cache")
-		}
-		limit.SetInt(*cacheBytes)
 	}
 	stopSamples, err := sampleResources(filepath.Join(*output, "resources.jsonl"))
 	if err != nil {

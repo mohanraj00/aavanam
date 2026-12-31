@@ -4,7 +4,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"testing"
+	"time"
+
+	"github.com/mohanraj00/aavanam/backend/bench/measure"
 )
 
 func TestCancelledScheduleAccountsForEveryAttempt(t *testing.T) {
@@ -49,6 +53,26 @@ func TestMissingReadMustContainOneRefusedItem(t *testing.T) {
 	} {
 		if err := expectedFailure([]byte(bad), "not_found", "unknown_ref"); err == nil {
 			t.Fatal("incorrect missing read passed")
+		}
+	}
+}
+
+func TestWrongResultStaysWrongAfterTheDeadline(t *testing.T) {
+	ctx, cancel := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
+	defer cancel()
+	for _, c := range []struct {
+		err  error
+		want string
+	}{
+		{checked(errors.New("another unit")), "incorrect"},
+		{errors.New("no answer"), "deadline"},
+		{&measure.TransportError{Kind: "body", Err: ctx.Err()}, "deadline"},
+		{checked(&measure.StatusError{Status: "failed", Code: "deadline_exceeded"}), "deadline"},
+		{checked(nil), "ok"},
+	} {
+		var a attempt
+		if classify(&a, ctx, c.err); a.Outcome != c.want {
+			t.Errorf("%v: %s, want %s", c.err, a.Outcome, c.want)
 		}
 	}
 }
