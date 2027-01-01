@@ -9,6 +9,7 @@
 - Fix the open of a user store in the Python reference after a process stopped in a large commit (#318). The open gave `WrongStore`, because a read-only connection cannot apply the journal. It now applies the journal and gives the state before the commit (USR-CMT-8).
 - Fix the write service example: the body of a refused call does not run as the next request. The service now closes the connection after each refusal that it sends before it reads the full body (`unknown_path`, `method_not_allowed`, `length_required`, `request_timeout` and `body_too_large`).
 - Add optional operation diagnostics for the Go backend and the device store (#347). The new experimental Go package `backend/diagnostics` gives an event for each call and for each network request: the operation, the result, the reason code, the time, the lock wait, the dependency time and size buckets. An event has no content of the store or of a request. The new field `ops.Store.Observer` sets the observer of a store, and `aavanam-server --diagnostics` writes the events as JSON lines. It is off by default, and it changes no result. [docs/design/diagnostics.md](docs/design/diagnostics.md) gives the schema.
+- Fix the Go storage in memory: a write whose deadline passed in the wait for the lock changed the store. Such a write now changes nothing, as on PostgreSQL. A read also stops after its wait. The first results of the stop checks are in the inventory of unmeasured work (#309).
 
 ## 1.4.0 (2026-12-30)
 
