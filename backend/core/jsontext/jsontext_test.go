@@ -1,7 +1,9 @@
 package jsontext
 
 import (
+	"errors"
 	"math"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -184,5 +186,38 @@ func TestDigestForm(t *testing.T) {
 		if IsDigest(s) {
 			t.Errorf("IsDigest accepts %q", s)
 		}
+	}
+}
+
+// ParseMember gives what Parse gives for one member, with the same refusals, and ParseUntil gives what Parse gives.
+func TestParseMemberAndUntil(t *testing.T) {
+	for _, text := range []string{
+		`{"context":"a"}`, `{"x":[1,{"context":"b"}],"context":{"context":["c",2]},"y":{}}`, `{"context":null}`, `{}`, `[]`,
+		`["context"]`, `"context"`, `{"x":1}`, `{"context":"a","context":"b"}`, `{"x":{"k":1,"k":2},"context":"a"}`,
+		`{"context":"a","x":[1,]}`, `{"context":"a"`, `{"context":"a"} 1`, ``, `{"context":"\ud800","n":1e999}`,
+		`{"a":1,"b":1,"c":1,"d":1,"e":1,"f":1,"g":1,"h":1,"i":1,"a":2,"context":"z"}`,
+	} {
+		for _, mode := range []Mode{Strict, Lenient} {
+			whole, wholeForm := Parse([]byte(text), mode)
+			want, has := whole.Get("context")
+			got, found, form := ParseMember([]byte(text), mode, "context")
+			if !reflect.DeepEqual(got, want) || found != has || !reflect.DeepEqual(form, wholeForm) {
+				t.Errorf("ParseMember of %s: got %v %v %v, want %v %v %v", text, got, found, form, want, has, wholeForm)
+			}
+			value, untilForm, err := ParseUntil([]byte(text), mode, func() error { return nil })
+			if err != nil || !reflect.DeepEqual(value, whole) || !reflect.DeepEqual(untilForm, wholeForm) {
+				t.Errorf("ParseUntil of %s: got %v %v %v", text, value, untilForm, err)
+			}
+		}
+	}
+	ended, asked := errors.New("ended"), 0
+	value, form, err := ParseUntil([]byte("["+strings.Repeat("1,", 10*stopValues)+"1]"), Lenient, func() error {
+		if asked++; asked == 3 {
+			return ended
+		}
+		return nil
+	})
+	if err != ended || form != nil || value.Arr != nil || asked != 3 {
+		t.Errorf("a stopped parse: %d values, %v, %v after %d checks", len(value.Arr), form, err, asked)
 	}
 }

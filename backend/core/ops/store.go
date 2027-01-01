@@ -351,11 +351,11 @@ func (s *Store) Stopped(operation string, request []byte, code string) envelope.
 // echoOf returns the context of a request, if the request names one, for the envelope of a failure
 // (LIF-ITM-4). A store read has no read context.
 func echoOf(operation string, request []byte) jsontext.Value {
-	value, formError := jsontext.Parse(request, jsontext.Lenient)
-	if formError != nil {
+	id, has, formError := jsontext.ParseMember(request, jsontext.Lenient, "context")
+	if formError != nil || !has {
 		return jsontext.Value{}
 	}
-	return echo(operation, value)
+	return echo(operation, jsontext.O(jsontext.M("context", id)))
 }
 
 func echo(operation string, request jsontext.Value) jsontext.Value {
@@ -510,7 +510,12 @@ func (s *Store) once(ctx context.Context, name string, operation jsontext.Value,
 	// The envelope of a failure has the context of the request, if the request names one (LIF-ITM-4).
 	value, formError := jsontext.O(), (*jsontext.FormError)(nil)
 	if raw == nil {
-		value, formError = jsontext.Parse(request, jsontext.Lenient)
+		var err error
+		if value, formError, err = jsontext.ParseUntil(request, jsontext.Lenient, ctx.Err); err != nil { // NET-LIM-2
+			failure := FaultFailure(&Fault{Err: err})
+			return envelope.Envelope{Status: failure.Status, Reasons: failure.Reasons, Operation: operation,
+				Context: echoOf(name, request), HasItems: true, Fields: empty(name)}, false
+		}
 	}
 	context := jsontext.Value{}
 	if formError == nil {
