@@ -31,8 +31,9 @@ A key is visible, so an application must use neutral keys. USR-ERS-9 already pro
 | Malware with the rights of the user, or a script in the origin | Does not stop it while the store is open |
 | Old pages, the write-ahead log, the journal and temporary files | They have only sealed content |
 | A changed value, or a value that moved to a different row or store | The read fails |
-| A changed link of a row with content | The read of that row fails |
-| A deleted row, a changed state or a changed counter | Does not find it |
+| A changed link of a row with content | The read of that row fails. An erase does not select the content behind the link, and its result is still `ok` |
+| A value from a second copy of the same store, for the same row with the same links | Does not find it. The two copies have one `store_id` and one data key |
+| A deleted row, a changed state, a changed counter or a removed cleanup mark | Does not find it |
 | An older copy of all the files | Does not find it |
 
 ## The method
@@ -55,7 +56,7 @@ A user store has no text index and no search of a value, so SQLite does not need
 
 ### The data key and its wrap
 
-- The key of the application, `AK`, has 32 bytes.
+- The key of the application, `AK`, has 32 bytes from a secure random source, or from a derivation with a strong secret. A file with `wrapped` permits an offline test of a weak key.
 - The data key, `DK`, has 32 bytes from the secure random source of the platform. A create makes it, and a restore makes a new one.
 - `wrap_nonce` has 12 new random bytes for each wrap.
 - `wrap_aad = fields("aavanam-user-wrap/v1", utf8(store_id), dec(generation.number), utf8(generation.id))`
@@ -63,7 +64,7 @@ A user store has no text index and no search of a value, so SQLite does not need
 
 The store keeps only `wrapped`. An open with a wrong key and an open of a damaged `wrapped` have the same failure, so the error cannot tell them apart.
 
-A change of `AK` makes a new `wrapped` and seals no content again. It does not protect an older copy of the file: the old `AK` still opens that copy. After a leak of a key, the application exports the store and restores it into a new store, which has a new `DK`.
+A change of `AK` makes a new `wrapped` and seals no content again. The earlier `wrapped` stays in the write-ahead log until a checkpoint, and the earlier `AK` can open it. Thus the change writes the same mark as an erase, and the store does the same cleanup. It does not protect an older copy of the file: the old `AK` still opens that copy. After a leak of a key, the application exports the store and restores it into a new store, which has a new `DK`.
 
 ### The seal of a content
 
@@ -94,7 +95,11 @@ At the limit, an intent and a commit give `seal_limit`. An erase is a commit, an
 
 `secure_delete` clears the pages of the database file. It does not clear the write-ahead log. In a test with 50 values, the plain form still had each value in the log after the erase, and a checkpoint with `TRUNCATE` removed them. The sealed form has no plain value there, but a holder of the key can open an old sealed value. Thus USR-SEA-7 applies to the two forms.
 
-An open reader can stop the checkpoint. The process can also stop after the commit and before the checkpoint. Thus the transaction of the erase writes a mark with its `sequence`. After a complete checkpoint with `TRUNCATE`, the store removes the mark only if it still has the value from before the checkpoint. Thus the cleanup of one erase cannot remove the mark of a later erase. While the mark is there, `cleanup` is `pending`, and each open for writes and each later commit with status `ok` tries the checkpoint again. An application can send the same commit again to start a new try.
+An open reader can stop the checkpoint. The process can also stop after the commit and before the checkpoint. Thus the transaction of the erase writes a mark with its `sequence`. After a complete checkpoint with `TRUNCATE`, the store removes the mark only if it still has the value from before the checkpoint. Thus the cleanup of one erase cannot remove the mark of a later erase. While the mark is there, `cleanup` is `pending`, and each open for writes and each later commit with status `ok` tries the checkpoint again. An application can send the same commit again to start a new try. A checkpoint is complete only if its result is not busy.
+
+The cleanup needs two settings. In a test with SQLite 3.55.0 on Linux, the database file kept the erased bytes in each of the journal modes `DELETE`, `TRUNCATE`, `PERSIST` and `WAL` when `secure_delete` was off. With `secure_delete` on, the journal of the mode `PERSIST` kept them. In the same test, a process stopped between the commit and the checkpoint: the mark was there, and the next checkpoint removed the bytes. A browser store and a loss of power were not in the test.
+
+The walk of USR-ERS-2 reads the visible links. A check of the seal of each row in the walk finds a changed link, but not a deleted row. Thus it is not a full protection, and the design does not require it.
 
 ## The key of the application
 
@@ -161,9 +166,29 @@ No application should keep real data of a user in a user store before step 3 is 
 9. Can an error, a log or a temporary file have content or a key?
 10. Does one key of the application for more than one store cause a problem?
 
+### Answers of the design
+
+These are the answers of the author. No reviewer confirmed them yet.
+
+1. Each field has its length, and the number of the fields is constant for each use. A seal does not open for a different key, revision, part, link or `store_id`. The exception is a second copy of the same store (USR-SEA-8).
+2. The store writes `wrapped` and the generation in one transaction, before the first seal. A new wrap keeps `DK`, and it needs the cleanup of USR-SEA-7.
+3. A text that opens with two keys needs a person who knows the two keys. A person who knows `AK` can already read and write the store. A weak key is the one exception, so USR-SEA-3 requires a strong key.
+4. With 2^32 seals, the probability of an equal nonce is approximately 2^-33. With 2^36 seals, it is approximately 2^-25. The seals of all copies of one store count together, and no copy knows this sum. For the data of one user, the sum stays far below these numbers.
+5. The file shows the keys, the links, the exact sizes, the number of the changes and their order. It does not show equal values. This version has no padding. An application with a short list of possible values adds its own padding.
+6. This person can hide or delete a row, open a request again, stop all writes with a high count of seals, and stop the erase of a linked content (USR-SEA-8).
+7. With an open reader, the checkpoint is busy and `cleanup` stays `pending`. After a stop, the mark is still there. The section "The erase" gives the test and its limits.
+8. Different inputs give different values of `S`, except for a collision of HMAC-SHA-256. Thus each file key encrypts one input, also if one file ID has two states. The restore gives no byte of the body before the two checks pass. This is an argument and not a proof. A person with knowledge of cryptography must confirm it.
+9. SQLite gets only sealed content. An error, a log or a diagnostic of an implementation can still have plain content, and the memory of the process has it. Each implementation needs a test that looks for a known text in all files, errors and logs.
+10. `wrap_aad` has the `store_id`, so a `wrapped` does not open for a different store. But one leaked `AK` opens each store that uses it. One `AK` for each store is better.
+
 ## Accepted decisions
 
-The owner accepted these two points on 2027-01-01. They were the open questions of the first version of this note.
+The owner accepted these points on 2027-01-01. Points 1 and 2 were the open questions of the first version of this note. Points 3 to 7 came from the answers to the points for the reviewer.
 
 1. The envelope field `cleanup` shows if the cleanup of USR-SEA-7 is `complete` or `pending`. A change of the status of a committed erase would be wrong, because the commit is complete.
 2. At the limit of USR-SEA-4, the reason is `seal_limit` with the status `failed`, and the store does not change. The reason table of document 28 gets this code in step 3 of the order of the work, together with the reference, because a test compares the two tables.
+3. USR-SEA-8 states that a content of a second copy of the store can pass the check.
+4. A change of the key of the application needs the same cleanup as an erase.
+5. The key of the application is random or comes from a strong secret.
+6. USR-SEA-8 states that a person who can write to the files can stop the erase of a linked content.
+7. `secure_delete` is on, and the journal mode `PERSIST` is not permitted.
