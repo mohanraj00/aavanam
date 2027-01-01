@@ -30,7 +30,7 @@ The measures ran in one process with no other load, on a container with 4 CPUs, 
 | 10,000 | 91.5 ms, 110.0 ms, 11.2 MiB | 34.7 ms, 48.6 ms, 69 KiB |
 
 - The storage now selects the overlays of the context in one statement (`ops.KindSourceReader`), so the call gets no reference from outside the context. The statement still examines each edge to a subject, so the time still increases.
-- The storage in memory and the device store keep the earlier path. In memory, 10,000 overlays give 8.6 ms. The device store has no measure. This case stays open for it.
+- The storage in memory keeps the earlier path: 10,000 overlays give 8.6 ms. The section "Device store" has the results of the device store.
 
 **Repeated comparison forms of a filter: fixed.** A range clause made the forms of its request values again for each candidate, and the forms of the bounds of the candidate two times. The request values now have one preparation, and a filter makes each bound one time. `query_data` uses the same preparation. The table gives the time of the filter step for 10,000 units.
 
@@ -66,7 +66,7 @@ With units that share one text, in memory, and a query of one term, each value i
 
 **Full member list: no change.** Only the first call in a context has this work. With 100 texts and 100, 10,000 and 50,000 unrelated members, the first search takes 6, 39 and 220 ms in memory, and 14, 119 and 609 ms on PostgreSQL. This time includes the check of each member (CTX-CHK-4), which the specification requires. The p50 of a later search did not increase with the number of members.
 
-**One copy of the base closure for each index: no change.** On PostgreSQL, a base of 10,000 units with 0, 1, 4 and 16 indexes gives 10,007, 20,010, 50,019 and 170,055 rows, and 2.0, 3.8, 9.5 and 32.1 MiB. The first open takes 90, 160, 431 and 1,256 ms. A later open with the same roots takes 2 ms. The member list takes 8, 14, 25 and 47 ms, one time for each context. One member check takes less than 0.1 ms in each cell. The cost is thus 1.9 MiB and about 70 ms, one time for each index of a base of this size. The device store has no measure.
+**One copy of the base closure for each index: no change.** On PostgreSQL, a base of 10,000 units with 0, 1, 4 and 16 indexes gives 10,007, 20,010, 50,019 and 170,055 rows, and 2.0, 3.8, 9.5 and 32.1 MiB. The first open takes 90, 160, 431 and 1,256 ms. A later open with the same roots takes 2 ms. The member list takes 8, 14, 25 and 47 ms, one time for each context. One member check takes less than 0.1 ms in each cell. The cost is thus 1.9 MiB and about 70 ms, one time for each index of a base of this size. The section "Device store" has the results of the device store.
 
 **Set of replaced objects: no change.** With 1 to 10,000 replaced units, a check of an index root after the first check takes less than 0.001 ms in memory and less than 0.1 ms on PostgreSQL. The check of the context makes the set before the first search, so this measure does not give the time of the first walk.
 
@@ -84,7 +84,7 @@ Use one PR for each related part. The first measure for each case uses the same 
 
 ### Results of 2027-01-01, storage reads
 
-The conditions are the same as for the filters. The device store has no measure.
+The conditions are the same as for the filters. The section "Device store" has the results of the device store.
 
 **Full list of removed references: fixed for small reads.** `open_context` and each result with the reason `unknown_ref` or `not_in_context` read the full list of removed references. Now they ask the storage only for the references of the result, or if there is a removed object (`ops.RemovedReader`). The context has 10 units and no removed object. Each value is the p50 of 40 calls and the allocated bytes of one call.
 
@@ -134,7 +134,14 @@ The conditions are the same as for the filters. The device store has no measure.
 - `--max-result-bytes` has no default limit. The encoding has a bound only if the operator sets this limit.
 - The parse of the body with the largest depth allocated 4.5 GiB in total, and of the empty arrays 2.4 GiB. These values are the sum of the allocations, not the peak of the memory. A limit of the depth needs a change of the specification.
 
-The occupied read places, the peak memory and many requests at the same time are not measured. This case stays open for them.
+**Occupied read places and many requests at the same time: fixed for the parse.** A call now stops its parse at the deadline. The handler has a deadline of 200 ms and 4 read places. The requests start at the same time, and each has a body of 16 MiB. The table gives the time from the start until the last worker ended.
+
+| Body | 1 request | 4 requests | 8 requests |
+|---|---|---|---|
+| One string | 122 ms | 141 ms | 236 ms |
+| Small objects | 527 ms | 847 ms | 1,148 ms |
+
+The times have the read of the bodies and the check of their form. A small `read` in this time gets a place or the reason `deadline_exceeded`. After the last worker ended, no place is in use. The peak of the memory of a large request, and the encoding of a large result, stay open.
 
 ## Writes
 
@@ -166,10 +173,51 @@ The storage in memory gives its bytes with no copy, so its time does not change:
 
 - The limit of the request body bounds these values. A refused `put` needs less memory than a good one.
 - The implementation checks the form of the payloads before the descriptors. A later decode thus needs one more examination of the same text, and it helps only refused requests.
-- The import of a raw bundle has no measure. This case stays open for it.
+
+**Raw bundle import: fixed.** The buffer of each entry grew in steps of two, also when it was larger than the `size` of the entry, and the import kept this larger buffer. Now the last buffer has the size of the entry. It still grows only with the bytes that the input has. Each import reads from a file into a new device store, and has one descriptor for each payload.
+
+| Payloads | Before: peak of the heap | After: peak of the heap |
+|---|---|---|
+| 1 of 16 MiB | 56 MiB | 28 MiB |
+| 1 of 64 MiB | 224 MiB | 112 MiB |
+| 1 of 65 MiB | 224 MiB | 161 MiB |
+| 64 of 1 MiB | 163 MiB | 73 MiB |
+| 1,024 of 64 KiB | 179 MiB | 81 MiB |
+
+- An import with a refused descriptor has the same peak. The import keeps the payloads in memory until the checks of the descriptors, so the memory increases with the size of the raw bundle. BUN-RAW-4 puts the checks of the payloads first.
+- The time did not increase: 781 ms before and 518 ms after for 64 MiB.
+
+## Device store
+
+The device store is the SQLite storage of `reference/device`. These results are of 2027-01-01, in one process, with the fixtures of the other storages. An import writes the content. A value with no other text is the p50 of the calls after a first call.
+
+**Overlays of a subject from the full store: fixed.** The device store now has `ops.KindSourceReader`. A `semantic_search` with a filter on 10 units takes these times:
+
+| Overlays outside the context | Before | After |
+|---|---|---|
+| 0 | 0.4 ms, 40 KiB | 0.7 ms, 37 KiB |
+| 1,000 | 4.5 ms, 1.4 MiB | 1.5 ms, 37 KiB |
+| 10,000 | 50 ms, 13.6 MiB | 5.2 ms, 37 KiB |
+
+**One copy of the base closure for each index: first open fixed, no change of the form.** The walk of a closure made one query for each object, and one statement for each row. Now one query reads the references of a part of a level, and one statement adds 4,096 rows. The base has 10,000 units. Each first open is one run.
+
+| Indexes | Rows; growth of the file | First open, before | First open, after |
+|---|---|---|---|
+| 0 | 10,002; 0.8 MiB | 195 ms | 69 ms |
+| 1 | 20,005; 1.5 MiB | 402 ms | 131 ms |
+| 4 | 50,014; 3.8 MiB | 967 ms | 374 ms |
+| 16 | 170,050; 12.9 MiB | 3.35 s | 1.55 s |
+
+A later open takes less than 0.6 ms, and a member check less than 0.15 ms. The member list takes 9 to 110 ms, one time for each context.
+
+**One read for each target: fixed.** The device store now has `ops.TargetReader`. The first search of a context with 100 units and 1, 10 and 100 texts for each unit took 13, 61 and 634 ms. Now it takes 10, 49 and 356 ms. This time includes the check of the context. A later search takes less than 1 ms.
+
+**Descriptor cache limit: no change of the device store.** With 5,002 descriptors of 8.5 MiB and a limit of 64, 8 and 2 MiB, `list_items` takes 6, 14 and 105 ms, and the first `search_text` takes 227, 155 and 269 ms. These calls already use the reads in parts.
+
+**Removed references: no work.** A device store has no removal records (REL-RMV-1), so its list is always empty.
 
 ## Record for each group
 
 Before a run, keep the seed, fixture digest and independent expected keys, values and outcomes with the exact implementation SHA, storage versions, machine, limits and the requested operation shape. Reuse the format and the rate measurement of #348 where they apply. The evidence gives the attempt count, deadline, refused, cancelled and incorrect counts, duration, p50/p95/p99, bytes, allocation or retained memory, lock wait when measured and storage round trips. A first measurement with a small sample does not give a general timing threshold.
 
-Each case is open until it has a measure and a fix, or a measured reason that no change is necessary. The correction of the memory store deadline is a fix of a fault, not an optimization. The changes of the filters, of the hashed-terms search, of the storage reads and of the vectors checks are the first optimizations from this inventory. #349 and the publication change of #348 started from their own issues. The #348 baseline and a comparison on the current release precede a performance change. Keep the fixture run and the integrated run as distinct records.
+Each case is open until it has a measure and a fix, or a measured reason that no change is necessary. The correction of the memory store deadline is a fix of a fault, not an optimization. The changes of the filters, of the hashed-terms search, of the storage reads, of the vectors checks, of the raw import and of the device store are the first optimizations from this inventory. #349 and the publication change of #348 started from their own issues. The #348 baseline and a comparison on the current release precede a performance change. Keep the fixture run and the integrated run as distinct records.

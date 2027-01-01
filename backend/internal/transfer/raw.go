@@ -2,7 +2,6 @@ package transfer
 
 import (
 	"bufio"
-	"bytes"
 	"errors"
 	"io"
 	"sort"
@@ -78,6 +77,25 @@ func decodeText(v jsontext.Value) (data []byte, err error) {
 	return ops.Unb64(v), nil
 }
 
+// readPiece reads the bytes of one entry. The size comes from the input. Thus the buffer grows only with the bytes that
+// the input has, and its last size is the size of the entry. If the input ends before, the error is io.EOF.
+func readPiece(r io.Reader, size int64) ([]byte, error) {
+	piece := make([]byte, 0, min(size, 1<<16))
+	for {
+		n, err := io.ReadFull(r, piece[len(piece):cap(piece)])
+		piece = piece[:len(piece)+n]
+		if err == io.ErrUnexpectedEOF {
+			err = io.EOF
+		}
+		if err != nil || int64(len(piece)) == size {
+			return piece, err
+		}
+		larger := make([]byte, len(piece), min(size, 2*int64(len(piece))))
+		copy(larger, piece)
+		piece = larger
+	}
+}
+
 // rawParts checks a raw bundle in the order of BUN-RAW-4. It returns the manifest and the bytes of each
 // entry. It reads the manifest line, then one entry at a time, and it checks the digest of an entry before
 // it reads the next entry. A check that fails stops the operation with one reason.
@@ -113,19 +131,17 @@ func rawParts(raw io.Reader, signed bool) (jsontext.Value, map[string][]byte) {
 	for _, entry := range entries.Arr { // step 3
 		digest := field(entry, "digest").Str
 		size, _ := field(entry, "size").Int()
-		// The size comes from the input. Thus the buffer grows only with the bytes that the input has.
-		var piece bytes.Buffer
-		n, err := io.CopyN(&piece, r, size)
-		if err != nil && err != io.EOF {
-			ops.Raise(err)
-		}
-		if n != size {
+		piece, err := readPiece(r, size)
+		if err == io.EOF {
 			ops.Fail("field_type")
 		}
-		if jsontext.Digest(piece.Bytes()) != digest {
+		if err != nil {
+			ops.Raise(err)
+		}
+		if jsontext.Digest(piece) != digest {
 			ops.Fail("digest_mismatch")
 		}
-		data[digest] = piece.Bytes()
+		data[digest] = piece
 	}
 	if _, err := r.ReadByte(); err == nil { // step 4
 		ops.Fail("field_type")
