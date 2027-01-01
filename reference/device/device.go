@@ -605,14 +605,39 @@ const members = `SELECT DISTINCT c.member FROM main.contexts x, json_each(x.root
 const uncachedRoots = `SELECT r.value FROM main.contexts x, json_each(x.roots) r WHERE x.id = ?1
 	AND NOT EXISTS (SELECT 1 FROM main.closures c WHERE c.root = unhex(substr(r.value, 8)))`
 
+// reach returns what ops.ClosureIn gives for the roots. One query reads the references of a part of a level of the walk.
+func (v view) reach(roots []string) map[string]struct{} {
+	seen := make(map[string]struct{}, len(roots))
+	var level []string
+	add := func(refs []string) {
+		for _, ref := range refs {
+			if _, ok := seen[ref]; !ok {
+				seen[ref] = struct{}{}
+				level = append(level, ref)
+			}
+		}
+	}
+	add(roots)
+	for len(level) > 0 {
+		refs := level
+		level = nil
+		for part := range slices.Chunk(refs, closurePart) {
+			for _, targets := range v.TargetsOf(part) {
+				add(targets)
+			}
+		}
+	}
+	return seen
+}
+
 // walk returns the closure of the roots that uncachedRoots gives. The caller does not change it. Each step of the walk
 // is a query with the context of the call, so the walk stops at the end of that context. Then the call keeps nothing.
 func (v view) walk(roots []string) map[string]struct{} {
 	if v.walked == nil {
-		return ops.ClosureIn(v, roots)
+		return v.reach(roots)
 	}
 	if !slices.Equal(v.walked.roots, roots) {
-		*v.walked = walked{roots, ops.ClosureIn(v, roots)}
+		*v.walked = walked{roots, v.reach(roots)}
 	}
 	return v.walked.closure
 }
@@ -778,7 +803,60 @@ func (v view) SourcesOf(kind string, refs []string) map[string][]string {
 	return out
 }
 
-var _ ops.ContextSourceReader = session{}
+// TargetsOf returns the `refs` of each object of a list (ops.TargetReader). An object with no references is not in the
+// result.
+func (v view) TargetsOf(refs []string) map[string][]string {
+	if len(refs) == 0 {
+		return map[string][]string{}
+	}
+	parts := make([]string, len(v.s.schemas))
+	for n, schema := range v.s.schemas {
+		parts[n] = in(`SELECT src AS s, dst AS d FROM {s}.edges WHERE src IN (SELECT unhex(value) FROM json_each(?1))`, schema)
+	}
+	out, _ := v.sourcePairs(`SELECT s, d FROM (`+strings.Join(parts, " UNION ")+`) ORDER BY s, d`, hexList(refs))
+	return out
+}
+
+// MemberSourcesOf returns the sources of one kind in the content of a read context (ops.KindSourceReader). It reads
+// each edge to the list one time, and looks for its source in the closures of the context roots.
+func (v view) MemberSourcesOf(context, kind string, refs []string) map[string][]string {
+	if len(refs) == 0 {
+		return map[string][]string{}
+	}
+	parts := make([]string, len(v.s.schemas))
+	for n, schema := range v.s.schemas {
+		parts[n] = in(`SELECT e.dst AS d, e.src AS s FROM {s}.edges e JOIN {s}.objects o ON o.ref = e.src
+			WHERE e.dst IN (SELECT unhex(value) FROM json_each(?2)) AND o.kind = ?3`, schema)
+	}
+	edges := strings.Join(parts, " UNION ")
+	list := hexList(refs)
+	// Read the matching sources and the missing roots in one statement, as IsMember does.
+	out, roots := v.sourcePairs(`WITH roots AS MATERIALIZED (SELECT unhex(substr(r.value, 8)) AS root
+			FROM main.contexts x, json_each(x.roots) r WHERE x.id = ?1)
+		SELECT d, s FROM (`+edges+`) WHERE EXISTS (SELECT 1 FROM roots CROSS JOIN main.closures c WHERE c.root = roots.root AND c.member = s)
+		UNION ALL SELECT unhex(substr(value, 8)), NULL FROM (`+uncachedRoots+`)`, context, list, []byte(kind))
+	if len(roots) > 0 {
+		all := v.walk(roots)
+		for ref, sources := range v.SourcesOf(kind, refs) {
+			for _, source := range sources {
+				if _, found := all[source]; found {
+					out[ref] = append(out[ref], source)
+				}
+			}
+		}
+	}
+	for ref, sources := range out {
+		slices.Sort(sources)
+		out[ref] = slices.Compact(sources)
+	}
+	return out
+}
+
+var _ interface {
+	ops.ContextSourceReader
+	ops.KindSourceReader
+	ops.TargetReader
+} = session{}
 
 func (v view) MemberSources(context string, refs []string) map[string][]string {
 	if len(refs) == 0 {
@@ -1188,6 +1266,9 @@ func (t tx) DeleteProducerObject(string, string)        { ops.Raise(errNoCatalog
 func (t tx) PutProducerRemoval(string, ops.Removal)     { ops.Raise(errNoCatalog) }
 func (t tx) PutProducerEntry(string, string, ops.Entry) { ops.Raise(errNoCatalog) }
 
+// closurePart is the largest number of references in one statement of a walk or of an insert of closure rows.
+const closurePart = 4096
+
 // PutContext adds a read context, and the closure of each root that the file does not have (DEV-UPD-3).
 // The closure of a stored root does not change, because each target of a stored descriptor is in the
 // store (BUN-IMP-2). Thus a root with closure rows has all of them.
@@ -1215,8 +1296,8 @@ func (t tx) PutContext(id string, record ops.ContextRecord) {
 		ops.Raise(err)
 	}
 	for _, root := range absent {
-		for member := range ops.ClosureIn(t, []string{root}) {
-			t.exec(`INSERT OR IGNORE INTO main.closures (root, member) VALUES (?, ?)`, key(root), key(member))
+		for part := range slices.Chunk(ops.Sorted(t.reach([]string{root})), closurePart) {
+			t.exec(`INSERT OR IGNORE INTO main.closures (root, member) SELECT ?1, unhex(value) FROM json_each(?2)`, key(root), hexList(part))
 		}
 	}
 	t.exec(`INSERT INTO main.contexts (id, roots, capabilities) VALUES (?, ?, ?)`, id, list(record.Roots),
