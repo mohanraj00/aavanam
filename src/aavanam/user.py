@@ -13,13 +13,14 @@ import sqlite3
 import threading
 from datetime import datetime, timezone
 
+from ._user_seal import KeyRefused, Plain, Sealed, canonical
 from .descriptors import is_int
 from .jsontext import valid_string
 from .statuses import BASE_OPERATIONS, REASON_STATUS, RESERVED
 from .store import first_status, reason
 
 PROFILE = 'aavanam/user-store/v1'
-FORM = 28001  # the user_version of the file. A knowledge store refuses a file with a version (MIG-STG-7, USR-ISO-3)
+FORMS_OF_FILE = {28001: 'plain', 28003: 'sealed'}  # the user_version of the file. A knowledge store refuses a file with a version (MIG-STG-7, USR-ISO-3)
 SCHEMA = """
 CREATE TABLE store (one INTEGER PRIMARY KEY CHECK (one = 1), store_id TEXT NOT NULL, generation INTEGER NOT NULL,
   generation_id TEXT NOT NULL, sequence INTEGER NOT NULL, last_number INTEGER NOT NULL, writer TEXT, writer_start REAL, writer_life INTEGER);
@@ -104,10 +105,6 @@ def texts(least: int = 0, values=None):
     return check
 
 
-def canonical(value) -> str:
-    return json.dumps(value, ensure_ascii=False, separators=(',', ':'), sort_keys=True)
-
-
 SOURCES = Many(Form(key=text, revision=at_least(1)), Form(request=text), once=True)
 LIMIT = {'limit': at_least(1)}
 STATES = ('open', 'committed', 'acknowledged', 'erased')
@@ -140,20 +137,32 @@ def in_order(sources: list) -> str:
 
 
 class UserStore:
-    """One user store in one SQLite file (USR-PRF-4). `create=False` refuses a file that does not exist."""
+    """One user store in one SQLite file (USR-PRF-4). `create=False` refuses a file that does not exist.
 
-    def __init__(self, path: str = ':memory:', *, create: bool = True, debug: bool = False):
+    A `key` of 32 bytes selects the sealed form at the create, and each later open needs it (USR-SEA-1, USR-SEA-3). Use
+    a different key for each store: with one key, the file of one store opens in the place of the other. The
+    cipher of this reference is for the conformance vectors only (_user_seal.py)."""
+
+    def __init__(self, path: str = ':memory:', *, create: bool = True, debug: bool = False, key: bytes | None = None):
+        if key is not None and len(key) != 32:
+            raise KeyRefused('a key has 32 bytes')
         self.debug = debug  # raise in place of storage_error, for tests
         self.clock = lambda: datetime.now(timezone.utc)  # the store clock of a grant (USR-WRT-2)
         self.mutex = threading.RLock()
         memory = path == ':memory:'
         if not memory and pathlib.Path(path).exists() and pathlib.Path(path).stat().st_size:
-            self.examine(path)  # a refused open does not change the file (USR-ISO-3)
+            self.examine(path, key)  # a refused open does not change the file (USR-ISO-3)
         elif not create:
             raise WrongStore('there is no user store file at the path')
         self.db = sqlite3.connect(path, timeout=60, isolation_level=None, check_same_thread=False)
         try:
-            self.db.execute('PRAGMA secure_delete = ON')  # an erased value leaves no bytes in a free page (USR-ERS-3)
+            # With these two settings, an erased value leaves no bytes in the file, and the end of the commit deletes the
+            # journal. Thus no cleanup stays after a commit (USR-ERS-3, USR-SEA-7).
+            self.db.execute('PRAGMA secure_delete = ON')
+            self.db.execute('PRAGMA temp_store = MEMORY')
+            if self.db.execute('PRAGMA journal_mode = DELETE').fetchone()[0] != ('memory' if memory else 'delete'):
+                raise WrongStore('the file does not permit the journal mode DELETE')
+            self.content = Sealed(self.db, key) if key is not None else Plain()
             self.db.execute('BEGIN IMMEDIATE')
             if not self.db.execute('PRAGMA user_version').fetchone()[0]:
                 if self.db.execute('SELECT 1 FROM sqlite_master LIMIT 1').fetchone():
@@ -161,40 +170,68 @@ class UserStore:
                 for statement in SCHEMA.split(';')[:-1]:
                     self.db.execute(statement)
                 self.db.execute('INSERT INTO store VALUES (1, ?, 1, ?, 0, 0, NULL, NULL, NULL)', (secrets.token_hex(16), secrets.token_hex(16)))
-                self.db.execute(f'PRAGMA user_version = {FORM}')
+                if key is not None:
+                    self.db.execute(Sealed.SCHEMA)
+                    self.content.renew()
+                self.db.execute(f'PRAGMA user_version = {28001 if key is None else 28003}')
+            self.content.sync()
             self.db.execute('COMMIT')
         except BaseException:
             self.db.close()
             raise
 
     @staticmethod
-    def form(uri: str) -> int:
+    def form(uri: str, key: bytes | None) -> None:
+        """Check the form of a file and, if `key` is not None, the key. This does not change the file."""
         db = sqlite3.connect(uri, uri=True, timeout=60)
         try:
-            return db.execute('PRAGMA user_version').fetchone()[0]
+            found = db.execute('PRAGMA user_version').fetchone()[0]
+            if found not in FORMS_OF_FILE:
+                raise WrongStore(f'the file has the form version {found}, not one of {sorted(FORMS_OF_FILE)}')
+            if (FORMS_OF_FILE[found] == 'sealed') != (key is not None):
+                raise KeyRefused(f'the store is {FORMS_OF_FILE[found]}')
+            if key:
+                Sealed(db, key).sync()
         finally:
             db.close()
 
     @staticmethod
-    def examine(path: str) -> None:
+    def examine(path: str, key: bytes | None) -> None:
         uri = pathlib.Path(path).resolve().as_uri() + '?mode=ro'
         try:
             try:
-                found = UserStore.form(uri)
+                UserStore.form(uri, key)
             except sqlite3.OperationalError as e:
                 if e.sqlite_errorcode != sqlite3.SQLITE_READONLY_ROLLBACK:
                     raise
                 # A process stopped in a transaction, and a read-only connection cannot apply its journal. This reads the
-                # form as it is in the file. The open for a write then applies the journal (USR-CMT-8).
-                found = UserStore.form(uri + '&immutable=1')
+                # form as it is in the file. The open for a write then applies the journal (USR-CMT-8) and checks the key,
+                # because the stop can be in a change of the key.
+                UserStore.form(uri + '&immutable=1', key and b'')
         except sqlite3.DatabaseError as e:
             raise WrongStore('the file is not a SQLite file that this process can read') from e
-        if found != FORM:
-            raise WrongStore(f'the file has the form version {found}, not {FORM}')
 
     def close(self) -> None:
         with self.mutex:
             self.db.close()
+            self.content = None  # each later operation fails (USR-SEA-9)
+
+    def change_key(self, key: bytes) -> None:
+        """Protect the data key of a sealed store with a different key of the application. The data key stays, so this
+        does not remove the access of a person who had the earlier key (USR-SEA-3)."""
+        if len(key) != 32 or not isinstance(self.content, Sealed):
+            raise KeyRefused('only a sealed store has a key, and a key has 32 bytes')
+        with self.mutex:
+            self.db.execute('BEGIN IMMEDIATE')
+            earlier = self.content.key
+            try:
+                self.content.change(key)
+                self.db.execute('COMMIT')
+            except BaseException:
+                self.content.key = earlier
+                if self.db.in_transaction:
+                    self.db.execute('ROLLBACK')
+                raise
 
     def fingerprint(self) -> str:
         """The full logical state, for a test that compares it. The writer role is not a part (USR-ID-3)."""
@@ -219,16 +256,21 @@ class UserStore:
                     'operation_profile': PROFILE, 'context': None, 'items': []}
         with self.mutex:
             facts = {'store_id': None, 'generation': None, 'sequence': None}
+            if operation in ('user_info', 'user_commit'):
+                facts['cleanup'] = None
             try:
                 self.db.execute('BEGIN IMMEDIATE' if operation in WRITES else 'BEGIN')
                 try:
+                    self.content.sync()
                     if operation in OF_WRITER or operation == 'user_intent' and isinstance(request, dict) and 'grant' in request:
                         self.end_life()
                     self.db.execute('SAVEPOINT change')
                     out = self.answer(operation, request)
                     if out['status'] not in ('ok', 'partial'):
                         self.db.execute('ROLLBACK TO change')  # the recorded end of a life stays (USR-WRT-5)
-                    facts = self.facts()
+                    facts |= self.facts()
+                    if 'cleanup' in facts:
+                        facts['cleanup'] = 'complete'  # see the settings of the open (USR-SEA-7)
                     self.db.execute('COMMIT')
                 except BaseException:
                     if self.db.in_transaction:
@@ -310,12 +352,13 @@ class UserStore:
 
     REVISION = 'SELECT key, revision, state, type, value, sources, request FROM revisions'
 
-    @staticmethod
-    def record(row) -> dict:
+    def record(self, row) -> dict:
         key, revision, state, kind, value, sources, request = row
         out = {'key': key, 'revision': revision, 'state': state}
         if state == 'live':  # USR-REC-1
-            out |= {'type': kind, 'value': encoded(value), 'sources': json.loads(sources), 'request': request}
+            links = {'sources': json.loads(sources), 'request': request}
+            kind, value = self.content.take('revision', key, revision, links, kind, value)
+            out |= {'type': kind, 'value': encoded(value), **links}
         return out
 
     def current(self, key: str) -> int:
@@ -349,30 +392,33 @@ class UserStore:
     REQUEST = ('SELECT request, number, state, intent_type, input, affects, intent_sources, type, decision, sources, writes, erases, '
                'sequence, generation FROM requests')
 
-    @staticmethod
-    def content(row) -> dict:
+    def asked(self, row) -> dict:
         request, number, state, kind, given, affects, sources, r_kind, decision, r_sources, writes, erases, sequence, generation = row
         out = {'request': request, 'number': number, 'state': state}
         if state != 'erased':  # USR-REQ-5
-            out['intent'] = None if kind is None else {
-                'type': kind, 'input': encoded(given), 'affects': json.loads(affects), 'sources': json.loads(sources)}
-            out['receipt'] = None if r_kind is None else {
-                'type': r_kind, 'decision': encoded(decision), 'sources': json.loads(r_sources),
-                'writes': [{'key': k, 'revision': n + 1} for k, n in json.loads(writes)],
-                'erases': [{'key': k, 'revision': n + 1} for k, n in json.loads(erases)],
-                'sequence': sequence, 'generation': json.loads(generation)}
+            out |= {'intent': None, 'receipt': None}
+            if kind is not None:
+                links = {'affects': json.loads(affects), 'sources': json.loads(sources)}
+                kind, given = self.content.take('intent', request, number, links, kind, given)
+                out['intent'] = {'type': kind, 'input': encoded(given), **links}
+            if r_kind is not None:
+                links = {'sources': json.loads(r_sources), 'writes': [{'key': k, 'revision': n + 1} for k, n in json.loads(writes)],
+                         'erases': [{'key': k, 'revision': n + 1} for k, n in json.loads(erases)],
+                         'sequence': sequence, 'generation': json.loads(generation)}
+                r_kind, decision = self.content.take('receipt', request, number, links, r_kind, decision)
+                out['receipt'] = {'type': r_kind, 'decision': encoded(decision), **links}
         return out
 
     def find(self, request: str) -> dict | None:
         row = self.db.execute(f'{self.REQUEST} WHERE request = ?', (request,)).fetchone()
-        return self.content(row) if row else None
+        return self.asked(row) if row else None
 
     def user_request(self, request: dict) -> dict:
         if len(request) != 1:
             raise Refusal('field_count')
         name, value = next(iter(request.items()))
         row = self.db.execute(f'{self.REQUEST} WHERE {name} = ?', (value,)).fetchone()  # the form permits two names only
-        found = self.content(row) if row else None
+        found = self.asked(row) if row else None
         if found is None or found['state'] == 'erased':
             out = self.outcome('request_erased' if found else 'unknown_request')
             return out | {'items': [{k: out[k] for k in ('status', 'reasons')}]}
@@ -382,7 +428,7 @@ class UserStore:
         states = request.get('states', STATES)
         rows = self.db.execute(f'{self.REQUEST} WHERE number > ? AND state IN ({",".join("?" * len(states))}) ORDER BY number LIMIT ?',
                                (request.get('after', 0), *states, request.get('limit', -2) + 1)).fetchall()
-        return self.page([self.content(r) for r in rows], request.get('limit'))
+        return self.page([self.asked(r) for r in rows], request.get('limit'))
 
     def user_erases(self, request: dict) -> dict:
         rows = self.db.execute('SELECT key, revision, sequence, generation FROM erases WHERE sequence > ? ORDER BY sequence, position',
@@ -404,10 +450,14 @@ class UserStore:
             if request.get('number', number) != number:
                 raise Refusal('number_moved')  # USR-REQ-9
             self.check_sources(request['sources'])
+            if not self.content.need(1):
+                raise Refusal('seal_limit')  # USR-SEA-4
             self.db.execute('UPDATE store SET last_number = ?', (number,))
             self.db.execute('INSERT INTO requests (request, number, state, intent_type, input, affects, intent_sources) '
                             "VALUES (?, ?, 'open', ?, ?, ?, ?)",
-                            (request['request'], number, request['type'], base64.b64decode(request['input']),
+                            (request['request'], number,
+                             *self.content.put('intent', request['request'], number, {k: request[k] for k in ('affects', 'sources')},
+                                               request['type'], base64.b64decode(request['input'])),
                              canonical(request['affects']), canonical(request['sources'])))
             self.advance()
             return self.done([{'request': request['request'], 'number': number, 'state': 'open', 'repeated': False}])
@@ -457,9 +507,8 @@ class UserStore:
                 or writes != [[w['key'], w['expected']] for w in request['writes']]):
             return False
         for w in request['writes']:
-            kind, value, sources = self.db.execute('SELECT type, value, sources FROM revisions WHERE key = ? AND revision = ?',
-                                                   (w['key'], w['expected'] + 1)).fetchone()
-            if (kind, encoded(value), in_order(json.loads(sources))) != (w['type'], w['value'], in_order(w['sources'])):
+            r = self.record(self.db.execute(f'{self.REVISION} WHERE key = ? AND revision = ?', (w['key'], w['expected'] + 1)).fetchone())
+            if (r['type'], r['value'], in_order(r['sources'])) != (w['type'], w['value'], in_order(w['sources'])):
                 return False
         return True
 
@@ -492,12 +541,16 @@ class UserStore:
         used = request['sources'] + [s for w in writes for s in w['sources']]
         if own in requests or any(s['request'] in requests if 'request' in s else (s['key'], s['revision']) in records for s in used):
             raise Refusal('source_erased')
+        if not self.content.need(len(writes) + 1):
+            raise Refusal('seal_limit')  # USR-SEA-4: one seal for each value and one for the receipt
         self.remove(records, requests, set(new) | {e['key'] for e in erases})
         sequence = self.advance()
         generation = canonical(self.facts()['generation'])
         for w in writes:
             self.db.execute("INSERT INTO revisions VALUES (?, ?, 'live', ?, ?, ?, ?)",
-                            (w['key'], w['expected'] + 1, w['type'], base64.b64decode(w['value']), canonical(w['sources']), own))
+                            (w['key'], w['expected'] + 1,
+                             *self.content.put('revision', w['key'], w['expected'] + 1, {'request': own, 'sources': w['sources']},
+                                               w['type'], base64.b64decode(w['value'])), canonical(w['sources']), own))
         for n, e in enumerate(erases):
             self.db.execute("INSERT INTO revisions (key, revision, state) VALUES (?, ?, 'erased')", (e['key'], e['expected'] + 1))
             self.db.execute('INSERT INTO erases VALUES (?, ?, ?, ?, ?)', (sequence, n, e['key'], e['expected'] + 1, generation))
@@ -505,7 +558,10 @@ class UserStore:
             self.db.execute("INSERT INTO requests (request, state) VALUES (?, 'open')", (own,))
         self.db.execute("UPDATE requests SET state = 'committed', type = ?, decision = ?, sources = ?, writes = ?, erases = ?, "
                         'sequence = ?, generation = ? WHERE request = ?',
-                        (request['type'], base64.b64decode(request['decision']), canonical(request['sources']),
+                        (*self.content.put('receipt', own, found and found['number'],
+                                           {'sources': request['sources'], 'sequence': sequence, 'generation': json.loads(generation),
+                                            **{f: [{'key': e['key'], 'revision': e['expected'] + 1} for e in request[f]] for f in ('writes', 'erases')}},
+                                           request['type'], base64.b64decode(request['decision'])), canonical(request['sources']),
                          canonical([[w['key'], w['expected']] for w in writes]), canonical([[e['key'], e['expected']] for e in erases]),
                          sequence, generation, own))
         return self.done([self.find(own) | {'repeated': False}])

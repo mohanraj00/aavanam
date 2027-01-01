@@ -295,6 +295,15 @@ func restore(c *call, data []byte, most int) {
 	if !same {
 		ops.Fail("store_mismatch")
 	}
+	c.head = s.head
+	c.head.Generation = Generation{Number: max(s.head.Generation.Number, c.integer("newest_generation", 0)), ID: RandomID()}
+	for _, e := range listed {
+		c.head.Generation.Number = max(c.head.Generation.Number, e.Generation.Number)
+		c.head.Sequence = max(c.head.Sequence, e.Sequence)
+	}
+	c.head.Generation.Number++      // step 8
+	c.head.Sequence++               // step 9
+	c.tx.SetHead(c.head)            // before the content, because a sealed form binds each content to the store
 	for _, r := range s.revisions { // step 1
 		c.tx.PutRevision(r)
 	}
@@ -303,15 +312,6 @@ func restore(c *call, data []byte, most int) {
 	}
 	c.eraseListed(s.erases, listed)
 	c.addErases(s.erases, listed)
-	c.head = s.head
-	c.head.Generation = Generation{Number: max(s.head.Generation.Number, c.integer("newest_generation", 0)), ID: RandomID()}
-	for _, e := range listed {
-		c.head.Generation.Number = max(c.head.Generation.Number, e.Generation.Number)
-		c.head.Sequence = max(c.head.Sequence, e.Sequence)
-	}
-	c.head.Generation.Number++ // step 8
-	c.head.Sequence++          // step 9
-	c.tx.SetHead(c.head)
 }
 
 func highestOf(list []Erase) map[string]int64 {

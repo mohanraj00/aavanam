@@ -891,6 +891,8 @@ def user_problems(actual: dict, before: dict) -> list[str]:
         problems.append('the envelope does not have the sequence of the store (USR-ID-3)')
     if actual.get('status') not in ('ok', 'partial') and sequence != before.get('sequence', sequence):
         problems.append('a refusal changed the sequence (USR-ID-3)')
+    if actual.get('operation') in ('user_info', 'user_commit') and actual.get('cleanup') not in ('complete', 'pending'):
+        problems.append('the envelope does not have the field cleanup (USR-SEA-7)')
     return problems
 
 

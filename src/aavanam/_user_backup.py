@@ -69,6 +69,7 @@ def _body(store: UserStore, most: int = LIMIT) -> bytes:
     with store.mutex:
         store.db.execute('BEGIN')
         try:
+            store.content.sync()
             facts = store.facts()
             count = {t: store.db.execute(f'SELECT count(*) FROM {t}').fetchone()[0] for t in ('revisions', 'requests', 'erases')}
             out = bytearray(line({'format': FORMAT, **facts, 'last_number': store.last_number(), **count}))
@@ -87,7 +88,7 @@ def records(store: UserStore):
     for row in store.db.execute(f'{store.REVISION} ORDER BY key, revision'):  # SQLite compares the UTF-8 bytes of the keys
         yield store.record(row)
     for row in store.db.execute(f'{store.REQUEST} ORDER BY request'):
-        yield store.content(row)
+        yield store.asked(row)
     for key, revision, sequence, generation in store.db.execute('SELECT key, revision, sequence, generation FROM erases ORDER BY sequence, position'):
         yield {'key': key, 'revision': revision, 'sequence': sequence, 'generation': json.loads(generation)}
 
@@ -157,6 +158,7 @@ def _restore(store: UserStore, body: bytes, inputs: dict, most: int = LIMIT) -> 
     with store.mutex:
         store.db.execute('BEGIN IMMEDIATE')
         try:
+            store.content.sync()
             if store.facts()['sequence'] or store.writer() is not None:
                 raise Refusal('store_not_empty')
             if len(body) > most:
@@ -165,13 +167,14 @@ def _restore(store: UserStore, body: bytes, inputs: dict, most: int = LIMIT) -> 
             listed = inputs['erase_list']
             if any(one != head['store_id'] for one in [inputs['expected_store_id'], *(e['store_id'] for e in listed)]):
                 raise Refusal('store_mismatch')
-            write(store, head, revisions, requests, erases)
-            erase(store, erases, listed)
-            added(store, erases, listed)
             generation = max([head['generation']['number'], inputs['newest_generation'], *(e['generation']['number'] for e in listed)]) + 1
             sequence = max([head['sequence'], *(e['sequence'] for e in listed)]) + 1
             store.db.execute('UPDATE store SET store_id = ?, generation = ?, generation_id = ?, sequence = ?, last_number = ?',
                              (head['store_id'], generation, secrets.token_hex(16), sequence, head['last_number']))
+            store.content.renew()  # the identity of the store is in each seal, so it comes before the content (USR-SEA-3)
+            write(store, head, revisions, requests, erases)
+            erase(store, erases, listed)
+            added(store, erases, listed)
             store.db.execute('COMMIT')
         except BaseException:
             if store.db.in_transaction:
@@ -188,7 +191,9 @@ def write(store: UserStore, head: dict, revisions: list[dict], requests: list[di
         return canonical([[c['key'], c['revision'] - 1] for c in changes])
 
     for r in revisions:
-        content = (None,) * 4 if r['state'] == 'erased' else (r['type'], packed(r['value']), canonical(r['sources']), r['request'])
+        content = (None,) * 4 if r['state'] == 'erased' else (
+            *store.content.put('revision', r['key'], r['revision'], {k: r[k] for k in ('request', 'sources')}, r['type'], packed(r['value'])),
+            canonical(r['sources']), r['request'])
         store.db.execute('INSERT INTO revisions (key, revision, state, type, value, sources, request) VALUES (?, ?, ?, ?, ?, ?, ?)',
                          (r['key'], r['revision'], r['state'], *content))
     for r in requests:
@@ -197,8 +202,10 @@ def write(store: UserStore, head: dict, revisions: list[dict], requests: list[di
             'INSERT INTO requests (request, number, state, intent_type, input, affects, intent_sources, type, decision, sources, writes, '
             'erases, sequence, generation) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
             (r['request'], r['number'], r['state'],
-             *((i['type'], packed(i['input']), canonical(i['affects']), canonical(i['sources'])) if i else (None,) * 4),
-             *((x['type'], packed(x['decision']), canonical(x['sources']), pairs(x['writes']), pairs(x['erases']), x['sequence'],
+             *((*store.content.put('intent', r['request'], r['number'], {k: i[k] for k in ('affects', 'sources')}, i['type'], packed(i['input'])),
+                canonical(i['affects']), canonical(i['sources'])) if i else (None,) * 4),
+             *((*store.content.put('receipt', r['request'], r['number'], {k: x[k] for k in x if k not in ('type', 'decision')}, x['type'],
+                                   packed(x['decision'])), canonical(x['sources']), pairs(x['writes']), pairs(x['erases']), x['sequence'],
                 canonical(x['generation'])) if x else (None,) * 7)))
     for e in erases:
         keep(store, e)
