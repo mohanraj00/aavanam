@@ -523,21 +523,42 @@ class Handler(http.server.BaseHTTPRequestHandler):
         """Run one call. A stop of the service waits for the record of each call that started."""
         if not self.server.bucket.take():
             # No record, so that a writer cannot make the job file grow at a high rate. The next record of the
-            # writer counts the refusals. The service does not read the body, so the connection closes.
+            # writer counts the refusals. The connection closes after the response.
             self.close_connection = True
             match = PATH.fullmatch(self.path)
             self.send(429, 'application/json', json.dumps(
                 {'service': SERVICE, 'refused': 'rate_limited', 'writer': self.server.writer,
                  'operation': match.group(1) if match else None, 'collection': None}).encode())
+            self.discard_body()
             return
         if not self.server.jobs.begin():
             self.close_connection = True
             self.send_error(503, 'the service stops')  # no record: the service did not call the store
+            self.discard_body()
             return
+        self.body_read = False
         try:
             handle()
         finally:
             self.server.jobs.end()
+        if not self.body_read:  # after end(), so that a stop does not wait for a body that has no use
+            self.discard_body()
+
+    def discard_body(self) -> None:
+        """Read the body of a refused call and drop it, before the connection closes. A client can send the head and
+        the body in two writes. If the connection closes between them, the second write fails, and the client does
+        not read the response. The connection closes at once if the body is over the limit or has no valid length."""
+        try:
+            left = int(self.headers.get('Content-Length', ''))
+            if left > MAX_BODY:
+                return
+            while left > 0:
+                chunk = self.rfile.read(min(left, 65536))
+                if not chunk:
+                    return
+                left -= len(chunk)
+        except (OSError, ValueError):  # the idle timeout, a closed connection or a wrong length
+            pass
 
     def post(self) -> None:
         started, body = now(), b''
@@ -560,7 +581,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 body = self.rfile.read(int(length))
             except TimeoutError:
                 raise Refused('request_timeout', 408) from None
-            self.close_connection = close
+            self.close_connection, self.body_read = close, True
             record['request_sha256'] = hashlib.sha256(body).hexdigest()
             if operation not in self.server.rule.operations:
                 raise Refused('operation_not_permitted')
@@ -704,9 +725,9 @@ def main(argv: list[str] | None = None) -> int:
     jobs = Jobs(args.jobs, args.jobs_max_bytes)
     servers = start(config, args.store_socket, args.socket_dir, jobs, args.connections, args.idle_timeout,
                     args.rate)
-    print(json.dumps({'service': SERVICE, 'ready': True,
-                      'sockets': {w: s.server_address for w, s in servers.items()}}), flush=True)
-    try:
+    try:  # a caller can stop the service as soon as it reads the ready line
+        print(json.dumps({'service': SERVICE, 'ready': True,
+                          'sockets': {w: s.server_address for w, s in servers.items()}}), flush=True)
         while True:
             time.sleep(3600)
     except KeyboardInterrupt:
