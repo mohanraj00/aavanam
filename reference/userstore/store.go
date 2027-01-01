@@ -453,6 +453,17 @@ func (t *tx) AddErase(e user.Erase) {
 		e.Revision, user.EncodeGeneration(e.Generation))
 }
 
+func (t *tx) Each(revision func(user.Revision), request func(user.Request)) {
+	t.rows(func(scan func(...any)) bool {
+		revision(revisionOf(scan))
+		return true
+	}, revisionColumns+` ORDER BY key, revision`) // SQLite compares the UTF-8 bytes of the keys
+	t.rows(func(scan func(...any)) bool {
+		request(requestOf(scan))
+		return true
+	}, requestColumns+` ORDER BY request`)
+}
+
 func (t *tx) LiveLinks(revision func(user.Revision), request func(user.Request)) {
 	t.rows(func(scan func(...any)) bool {
 		r := user.Revision{State: user.Live}
@@ -464,17 +475,17 @@ func (t *tx) LiveLinks(revision func(user.Revision), request func(user.Request))
 	}, `SELECT key, revision, sources, request FROM revisions WHERE state = 'live'`)
 	t.rows(func(scan func(...any)) bool {
 		var r user.Request
-		var affects, intentSources, sources sql.NullString
-		scan(&r.Key, &r.State, &affects, &intentSources, &sources)
+		var affects, intentSources, sources, writes sql.NullString
+		scan(&r.Key, &r.State, &affects, &intentSources, &sources, &writes)
 		if affects.Valid {
 			r.Intent = &user.Intent{Affects: user.DecodeTexts(affects.String), Sources: user.DecodeSources(intentSources.String)}
 		}
 		if sources.Valid {
-			r.Receipt = &user.Receipt{Sources: user.DecodeSources(sources.String)}
+			r.Receipt = &user.Receipt{Sources: user.DecodeSources(sources.String), Writes: user.DecodeChanges(writes.String)}
 		}
 		request(r)
 		return true
-	}, `SELECT request, state, affects, intent_sources, sources FROM requests WHERE state <> 'erased'`)
+	}, `SELECT request, state, affects, intent_sources, sources, writes FROM requests WHERE state <> 'erased'`)
 }
 
 // The columns

@@ -284,3 +284,12 @@ Each vector has an `id`, `clauses`, `provenance`, `fact_index`, `fact`, `citatio
 `tests/vectors/admitted-table.json` holds the input vectors of the table extension (ADP-FTB-2, ADP-FTB-3, ADP-FTB-5, ADP-FTB-6). `tests/test_admitted_table.py` runs them with `make check`.
 
 `base` has the page, the admitted items and the table declaration. `cells` gives the excerpt and the byte range of each cell. Each vector has an `id`, `clauses`, `provenance`, `changes` and `expect`. A change has a `path` in `base`, and `set`, `append` or `remove`. The test applies the changes in their order. An `ok` vector has `rows`, the expected rows, and `evidence`, the number of records. A `refused` vector has `pair`, the ID of an `ok` vector, and MUST leave the store unchanged. `reads` gives the requests of the cell evidence helper with their expected excerpts. The expected values come from the cited clauses and from the text of the page.
+
+## The fixed bodies of a user store backup
+
+`user-backup/` has the bodies of a backup of a user store, one file for each state, and `cases.json` (USR-BAK-1 to USR-BAK-10). A person can read each body, and its bytes were written from the clauses and not from a run. The runner does not use this folder, because no operation gives or takes a body. `tests/test_user_backup.py` and the Go tests of `backend/core/user` read the files, so the two implementations agree on the bytes. In a body, `g1` and `store-a` are in the place of the random IDs of a new store, and `new` is in the place of the ID of the new generation. `cases.json` has four groups:
+
+- `exports`: the operations that make a state, and the body of this state. `$grant` is the grant of the writer role.
+- `restores`: a body, the inputs of the restore, and the body of the result. An absent `erase_list` is an empty list here, and an absent `newest_generation` is 0.
+- `invalid`: a valid body with one fault. `edit` has pairs of an old and a new text, `cut` removes lines at the end, and `swap` changes the place of two lines. The result is `backup_invalid`.
+- `refused`: inputs with a fault for `before.jsonl`, and the reason.

@@ -158,6 +158,46 @@ func User(t *testing.T, open func(t *testing.T) UserBacking) {
 		})
 	})
 
+	t.Run("each record, in the order of the UTF-8 bytes", func(t *testing.T) { // USR-BAK-2
+		s := open(t)
+		erased := func(key string, number int64) user.Revision {
+			return user.Revision{Key: key, Number: number, State: user.Erased}
+		}
+		live := user.Revision{Key: "a", Number: 1, State: user.Live, Type: "t", Value: []byte("v"), Sources: []user.Source{{Request: "\U0001f600"}}, Request: "\U0001f600"}
+		receipt := user.Receipt{Type: "t", Decision: []byte("d"), Sources: []user.Source{}, Writes: []user.Change{{Key: "a", Revision: 1}}, Erases: []user.Change{},
+			Sequence: 1, Generation: generation}
+		s.Update(ctx, func(tx user.Tx) {
+			for _, r := range []user.Revision{erased("\U0001f600", 1), erased("\uff5e", 1), erased("a", 10), live} {
+				tx.PutRevision(r)
+			}
+			tx.PutRequest(user.Request{Key: "\U0001f600", State: user.Committed, Receipt: &receipt})
+			tx.PutRequest(user.Request{Key: "\uff5e", Number: 1, State: user.Erased})
+		})
+		s.View(ctx, func(tx user.Tx) {
+			var revisions []user.Source
+			var requests []string
+			tx.Each(func(r user.Revision) {
+				revisions = append(revisions, user.Source{Key: r.Key, Revision: r.Number})
+				if r.State == user.Live {
+					same(t, "the live revision", r, live)
+				}
+			}, func(r user.Request) {
+				requests = append(requests, r.Key)
+				if r.Receipt != nil {
+					same(t, "the receipt", *r.Receipt, receipt)
+				}
+			})
+			same(t, "the revisions", revisions, []user.Source{{Key: "a", Revision: 1}, {Key: "a", Revision: 10}, {Key: "\uff5e", Revision: 1}, {Key: "\U0001f600", Revision: 1}})
+			same(t, "the requests", requests, []string{"\uff5e", "\U0001f600"})
+			links := 0
+			tx.LiveLinks(func(user.Revision) {}, func(r user.Request) {
+				links++
+				same(t, "the writes of a request", r.Receipt.Writes, receipt.Writes)
+			})
+			same(t, "the requests with links", links, 1)
+		})
+	})
+
 	t.Run("a transaction that ends with no commit", func(t *testing.T) { // USR-CMT-8, STS-MAL-2
 		s := open(t)
 		change := func(tx user.Tx) {

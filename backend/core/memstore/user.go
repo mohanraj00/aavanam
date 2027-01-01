@@ -202,6 +202,17 @@ func (t userTx) AddErase(e user.Erase) {
 	t.s.erases = append(old, e)
 }
 
+func (t userTx) Each(revision func(user.Revision), request func(user.Request)) {
+	for _, key := range slices.Sorted(maps.Keys(t.s.revisions)) { // Go compares the bytes of the keys
+		for _, r := range t.s.revisions[key] {
+			revision(r)
+		}
+	}
+	for _, key := range slices.Sorted(maps.Keys(t.s.requests)) {
+		request(t.s.requests[key])
+	}
+}
+
 func (t userTx) LiveLinks(revision func(user.Revision), request func(user.Request)) {
 	for _, list := range t.s.revisions {
 		for _, r := range list {

@@ -310,6 +310,8 @@ A store declares the profile in place of the base profile, so it changes no stor
 
 The evidence: CI runs each vector of `user` on the Python reference, on the Go device module, on the browser module and on the backend, in memory and on PostgreSQL. The tests in `tests/test_user_store.py` have two processes, a stop of a process in a commit, the refusal of a file of a different store and the bytes of the file after an erase. The tests in `reference/userstore` have the same cases for the Go file. The tests of the named stores in `reference/browser/test` have the refusal of a store of a different role and the bytes of the OPFS files after an erase. The tests in `backend/userpg` have four processes on one store, a connection that ends in a commit, two stores in one database and the rows after an erase.
 
+A user store has no backup in this version. Document 28 gives the body of a backup and the rules of a restore (USR-BAK-1), and the Python reference and `backend/core/user` have them as internal functions. The fixed bodies of `conformance/user-backup/` check the two. The operations need the cipher of the backup file (#321). The limit of 256 MiB for a body (USR-BAK-4) has no measurement yet.
+
 ## The Go module APIs, the server flags and the environment variables
 
 The Go tools read a tag `v1.X.Y` as a promise of compatibility for each exported package of the module: a 1.x release keeps each exported identifier, and an incompatible change needs the module path `/v2`. This project keeps this promise for the stable packages below. The vectors check these packages through the drivers `aavanam-conform` and `aavanam-device`.

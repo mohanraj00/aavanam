@@ -106,6 +106,10 @@ REASON_STATUS = {
     'writer_busy': 'incompatible',
     'writer_lost': 'incompatible',
     'repeated_key': 'failed',
+    'store_not_empty': 'incompatible',
+    'store_mismatch': 'incompatible',
+    'backup_too_large': 'failed',
+    'backup_invalid': 'failed',
 }
 
 RESERVED = {  # the profile of each reserved operation (RSV-LST-1)

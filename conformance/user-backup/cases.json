@@ -1,0 +1,123 @@
+{
+  "format": "aavanam-user-backup-cases/v1",
+  "exports": [
+    {"title": "The state of a new store", "clauses": ["USR-BAK-2"], "body": "empty.jsonl", "steps": []},
+    {"title": "Live revisions, an open request and an acknowledged request", "clauses": ["USR-BAK-2", "USR-BAK-3"], "body": "before.jsonl", "steps": [
+      ["user_intent", {"request": "req-1", "type": "sample/request/v1", "input": "bm9ydGg=", "affects": ["home-branch"], "sources": []}],
+      ["user_commit", {"grant": "$grant", "request": "req-1", "intent": "stored", "type": "sample/decision/v1", "decision": "ZG9uZQ==", "sources": [], "writes": [
+        {"key": "home-branch", "expected": 0, "type": "sample/text/v1", "value": "bm9ydGg=", "sources": [{"request": "req-1"}]}], "erases": []}],
+      ["user_commit", {"grant": "$grant", "request": "req-2", "intent": "none", "type": "sample/decision/v1", "decision": "ZG9uZQ==", "sources": [], "writes": [
+        {"key": "summary", "expected": 0, "type": "sample/text/v1", "value": "Y29sbGVjdCBhdCBub3J0aA==", "sources": [{"key": "home-branch", "revision": 1}]}], "erases": []}],
+      ["user_intent", {"request": "req-4", "type": "sample/request/v1", "input": "d2Vla2x5", "affects": ["reminder"], "sources": []}],
+      ["user_ack", {"grant": "$grant", "request": "req-1"}]]},
+    {"title": "Erased revisions and requests, and an erase entry", "clauses": ["USR-BAK-2"], "body": "erased.jsonl", "steps": [
+      ["user_intent", {"request": "req-1", "type": "sample/request/v1", "input": "bm9ydGg=", "affects": ["home-branch"], "sources": []}],
+      ["user_commit", {"grant": "$grant", "request": "req-1", "intent": "stored", "type": "sample/decision/v1", "decision": "ZG9uZQ==", "sources": [], "writes": [
+        {"key": "home-branch", "expected": 0, "type": "sample/text/v1", "value": "bm9ydGg=", "sources": [{"request": "req-1"}]}], "erases": []}],
+      ["user_commit", {"grant": "$grant", "request": "req-2", "intent": "none", "type": "sample/decision/v1", "decision": "ZG9uZQ==", "sources": [], "writes": [
+        {"key": "summary", "expected": 0, "type": "sample/text/v1", "value": "Y29sbGVjdCBhdCBub3J0aA==", "sources": [{"key": "home-branch", "revision": 1}]}], "erases": []}],
+      ["user_intent", {"request": "req-4", "type": "sample/request/v1", "input": "d2Vla2x5", "affects": ["reminder"], "sources": []}],
+      ["user_ack", {"grant": "$grant", "request": "req-1"}],
+      ["user_commit", {"grant": "$grant", "request": "req-3", "intent": "none", "type": "sample/decision/v1", "decision": "ZG9uZQ==", "sources": [], "writes": [], "erases": [
+        {"key": "home-branch", "expected": 1}]}],
+      ["user_intent", {"request": "req-5", "type": "sample/request/v1", "input": "c291dGg=", "affects": ["home-branch"], "sources": []}]]},
+    {"title": "The order of the sets and of the keys, the escapes and an empty value", "clauses": ["USR-BAK-2", "USR-BAK-3"], "body": "text.jsonl", "steps": [
+      ["user_intent", {"request": "é", "type": "sample/request/v1", "input": "", "affects": ["😀", "b", "～", "a"], "sources": []}],
+      ["user_commit", {"grant": "$grant", "request": "é", "intent": "stored", "type": "sample/decision/v1", "decision": "", "sources": [{"request": "é"}], "writes": [
+        {"key": "😀", "expected": 0, "type": "sample/text/v1", "value": "AA==", "sources": []},
+        {"key": "a/\"b\"\n\u001f", "expected": 0, "type": "sample/<t>&/v1", "value": "", "sources": [{"request": "é"}]},
+        {"key": "～", "expected": 0, "type": "sample/text/v1", "value": "/+8=", "sources": [{"request": "é"}, {"key": "a/\"b\"\n\u001f", "revision": 1}]}], "erases": []}]]}
+  ],
+  "restores": [
+    {"title": "An empty store", "clauses": ["USR-BAK-8"], "body": "empty.jsonl", "result": "empty-restored.jsonl"},
+    {"title": "An empty erase list gives a new generation and a new sequence", "clauses": ["USR-BAK-6", "USR-BAK-8"], "body": "before.jsonl", "result": "before-restored.jsonl"},
+    {"title": "An entry erases the value, the content from it and its requests", "clauses": ["USR-BAK-8"], "body": "before.jsonl", "result": "list-applied.jsonl", "erase_list": [
+      {"store_id": "store-a", "key": "home-branch", "revision": 2, "sequence": 6, "generation": {"number": 1, "id": "g1"}}]},
+    {"title": "A repeated entry changes nothing", "clauses": ["USR-BAK-8"], "body": "before.jsonl", "result": "list-applied.jsonl", "erase_list": [
+      {"store_id": "store-a", "key": "home-branch", "revision": 2, "sequence": 6, "generation": {"number": 1, "id": "g1"}},
+      {"store_id": "store-a", "key": "home-branch", "revision": 2, "sequence": 6, "generation": {"id": "g1", "number": 1}}]},
+    {"title": "An entry above the current revision, an unknown key, a key with only an open request and two entries of one key", "clauses": ["USR-BAK-8"], "body": "before.jsonl", "result": "above-current.jsonl", "erase_list": [
+      {"store_id": "store-a", "key": "home-branch", "revision": 2, "sequence": 6, "generation": {"number": 1, "id": "g1"}},
+      {"store_id": "store-a", "key": "home-branch", "revision": 5, "sequence": 8, "generation": {"number": 1, "id": "g1"}},
+      {"store_id": "store-a", "key": "other", "revision": 3, "sequence": 8, "generation": {"number": 1, "id": "g1"}},
+      {"store_id": "store-a", "key": "reminder", "revision": 1, "sequence": 8, "generation": {"number": 2, "id": "g2"}},
+      {"store_id": "store-a", "key": "other", "revision": 2, "sequence": 8, "generation": {"number": 3, "id": "g3"}}]},
+    {"title": "The same entries in the opposite order", "clauses": ["USR-BAK-8"], "body": "before.jsonl", "result": "above-current.jsonl", "erase_list": [
+      {"store_id": "store-a", "key": "other", "revision": 2, "sequence": 8, "generation": {"number": 3, "id": "g3"}},
+      {"store_id": "store-a", "key": "reminder", "revision": 1, "sequence": 8, "generation": {"number": 2, "id": "g2"}},
+      {"store_id": "store-a", "key": "other", "revision": 3, "sequence": 8, "generation": {"number": 1, "id": "g1"}},
+      {"store_id": "store-a", "key": "home-branch", "revision": 5, "sequence": 8, "generation": {"number": 1, "id": "g1"}},
+      {"store_id": "store-a", "key": "home-branch", "revision": 2, "sequence": 6, "generation": {"number": 1, "id": "g1"}}]},
+    {"title": "A later revision and its request stay, and a later revision from an erased one goes", "clauses": ["USR-BAK-8"], "body": "later.jsonl", "result": "later-restored.jsonl", "newest_generation": 7, "erase_list": [
+      {"store_id": "store-a", "key": "note", "revision": 1, "sequence": 9, "generation": {"number": 1, "id": "g1"}}]},
+    {"title": "An entry with the number of a live current revision erases it, and the key gets a new revision", "clauses": ["USR-BAK-8", "USR-BAK-9"], "body": "later.jsonl", "result": "at-current.jsonl", "erase_list": [
+      {"store_id": "store-a", "key": "note", "revision": 3, "sequence": 6, "generation": {"number": 1, "id": "g1"}}]},
+    {"title": "An entry that the body has does not erase a later request", "clauses": ["USR-BAK-8"], "body": "erased.jsonl", "result": "erased-restored.jsonl", "erase_list": [
+      {"store_id": "store-a", "key": "home-branch", "revision": 2, "sequence": 6, "generation": {"number": 1, "id": "g1"}}]},
+    {"title": "The restore keeps an older entry and does not erase a later request for it", "clauses": ["USR-BAK-8"], "body": "erased.jsonl", "result": "erased-older.jsonl", "erase_list": [
+      {"store_id": "store-a", "key": "home-branch", "revision": 1, "sequence": 3, "generation": {"number": 1, "id": "g0"}}]}
+  ],
+  "invalid": [
+    {"title": "An unknown format", "body": "before.jsonl", "edit": ["backup-body/v1", "backup-body/v2"]},
+    {"title": "A space in a line", "body": "before.jsonl", "edit": ["{\"erases\":0,", "{\"erases\": 0,"]},
+    {"title": "The fields of a line in a different order", "body": "before.jsonl", "edit": ["\"sequence\":5,\"store_id\":\"store-a\"", "\"store_id\":\"store-a\",\"sequence\":5"]},
+    {"title": "A number with a different text", "body": "before.jsonl", "edit": ["\"sequence\":5", "\"sequence\":5.0"]},
+    {"title": "One field two times", "body": "before.jsonl", "edit": ["\"sequence\":5", "\"sequence\":5,\"sequence\":5"]},
+    {"title": "No last line feed", "body": "empty.jsonl", "edit": ["\n", ""]},
+    {"title": "No line", "body": "empty.jsonl", "cut": 1},
+    {"title": "An empty line", "body": "empty.jsonl", "edit": ["\n", "\n\n"]},
+    {"title": "A line that is not JSON", "body": "before.jsonl", "edit": ["{\"erases\":0,", "{\"erases\":0"]},
+    {"title": "A field that the format does not have", "body": "before.jsonl", "edit": ["\"last_number\":2", "\"grant\":\"g\",\"last_number\":2"]},
+    {"title": "A count of the revisions that is too high", "body": "before.jsonl", "edit": ["\"revisions\":2", "\"revisions\":3"]},
+    {"title": "A count of the erase entries that is too low", "body": "erased.jsonl", "edit": ["\"erases\":1,", "\"erases\":0,"]},
+    {"title": "No last line of the requests", "body": "before.jsonl", "cut": 1},
+    {"title": "Two keys in a different order", "body": "before.jsonl", "swap": [1, 2]},
+    {"title": "Two requests in a different order", "body": "before.jsonl", "swap": [3, 4]},
+    {"title": "Two keys in the order of UTF-16", "body": "text.jsonl", "swap": [2, 3]},
+    {"title": "Two erase entries in a different order", "body": "erased-older.jsonl", "swap": [10, 11]},
+    {"title": "One erase entry two times", "body": "erased-older.jsonl", "edit": ["{\"id\":\"g0\",\"number\":1},\"key\":\"home-branch\",\"revision\":1,\"sequence\":3}", "{\"id\":\"g1\",\"number\":1},\"key\":\"home-branch\",\"revision\":2,\"sequence\":6}"]},
+    {"title": "A set of sources in a different order", "body": "text.jsonl", "edit": ["[{\"key\":\"a/\\\"b\\\"\\n\\u001f\",\"revision\":1},{\"request\":\"é\"}]", "[{\"request\":\"é\"},{\"key\":\"a/\\\"b\\\"\\n\\u001f\",\"revision\":1}]"]},
+    {"title": "A set of affected keys in a different order", "body": "text.jsonl", "edit": ["\"a\",\"b\"", "\"b\",\"a\""]},
+    {"title": "Bytes with a different base64 text", "body": "before.jsonl", "edit": ["\"input\":\"d2Vla2x5\"", "\"input\":\"d2Vla2x5=\""]},
+    {"title": "An escape that is not necessary", "body": "text.jsonl", "edit": ["\"input\":\"\"", "\"inpu\\u0074\":\"\""]},
+    {"title": "A sequence with no higher number", "body": "before.jsonl", "edit": ["\"sequence\":5", "\"sequence\":9007199254740991"]},
+    {"title": "A number of the generation with no higher number", "body": "empty.jsonl", "edit": ["\"number\":1", "\"number\":9007199254740991"]},
+    {"title": "A last number with no intent", "body": "before.jsonl", "edit": ["\"last_number\":2", "\"last_number\":3"]},
+    {"title": "One number of an intent two times", "body": "before.jsonl", "edit": ["\"number\":2", "\"number\":1"]},
+    {"title": "An intent with no number", "body": "before.jsonl", "edit": ["\"number\":2", "\"number\":null"]},
+    {"title": "A number with no intent", "body": "before.jsonl", "edit": ["{\"intent\":null,\"number\":null", "{\"intent\":null,\"number\":3"]},
+    {"title": "The number of an intent on a request with no intent", "body": "before.jsonl", "edit": ["{\"intent\":null,\"number\":null", "{\"intent\":null,\"number\":2", "\"number\":2,\"receipt\":null", "\"number\":null,\"receipt\":null"]},
+    {"title": "A committed request with no receipt", "body": "before.jsonl", "edit": ["\"state\":\"open\"", "\"state\":\"committed\""]},
+    {"title": "An erased request with content", "body": "before.jsonl", "edit": ["\"state\":\"open\"", "\"state\":\"erased\""]},
+    {"title": "A live revision above a missing number", "body": "later.jsonl", "edit": ["\"request\":\"r3\",\"revision\":3", "\"request\":\"r3\",\"revision\":4"]},
+    {"title": "An erased revision above a missing number, with no erase entry", "body": "erased.jsonl", "edit": ["\"key\":\"summary\",\"revision\":2", "\"key\":\"summary\",\"revision\":3"]},
+    {"title": "A live revision of a request that is not in the body", "body": "before.jsonl", "edit": ["\"key\":\"summary\",\"request\":\"req-2\"", "\"key\":\"summary\",\"request\":\"req-9\""]},
+    {"title": "A live revision of an open request", "body": "before.jsonl", "edit": ["\"key\":\"summary\",\"request\":\"req-2\"", "\"key\":\"summary\",\"request\":\"req-4\""]},
+    {"title": "A source that is not in the body", "body": "before.jsonl", "edit": ["[{\"key\":\"home-branch\",\"revision\":1}],\"state\"", "[{\"key\":\"home-branch\",\"revision\":2}],\"state\""]},
+    {"title": "An erased source", "body": "erased.jsonl", "edit": ["\"input\":\"c291dGg=\",\"sources\":[]", "\"input\":\"c291dGg=\",\"sources\":[{\"request\":\"req-1\"}]"]},
+    {"title": "An erase entry with a revision that is not in the body", "body": "erased.jsonl", "edit": ["\"key\":\"home-branch\",\"revision\":2,\"sequence\"", "\"key\":\"home-branch\",\"revision\":3,\"sequence\""]},
+    {"title": "A live revision below an erase entry", "body": "later-restored.jsonl", "edit": ["\"key\":\"note\",\"revision\":1,\"sequence\"", "\"key\":\"note\",\"revision\":3,\"sequence\""]},
+    {"title": "An erase entry with a sequence above the sequence of the store", "body": "erased.jsonl", "edit": ["\"revision\":2,\"sequence\":6", "\"revision\":2,\"sequence\":8"]},
+    {"title": "An erase entry with a generation above the generation of the store", "body": "erased.jsonl", "edit": ["{\"generation\":{\"id\":\"g1\",\"number\":1},\"key\"", "{\"generation\":{\"id\":\"g1\",\"number\":2},\"key\""]}
+  ],
+  "refused": [
+    {"title": "No erase list", "inputs": {"expected_store_id": "store-a", "newest_generation": 0}, "reason": "field_count"},
+    {"title": "No newest generation", "inputs": {"expected_store_id": "store-a", "erase_list": []}, "reason": "field_count"},
+    {"title": "No expected store ID", "inputs": {"erase_list": [], "newest_generation": 0}, "reason": "field_count"},
+    {"title": "An unknown field", "inputs": {"expected_store_id": "store-a", "erase_list": [], "newest_generation": 0, "force": true}, "reason": "unknown_field"},
+    {"title": "An erase list that is null", "inputs": {"expected_store_id": "store-a", "erase_list": null, "newest_generation": 0}, "reason": "field_type"},
+    {"title": "A newest generation with no higher number", "inputs": {"expected_store_id": "store-a", "erase_list": [], "newest_generation": 9007199254740991}, "reason": "field_type"},
+    {"title": "An entry with no store ID", "inputs": {"expected_store_id": "store-a", "newest_generation": 0, "erase_list": [
+      {"key": "home-branch", "revision": 2, "sequence": 6, "generation": {"number": 1, "id": "g1"}}]}, "reason": "field_count"},
+    {"title": "An entry with the revision 0", "inputs": {"expected_store_id": "store-a", "newest_generation": 0, "erase_list": [
+      {"store_id": "store-a", "key": "home-branch", "revision": 0, "sequence": 6, "generation": {"number": 1, "id": "g1"}}]}, "reason": "field_type"},
+    {"title": "An entry with a sequence that has no higher number", "inputs": {"expected_store_id": "store-a", "newest_generation": 0, "erase_list": [
+      {"store_id": "store-a", "key": "home-branch", "revision": 2, "sequence": 9007199254740991, "generation": {"number": 1, "id": "g1"}}]}, "reason": "field_type"},
+    {"title": "An entry with a generation that has no ID", "inputs": {"expected_store_id": "store-a", "newest_generation": 0, "erase_list": [
+      {"store_id": "store-a", "key": "home-branch", "revision": 2, "sequence": 6, "generation": {"number": 1}}]}, "reason": "field_type"},
+    {"title": "A body of a different store", "inputs": {"expected_store_id": "store-b", "erase_list": [], "newest_generation": 0}, "reason": "store_mismatch"},
+    {"title": "An entry of a different store", "inputs": {"expected_store_id": "store-a", "newest_generation": 0, "erase_list": [
+      {"store_id": "store-a", "key": "home-branch", "revision": 2, "sequence": 6, "generation": {"number": 1, "id": "g1"}},
+      {"store_id": "store-b", "key": "home-branch", "revision": 2, "sequence": 6, "generation": {"number": 1, "id": "g1"}}]}, "reason": "store_mismatch"}
+  ]
+}

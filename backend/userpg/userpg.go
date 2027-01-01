@@ -502,6 +502,23 @@ func (t *tx) AddErase(e user.Erase) {
 		t.store, e.Sequence, e.Position, []byte(e.Key), e.Revision, []byte(user.EncodeGeneration(e.Generation)))
 }
 
+func (t *tx) Each(revision func(user.Revision), request func(user.Request)) {
+	t.each(func(rows pgx.Rows) error {
+		r, err := revisionOf(rows)
+		if err == nil {
+			revision(r)
+		}
+		return err
+	}, revisionColumns+` ORDER BY r.key, r.revision`, t.store) // PostgreSQL compares the bytes of a `bytea` column
+	t.each(func(rows pgx.Rows) error {
+		r, err := requestOf(rows)
+		if err == nil {
+			request(r)
+		}
+		return err
+	}, requestColumns+` ORDER BY request`, t.store)
+}
+
 func (t *tx) LiveLinks(revision func(user.Revision), request func(user.Request)) {
 	t.each(func(rows pgx.Rows) error {
 		r := user.Revision{State: user.Live}
@@ -513,16 +530,16 @@ func (t *tx) LiveLinks(revision func(user.Revision), request func(user.Request))
 	}, `SELECT key, revision, sources, request FROM aavanam_user.revisions WHERE store = $1 AND state = 'live'`, t.store)
 	t.each(func(rows pgx.Rows) error {
 		var r user.Request
-		var key, affects, intentSources, sources []byte
-		err := rows.Scan(&key, &r.State, &affects, &intentSources, &sources)
+		var key, affects, intentSources, sources, writes []byte
+		err := rows.Scan(&key, &r.State, &affects, &intentSources, &sources, &writes)
 		r.Key = string(key)
 		if affects != nil {
 			r.Intent = &user.Intent{Affects: user.DecodeTexts(string(affects)), Sources: user.DecodeSources(string(intentSources))}
 		}
 		if sources != nil {
-			r.Receipt = &user.Receipt{Sources: user.DecodeSources(string(sources))}
+			r.Receipt = &user.Receipt{Sources: user.DecodeSources(string(sources)), Writes: user.DecodeChanges(string(writes))}
 		}
 		request(r)
 		return err
-	}, `SELECT request, state, affects, intent_sources, sources FROM aavanam_user.requests WHERE store = $1 AND state <> 'erased'`, t.store)
+	}, `SELECT request, state, affects, intent_sources, sources, writes FROM aavanam_user.requests WHERE store = $1 AND state <> 'erased'`, t.store)
 }

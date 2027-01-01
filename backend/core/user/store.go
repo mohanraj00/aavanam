@@ -309,8 +309,7 @@ func erases(c *call) result {
 	}
 	var items []envelope.Item
 	for _, e := range found[:end] {
-		items = append(items, envelope.OK(jsontext.M("key", jsontext.S(e.Key)), jsontext.M("revision", integer(e.Revision)),
-			jsontext.M("sequence", integer(e.Sequence)), jsontext.M("generation", generationValue(e.Generation))))
+		items = append(items, envelope.OK(eraseFields(e)...))
 	}
 	if end < len(found) {
 		return bounded(items)
@@ -484,6 +483,12 @@ func revisionFields(r Revision) []jsontext.Member {
 	}
 	return append(out, jsontext.M("type", jsontext.S(r.Type)), jsontext.M("value", encoded(r.Value)),
 		jsontext.M("sources", sourceValues(r.Sources)), jsontext.M("request", jsontext.S(r.Request)))
+}
+
+// eraseFields has the fields of USR-ERS-7.
+func eraseFields(e Erase) []jsontext.Member {
+	return []jsontext.Member{jsontext.M("key", jsontext.S(e.Key)), jsontext.M("revision", integer(e.Revision)),
+		jsontext.M("sequence", integer(e.Sequence)), jsontext.M("generation", generationValue(e.Generation))}
 }
 
 // requestFields has the fields of USR-REQ-5.

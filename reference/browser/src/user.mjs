@@ -16,6 +16,7 @@ export const USER_REASONS = {
   request_erased: 'not_found', intent_missing: 'not_found', receipt_missing: 'not_found', source_missing: 'not_found',
   source_erased: 'incompatible', request_conflict: 'incompatible', revision_moved: 'incompatible', number_moved: 'incompatible',
   writer_busy: 'incompatible', writer_lost: 'incompatible', repeated_key: 'failed',
+  store_not_empty: 'incompatible', store_mismatch: 'incompatible', backup_too_large: 'failed', backup_invalid: 'failed',
 };
 const STATUS = { ...REASON_STATUS, ...USER_REASONS };
 const STATES = ['open', 'committed', 'acknowledged', 'erased'];
