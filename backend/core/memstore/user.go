@@ -37,6 +37,7 @@ func (s *User) View(ctx context.Context, f func(user.Tx)) {
 	check(ctx)
 	s.mu.RLock()
 	defer s.mu.RUnlock()
+	check(ctx) // the deadline can come in the wait for the lock
 	f(userTx{s})
 }
 
@@ -45,6 +46,7 @@ func (s *User) Update(ctx context.Context, f func(user.Tx)) {
 	check(ctx)
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	check(ctx)
 	s.undo = nil
 	done := false
 	defer func() {
