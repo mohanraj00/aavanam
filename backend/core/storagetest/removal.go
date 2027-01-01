@@ -119,6 +119,10 @@ func contextSources(t *testing.T, s Backing, writer bool) {
 	})
 	check("open context after a second write", reader.MemberSources("after", []string{refArt}), nil)
 	check("new context after a second write", reader.MemberSources("later", []string{refArt}), want)
+	if kinds, ok := reader.(ops.KindSourceReader); ok {
+		check("sources of a kind in the open context", kinds.MemberSourcesOf("after", "binding-set", []string{refArt}), nil)
+		check("sources of a kind in the new context", kinds.MemberSourcesOf("later", "binding-set", []string{refArt}), want)
+	}
 	check("removal record after a second write", reader.RemovalSources("later", []string{refArt}), want)
 }
 

@@ -146,3 +146,53 @@ func TestOutcomes(t *testing.T) {
 		}
 	}
 }
+
+// The outcomes are from DAT-RNG-2, DAT-RNG-3, DAT-RNG-4, DAT-RNG-7 and DAT-LIM-4.
+func TestRangeClauses(t *testing.T) {
+	const none = `{"no_bound":true}`
+	contains := func(value string) string { return `"match":"contains","value":"` + value + `"` }
+	overlaps := func(start, end string) string {
+		return `"match":"overlaps","start":"` + start + `","end":"` + end + `"`
+	}
+	for _, c := range []struct{ kind, match, lower, upper, want string }{
+		{"decimal", contains("100"), `"100"`, `"500"`, "match"},
+		{"decimal", contains("499.99"), `"100"`, `"500"`, "match"},
+		{"decimal", contains("500"), `"100"`, `"500"`, "no match"},
+		{"decimal", contains("99.9"), `"100"`, `"500"`, "no match"},
+		{"decimal", contains("100"), `"100"`, `"100.0"`, "no match"},
+		{"decimal", contains("100"), none, `"500"`, "match"},
+		{"decimal", contains("500"), none, `"500"`, "no match"},
+		{"decimal", contains("500"), `"500"`, none, "match"},
+		{"decimal", overlaps("499", "600"), `"100"`, `"500"`, "match"},
+		{"decimal", overlaps("500", "600"), `"100"`, `"500"`, "no match"},
+		{"decimal", overlaps("50", "100"), `"100"`, `"500"`, "no match"},
+		{"decimal", overlaps("50", "100.1"), `"100"`, `"500"`, "match"},
+		{"decimal", overlaps("200", "200"), `"100"`, `"500"`, "no match"},
+		{"decimal", overlaps("1", "2"), none, none, "match"},
+		{"decimal", overlaps("2", "1"), none, none, "no match"},
+		{"decimal", contains("100"), `100`, `"500"`, "value_type 1"},
+		{"decimal", contains("100"), `{"no_bound":false}`, `"2026-01-01"`, "value_type 2"},
+		{"date", contains("2026-01-31"), `"2026-01-01"`, `"2026-02-01"`, "match"},
+		{"date", contains("2026-02-01"), `"2026-01-01"`, `"2026-02-01"`, "no match"},
+		{"date", overlaps("2026-01-31", "2026-03-01"), `"2026-01-01"`, `"2026-02-01"`, "match"},
+		{"date", contains("2026-01-31"), `"2026-02-30"`, none, "value_type 1"},
+	} {
+		// The second clause matches each candidate whose bounds are values. Thus each clause has its own bounds.
+		flt := parsed(t, `{"ranges":[{"lower":"low","upper":"high","type":"`+c.kind+`",`+c.match+`},`+
+			`{"lower":"from","upper":"to","type":"decimal","match":"contains","value":"5"}]}`)
+		overlay, err := jsontext.Parse([]byte(`{"kind":"overlay","origin":"o","subject":"unit","values":{"low":`+
+			c.lower+`,"high":`+c.upper+`,"from":"1","to":"9"}}`), jsontext.Strict)
+		if err != nil {
+			t.Fatal(err)
+		}
+		about := map[string][]jsontext.Value{"unit": {overlay}}
+		o := Prepare(flt).Applied(callWith(context.Background(), nil), []string{"unit"}, about)[0]
+		got := map[bool]string{true: "match", false: "no match"}[o.Match]
+		if o.Failed.Code != "" {
+			got = fmt.Sprintf("%s %d", o.Failed.Code, o.Failed.Count)
+		}
+		if got != c.want {
+			t.Errorf("%+v: got %s", c, got)
+		}
+	}
+}

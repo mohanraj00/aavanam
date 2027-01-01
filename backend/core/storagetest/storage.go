@@ -260,6 +260,22 @@ func contentAndCatalog(t *testing.T, s Backing) {
 			t.Errorf("the sources of a list: %v", got)
 		}
 	}
+	if reader, ok := r.(ops.KindSourceReader); ok {
+		list := []string{refB, refA, refC, "not a reference"}
+		if got := reader.MemberSourcesOf(odd, "snapshot", list); !reflect.DeepEqual(got, map[string][]string{refA: {refC}, refB: {refC}}) {
+			t.Errorf("the sources in a context: %v", got)
+		}
+		for name, got := range map[string]map[string][]string{
+			"a context without the source": reader.MemberSourcesOf("empty", "snapshot", list),
+			"an unknown context":           reader.MemberSourcesOf("unknown", "snapshot", list),
+			"a different kind":             reader.MemberSourcesOf(odd, "source", list),
+			"an empty list":                reader.MemberSourcesOf(odd, "snapshot", nil),
+		} {
+			if len(got) != 0 {
+				t.Errorf("the sources of %s: %v", name, got)
+			}
+		}
+	}
 	if batch, ok := r.(ops.TargetReader); ok {
 		if got := batch.TargetsOf([]string{refC, refA, refB, "not a reference"}); !reflect.DeepEqual(got, map[string][]string{refC: {refA, refB}}) ||
 			len(batch.TargetsOf(nil)) != 0 {
