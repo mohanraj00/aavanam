@@ -18,6 +18,7 @@ import (
 	"sync/atomic"
 
 	"github.com/mohanraj00/aavanam/backend/core/ops"
+	"github.com/mohanraj00/aavanam/backend/diagnostics"
 )
 
 type object struct {
@@ -129,12 +130,27 @@ func (s *Store) Reset() {
 }
 
 // Session returns the store for one call. A storage in memory has no deadline.
-func (s *Store) Session(context.Context) ops.Session { return session{s, &seen{}} }
+func (s *Store) Session(ctx context.Context) ops.Session {
+	work := diagnostics.WorkOf(ctx)
+	work.MeasuresLock()
+	return session{s, &seen{}, work}
+}
 
 // session reads with the read lock of the store. An update has the write lock for all of its work.
 type session struct {
 	s    *Store
 	seen *seen // the removal epoch at the start of the call
+	work *diagnostics.Work
+}
+
+// rlock takes the read lock of a store, and measures the wait if the lock is not free.
+func (v session) rlock(s *Store) {
+	if v.work != nil && !s.mu.TryRLock() {
+		defer v.work.LockWait(v.work.Now())
+		s.mu.RLock()
+	} else if v.work == nil {
+		s.mu.RLock()
+	}
 }
 
 // RemovalEpoch returns the removal epoch of the store (ops.RemovalEpoch). The session keeps it: an update
@@ -150,10 +166,12 @@ func (v session) SeeRemovalEpoch(epoch int64) { v.seen.known, v.seen.epoch = tru
 
 func (v session) Update(fn func(tx ops.Tx)) {
 	if v.s.device != nil { // the order is always the device store, then the output store
-		v.s.device.mu.RLock()
+		v.rlock(v.s.device)
 		defer v.s.device.mu.RUnlock()
 	}
+	wait := v.work.Now()
 	v.s.mu.Lock()
+	v.work.LockWait(wait)
 	defer v.s.mu.Unlock()
 	// The checks of the call read the store before this update had the lock. If an update removed content
 	// after the start of the call, the dispatch runs the call again (REL-RMV-4, LIF-GC-5).
@@ -543,9 +561,9 @@ func (t tx) PutProducerEntry(producer, log string, e ops.Entry) {
 
 func (v session) read() (view, func()) {
 	if v.s.device != nil {
-		v.s.device.mu.RLock()
+		v.rlock(v.s.device)
 	}
-	v.s.mu.RLock()
+	v.rlock(v.s)
 	return view{v.s, v.s.st}, func() {
 		v.s.mu.RUnlock()
 		if v.s.device != nil {

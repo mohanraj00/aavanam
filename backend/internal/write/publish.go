@@ -8,6 +8,7 @@ import (
 	"github.com/mohanraj00/aavanam/backend/core/envelope"
 	"github.com/mohanraj00/aavanam/backend/core/jsontext"
 	"github.com/mohanraj00/aavanam/backend/core/ops"
+	"github.com/mohanraj00/aavanam/backend/diagnostics"
 )
 
 // memberFields has the fields of a snapshot that name its members (PUB-ACT-2). `native_mappings` is last:
@@ -259,7 +260,11 @@ func Publish(c *ops.Call) envelope.Envelope {
 	}
 	decision, heads := ops.Rejected, map[string]string(nil)
 	if validate, registered := c.Store.HeadsPolicy(candidate.Policy); registered {
+		work := diagnostics.WorkOf(c.Ctx)
+		work.MeasuresDependency()
+		start := work.Now()
 		decision, heads = validate(c.Ctx, identity, receipt, activation, conditionOf(candidate)) // PUB-RCP-2, PUB-RCP-5
+		work.Dependency(start)
 	}
 	switch decision {
 	case ops.Accepted:

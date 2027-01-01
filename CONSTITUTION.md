@@ -1,6 +1,6 @@
 # Aavanam constitution
 
-Version 3, 2026-12-29.
+Version 4, 2027-01-01.
 
 This document has authority over the specification.
 
@@ -33,7 +33,7 @@ Applications own their rule languages. Aavanam does not add a rule language. It 
 
 Access control and security policy are outside the current functional scope. A capability declaration states functional availability. It is not authentication.
 
-A user store can encrypt its bytes at rest with a key that the application supplies. The application owns the key, the access control and the deletion policy. This paragraph does not permit encryption of a knowledge store.
+A user store can encrypt its content at rest with a key that the application supplies. The store can make a data key, and it keeps this data key only in a form that the key of the application protects. The application owns its key, the access control and the deletion policy. This paragraph does not permit encryption of a knowledge store.
 
 ## Principles
 
@@ -96,6 +96,10 @@ Change this constitution when the owner changes direction or evidence changes a 
 Change the governance block only with a new version of the template in `mohanraj00/.github`.
 
 ## Version log
+
+### Version 4, 2027-01-01
+
+Clarify the encryption of a user store: it encrypts its content, and it can make a data key that it keeps only in a form that the key of the application protects. No other rule changes. Encryption of a knowledge store is still not permitted. Reason: the earlier text named only the key of the application, so it was not clear if a store can make and keep a data key. With a data key, an application can change its key with no new encryption of each value.
 
 ### Version 3, 2026-12-29
 

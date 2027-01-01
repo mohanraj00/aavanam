@@ -27,6 +27,7 @@ import (
 	"github.com/mohanraj00/aavanam/backend/core/jsontext"
 	"github.com/mohanraj00/aavanam/backend/core/ops"
 	"github.com/mohanraj00/aavanam/backend/core/text"
+	"github.com/mohanraj00/aavanam/backend/diagnostics"
 )
 
 // Layout is the identity of the layout profile (DEV-PRF-1).
@@ -131,6 +132,7 @@ const removalCount = `SELECT coalesce((SELECT CAST(value AS INTEGER) FROM {d}.me
 // attachment (DEV-OUT-2), so the two stores of one directory have one count.
 func (v view) removals() int64 {
 	var count int64
+	defer v.diag.Dependency(v.diag.Now())
 	if err := v.q.QueryRowContext(v.ctx, strings.ReplaceAll(removalCount, "{d}", v.deviceSchema())).Scan(&count); err != nil {
 		ops.Raise(err)
 	}
@@ -239,6 +241,7 @@ func (v view) hasEnds() bool {
 		return true
 	}
 	var count int
+	defer v.diag.Dependency(v.diag.Now())
 	err := v.q.QueryRowContext(v.ctx, `SELECT count(*) FROM main.sqlite_master WHERE type = 'table' AND name = 'context_ends'`).Scan(&count)
 	if err != nil {
 		ops.Raise(err)
@@ -317,6 +320,9 @@ type view struct {
 	work *work
 	// walked has the last walk of a call, or nil for an update and for a check of the file.
 	walked *walked
+	// diag adds the times of the call for the observer. SQLite waits for a lock at the start of a transaction, so
+	// that start is a lock wait. A wait of a read for a lock is a part of its dependency time.
+	diag *diagnostics.Work
 }
 
 // walked is the closure of the context roots with no closure rows. A call can ask for the members many times, for
@@ -338,6 +344,7 @@ func in(query, schema string) string { return strings.ReplaceAll(query, "{s}", s
 
 // one reads one value from the first schema that has it. It tells if a schema has it.
 func (v view) one(query string, dst any, args ...any) bool {
+	defer v.diag.Dependency(v.diag.Now())
 	for _, schema := range v.s.schemas {
 		err := v.q.QueryRowContext(v.ctx, in(query, schema), args...).Scan(dst)
 		if err == nil {
@@ -356,6 +363,7 @@ func (v view) keys(query string, args ...any) []string {
 	for n, schema := range v.s.schemas {
 		parts[n] = in(query, schema)
 	}
+	defer v.diag.Dependency(v.diag.Now())
 	rows, err := v.q.QueryContext(v.ctx, `SELECT k FROM (`+strings.Join(parts, " UNION ")+`) ORDER BY k`, args...)
 	if err != nil {
 		ops.Raise(err)
@@ -380,6 +388,7 @@ func (v view) Object(ref string) (string, []byte, bool) {
 		kind []byte
 		text []byte
 	}
+	defer v.diag.Dependency(v.diag.Now())
 	for _, schema := range v.s.schemas {
 		err := v.q.QueryRowContext(v.ctx, in(`SELECT kind, canonical FROM {s}.objects WHERE ref = ?`, schema), key(ref)).
 			Scan(&row.kind, &row.text)
@@ -424,6 +433,7 @@ func (v view) DeferredRefs(digest string) []string {
 // HasSnapshot reads only the file of the store, as a store in memory does.
 func (v view) HasSnapshot(collection string) bool {
 	var n int
+	defer v.diag.Dependency(v.diag.Now())
 	err := v.q.QueryRowContext(v.ctx, `SELECT 1 FROM main.objects
 		WHERE kind = CAST('snapshot' AS BLOB) AND collection = ? LIMIT 1`,
 		[]byte(collection)).Scan(&n)
@@ -437,6 +447,7 @@ func (v view) HasSnapshot(collection string) bool {
 // `objects` has no column for the base of a layer (DEV-LAY-3), so the read uses the descriptors. Only a
 // writer store has sections (PUB-SEC-1), so no operation of a device store makes this read.
 func (v view) HasLayer(collection string) bool {
+	defer v.diag.Dependency(v.diag.Now())
 	rows, err := v.q.QueryContext(v.ctx, `SELECT canonical FROM main.objects WHERE kind = CAST('layer' AS BLOB)`)
 	if err != nil {
 		ops.Raise(err)
@@ -480,8 +491,10 @@ func (v view) ProducerEntries(string, string) []ops.Entry   { return nil }
 func (v view) Context(id string) (ops.ContextRecord, bool) {
 	var roots, capabilities []byte
 	var expires int64
-	err := v.q.QueryRowContext(v.ctx, v.ends(`SELECT x.roots, x.capabilities,
-		coalesce((SELECT e.expires FROM {e} e WHERE e.id = x.id), 0) FROM main.contexts x WHERE x.id = ?`), id).
+	query := v.ends(`SELECT x.roots, x.capabilities,
+		coalesce((SELECT e.expires FROM {e} e WHERE e.id = x.id), 0) FROM main.contexts x WHERE x.id = ?`)
+	defer v.diag.Dependency(v.diag.Now())
+	err := v.q.QueryRowContext(v.ctx, query, id).
 		Scan(&roots, &capabilities, &expires)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ops.ContextRecord{}, false
@@ -494,6 +507,7 @@ func (v view) Context(id string) (ops.ContextRecord, bool) {
 
 // strings returns the first column of a query, as strings.
 func (v view) strings(query string, args ...any) []string {
+	defer v.diag.Dependency(v.diag.Now())
 	rows, err := v.q.QueryContext(v.ctx, query, args...)
 	if err != nil {
 		ops.Raise(err)
@@ -515,6 +529,7 @@ func (v view) strings(query string, args ...any) []string {
 
 // own returns the first column of a query on the file of the store, as references.
 func (v view) own(query string, args ...any) []string {
+	defer v.diag.Dependency(v.diag.Now())
 	rows, err := v.q.QueryContext(v.ctx, query, args...)
 	if err != nil {
 		ops.Raise(err)
@@ -550,6 +565,7 @@ func (v view) EndedContexts(now int64) []string {
 
 // OwnObjects reads only the file of the store (BUN-RMV-2).
 func (v view) OwnObjects() []ops.Listed {
+	defer v.diag.Dependency(v.diag.Now())
 	rows, err := v.q.QueryContext(v.ctx, `SELECT ref, kind FROM main.objects ORDER BY ref`)
 	if err != nil {
 		ops.Raise(err)
@@ -663,6 +679,7 @@ func (v view) pairs(query string, refs []string) map[string][]byte {
 		return out
 	}
 	list := hexList(refs)
+	defer v.diag.Dependency(v.diag.Now())
 	for _, schema := range v.s.schemas {
 		rows, err := v.q.QueryContext(v.ctx, in(query, schema), list)
 		if err != nil {
@@ -798,6 +815,7 @@ func (v view) RemovalSources(string, []string) map[string][]string { return nil 
 func (v view) sourcePairs(query string, args ...any) (map[string][]string, []string) {
 	out := map[string][]string{}
 	var roots []string
+	defer v.diag.Dependency(v.diag.Now())
 	rows, err := v.q.QueryContext(v.ctx, query, args...)
 	if err != nil {
 		ops.Raise(err)
@@ -835,6 +853,7 @@ func (v view) TextCandidates(tokens, digests []string) (candidates, unindexed []
 	}
 	query := strings.ReplaceAll(`SELECT digest, id IN (SELECT rowid FROM {d}.text_index WHERE text_index MATCH ?1)
 		FROM {d}.text_docs WHERE digest IN (SELECT unhex(value) FROM json_each(?2))`, "{d}", v.deviceSchema())
+	defer v.diag.Dependency(v.diag.Now())
 	rows, err := v.q.QueryContext(v.ctx, query, `"`+strings.Join(tokens, " ")+`"`, hexList(digests))
 	if err != nil {
 		ops.Raise(err)
@@ -870,6 +889,7 @@ func (v view) PutTextTokens(digest string, tokens []string) {
 	if v.s.role != "device" || v.TextIndexed(digest) {
 		return
 	}
+	defer v.diag.Dependency(v.diag.Now())
 	result, err := v.q.ExecContext(v.ctx, `INSERT INTO main.text_docs (digest) VALUES (?)`, key(digest))
 	if err != nil {
 		ops.Raise(err)
@@ -906,6 +926,7 @@ func (v view) PutTable(digest string, columns []string, rows [][]byte) {
 		return
 	}
 	var n int
+	defer v.diag.Dependency(v.diag.Now())
 	err := v.q.QueryRowContext(v.ctx, `SELECT 1 FROM main.table_rows WHERE digest = ? LIMIT 1`, key(digest)).Scan(&n)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		ops.Raise(err)
@@ -923,6 +944,7 @@ func (v view) PutTable(digest string, columns []string, rows [][]byte) {
 
 func (v view) TableRow(digest string, index int) ([]byte, bool) {
 	var row []byte
+	defer v.diag.Dependency(v.diag.Now())
 	err := v.q.QueryRowContext(v.ctx, `SELECT row FROM main.table_rows WHERE digest = ? AND idx = ?`, key(digest), index).Scan(&row)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, false
@@ -934,6 +956,7 @@ func (v view) TableRow(digest string, index int) ([]byte, bool) {
 }
 
 func (v view) TableRows(digest string) [][]byte {
+	defer v.diag.Dependency(v.diag.Now())
 	rows, err := v.q.QueryContext(v.ctx, `SELECT row FROM main.table_rows WHERE digest = ? ORDER BY idx`, key(digest))
 	if err != nil {
 		ops.Raise(err)
@@ -965,6 +988,7 @@ const trustKey = "statement_"
 // value for the part, as a file of an earlier version of the layout (DEV-MIG-1).
 func (v view) Trust() map[string]string {
 	query := strings.ReplaceAll(`SELECT substr(key, ?), value FROM {d}.meta WHERE key IN (?, ?, ?)`, "{d}", v.deviceSchema())
+	defer v.diag.Dependency(v.diag.Now())
 	rows, err := v.q.QueryContext(v.ctx, query, len(trustKey)+1,
 		trustKey+ops.TrustRoot, trustKey+ops.TrustKeys, trustKey+ops.TrustCompromised)
 	if err != nil {
@@ -986,6 +1010,7 @@ func (v view) Trust() map[string]string {
 }
 
 func (v view) textOne(query string, dst any, args ...any) bool {
+	defer v.diag.Dependency(v.diag.Now())
 	err := v.q.QueryRowContext(v.ctx, strings.ReplaceAll(query, "{d}", v.deviceSchema()), args...).Scan(dst)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		ops.Raise(err)
@@ -995,7 +1020,10 @@ func (v view) textOne(query string, dst any, args ...any) bool {
 
 // Session returns the store for one call. The context gives the deadline of each query.
 func (s *Store) Session(ctx context.Context) ops.Session {
-	return session{view{s: s, ctx: ctx, q: s.db, walked: &walked{}}, &seen{}}
+	diag := diagnostics.WorkOf(ctx)
+	diag.MeasuresLock()
+	diag.MeasuresDependency()
+	return session{view{s: s, ctx: ctx, q: s.db, walked: &walked{}, diag: diag}, &seen{}}
 }
 
 type session struct {
@@ -1021,13 +1049,16 @@ func (v session) SeeRemovalEpoch(epoch int64) { v.seen.known, v.seen.epoch = tru
 // Update runs fn in one transaction. The transaction of the device file is BEGIN IMMEDIATE (DEV-UPD-1).
 // If fn panics, the transaction rolls back and the panic continues (BUN-UPD-6).
 func (v session) Update(fn func(tx ops.Tx)) {
+	start := v.diag.Now()
 	t, err := v.s.db.BeginTx(v.ctx, nil)
+	v.diag.LockWait(start)
 	if err != nil {
 		ops.Raise(err)
 	}
 	done := false
 	defer func() {
 		if !done {
+			defer v.diag.Dependency(v.diag.Now())
 			t.Rollback()
 		}
 	}()
@@ -1035,7 +1066,7 @@ func (v session) Update(fn func(tx ops.Tx)) {
 	// until it ends (DEV-RMV-3), and it increments the removal count of the device file in its transaction
 	// (DEV-RMV-2). Thus an update that starts after a removal reads the new count here, and the dispatch
 	// runs its call again (LIF-GC-5). This read is the first read of the transaction.
-	if v.seen.known && (view{s: v.s, ctx: v.ctx, q: t}).removals() != v.seen.epoch {
+	if v.seen.known && (view{s: v.s, ctx: v.ctx, q: t, diag: v.diag}).removals() != v.seen.epoch {
 		ops.Raise(ops.ErrRemoved)
 	}
 	state := &work{}
@@ -1044,13 +1075,16 @@ func (v session) Update(fn func(tx ops.Tx)) {
 			step()
 		}
 	}()
-	work := view{s: v.s, ctx: v.ctx, q: t, pending: map[string]tableHead{}, work: state}
+	work := view{s: v.s, ctx: v.ctx, q: t, pending: map[string]tableHead{}, work: state, diag: v.diag}
 	if v.s.role == "device" {
 		fn(deviceTx{tx{work}})
 	} else {
 		fn(tx{work})
 	}
-	if err := t.Commit(); err != nil {
+	start = v.diag.Now()
+	err = t.Commit()
+	v.diag.Dependency(start)
+	if err != nil {
 		ops.Raise(err)
 	}
 	done = true
@@ -1069,6 +1103,7 @@ type tx struct{ view }
 type deviceTx struct{ tx }
 
 func (t tx) exec(query string, args ...any) {
+	defer t.diag.Dependency(t.diag.Now())
 	if _, err := t.q.ExecContext(t.ctx, query, args...); err != nil {
 		ops.Raise(err)
 	}
@@ -1158,6 +1193,7 @@ func (t tx) PutProducerEntry(string, string, ops.Entry) { ops.Raise(errNoCatalog
 // store (BUN-IMP-2). Thus a root with closure rows has all of them.
 func (t tx) PutContext(id string, record ops.ContextRecord) {
 	// One query gives the roots with no closure row, so a context with many roots makes one read.
+	start := t.diag.Now()
 	rows, err := t.q.QueryContext(t.ctx, `SELECT DISTINCT value FROM json_each(?)
 		WHERE NOT EXISTS (SELECT 1 FROM main.closures WHERE root = unhex(value))`, hexList(record.Roots))
 	if err != nil {
@@ -1174,6 +1210,7 @@ func (t tx) PutContext(id string, record ops.ContextRecord) {
 	}
 	err = rows.Err()
 	rows.Close()
+	t.diag.Dependency(start)
 	if err != nil {
 		ops.Raise(err)
 	}
@@ -1235,13 +1272,18 @@ func (t tx) DeleteBlobs(digests []string) {
 		k := key(digest)
 		if t.s.role == "device" {
 			var id int64
+			start := t.diag.Now()
 			err := t.q.QueryRowContext(t.ctx, `SELECT id FROM main.text_docs WHERE digest = ?`, k).Scan(&id)
+			t.diag.Dependency(start)
 			if err != nil && !errors.Is(err, sql.ErrNoRows) {
 				ops.Raise(err)
 			}
 			if err == nil {
 				var data []byte
-				if err := t.q.QueryRowContext(t.ctx, `SELECT data FROM main.payloads WHERE digest = ?`, k).Scan(&data); err != nil {
+				start := t.diag.Now()
+				err := t.q.QueryRowContext(t.ctx, `SELECT data FROM main.payloads WHERE digest = ?`, k).Scan(&data)
+				t.diag.Dependency(start)
+				if err != nil {
 					ops.Raise(fmt.Errorf("the text index has the digest %s, and the store cannot read its bytes: %w", digest, err))
 				}
 				t.exec(`INSERT INTO main.text_index (text_index, rowid, tokens) VALUES ('delete', ?, ?)`, id,
@@ -1258,6 +1300,7 @@ func (t tx) DeleteBlobs(digests []string) {
 
 // ImportRoots returns each root of each `imports` row (ops.ImportLog, BUN-RMV-4).
 func (t deviceTx) ImportRoots() []string {
+	defer t.diag.Dependency(t.diag.Now())
 	rows, err := t.q.QueryContext(t.ctx, `SELECT roots FROM main.imports ORDER BY seq`)
 	if err != nil {
 		ops.Raise(err)
@@ -1300,12 +1343,14 @@ func (t deviceTx) Output() (ops.Reader, bool) {
 	if out == nil {
 		return nil, false
 	}
+	start := t.diag.Now()
 	held, err := out.db.BeginTx(t.ctx, nil)
+	t.diag.LockWait(start)
 	if err != nil {
 		ops.Raise(err)
 	}
 	t.work.finish = append(t.work.finish, func() { held.Rollback() })
-	return view{s: out, ctx: t.ctx, q: held}, true
+	return view{s: out, ctx: t.ctx, q: held, diag: t.diag}, true
 }
 
 // ActiveSet reads the `meta` row `active_set` (ops.ActiveSetReader, DEV-SET-1). A file with no such row has

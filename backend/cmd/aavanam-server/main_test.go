@@ -417,3 +417,30 @@ func TestDeclaredProfiles(t *testing.T) {
 		t.Error("a profile that the service does not have gave no error")
 	}
 }
+
+// With --diagnostics, the service writes one JSON line for each layer of a call, and then the counts.
+func TestDiagnosticsOption(t *testing.T) {
+	var log bytes.Buffer
+	o := options1(t, "--storage", "mem", "--diagnostics")
+	finish := observe(o, &log)
+	s, err := start(context.Background(), o, memstore.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	post(t, http.DefaultClient, s.ReadURL+"/v1/op/read?zqmarker", `{"context":"zqmarker"}`)
+	s.stop()
+	finish()
+	lines := strings.Split(strings.TrimSpace(log.String()), "\n")
+	if len(lines) != 3 || !strings.Contains(lines[0], `"layer":"operation","operation":"read"`) ||
+		!strings.Contains(lines[1], `"layer":"request","operation":"read"`) || !strings.Contains(lines[2], `"delivered":2,"dropped":0,"failed":0`) ||
+		strings.Contains(log.String(), "zqmarker") {
+		t.Errorf("the log is %s", log.String())
+	}
+
+	log.Reset()
+	o = options1(t, "--storage", "mem")
+	observe(o, &log)()
+	if o.observer != nil || log.Len() != 0 {
+		t.Errorf("no --diagnostics gives an observer or %q", log.String())
+	}
+}
