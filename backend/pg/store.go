@@ -404,15 +404,18 @@ func (v view) Members(context string) []string {
 		ORDER BY c.member`, []byte(context))
 }
 
-// MembersOf returns each reference of a list that IsMember gives, in one statement (ops.SelectiveReader).
+// MembersOf returns each reference of a list that IsMember gives, in one statement (ops.SelectiveReader). The
+// statement finds each reference in the primary key of closures. OFFSET 0 keeps the subqueries apart: a join
+// can read the full table for each call when its statistics are old, for example after a large import.
 func (v view) MembersOf(context string, refs []string) map[string]bool {
 	out := map[string]bool{}
 	if len(refs) == 0 {
 		return out
 	}
-	for _, ref := range v.refs(`SELECT DISTINCT c.member FROM contexts x CROSS JOIN LATERAL unnest(x.roots) AS r(root)
-		JOIN closures c ON c.root = r.root WHERE x.id = $1 AND c.member = ANY($2::bytea[])
-		AND (x.gone IS NULL OR c.member <> ALL(x.gone))`, []byte(context), keys(refs)) {
+	for _, ref := range v.refs(`SELECT m.ref FROM contexts x CROSS JOIN LATERAL unnest($2::bytea[]) AS m(ref)
+		WHERE x.id = $1 AND (x.gone IS NULL OR m.ref <> ALL(x.gone))
+		AND EXISTS (SELECT 1 FROM unnest(x.roots) AS r(root) WHERE EXISTS (
+			SELECT 1 FROM closures c WHERE c.root = r.root AND c.member = m.ref OFFSET 0) OFFSET 0)`, []byte(context), keys(refs)) {
 		out[ref] = true
 	}
 	return out

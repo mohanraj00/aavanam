@@ -304,6 +304,134 @@ func TestHashedTermsWindows(t *testing.T) {
 	}
 }
 
+// listed is a storage in memory with the reads of lists of PostgreSQL. It counts the reads.
+type listed struct {
+	ops.Storage
+	hidden map[string]bool // the digests whose bytes are absent
+	single *int            // the reads of one object or one payload
+	lists  *int
+}
+
+type listedSession struct {
+	ops.Session
+	listed
+}
+
+func (l listed) Session(ctx context.Context) ops.Session {
+	return listedSession{l.Storage.Session(ctx), l}
+}
+
+func (l listedSession) Targets(ref string) []string {
+	*l.single++
+	return l.Session.Targets(ref)
+}
+
+func (l listedSession) Blob(digest string) ([]byte, bool) {
+	*l.single++
+	return l.blob(digest)
+}
+
+func (l listedSession) blob(digest string) ([]byte, bool) {
+	if l.hidden[digest] {
+		return nil, false
+	}
+	return l.Session.Blob(digest)
+}
+
+func (l listedSession) HasDeferred(ref string) bool {
+	*l.single++
+	return l.Session.HasDeferred(ref)
+}
+
+func (l listedSession) Closure(root string) []string {
+	*l.lists++
+	return ops.Sorted(ops.ClosureIn(l.Session, []string{root}))
+}
+
+func (l listedSession) TargetsOf(refs []string) map[string][]string {
+	*l.lists++
+	out := map[string][]string{}
+	for _, ref := range refs {
+		if targets := l.Session.Targets(ref); len(targets) > 0 {
+			out[ref] = targets
+		}
+	}
+	return out
+}
+
+func (l listedSession) Objects(refs []string) map[string][]byte {
+	out := map[string][]byte{}
+	for _, ref := range refs {
+		if _, text, ok := l.Session.Object(ref); ok {
+			out[ref] = text
+		}
+	}
+	return out
+}
+
+func (l listedSession) Blobs(digests []string) map[string][]byte {
+	*l.lists++
+	out := map[string][]byte{}
+	for _, digest := range digests {
+		if data, ok := l.blob(digest); ok {
+			out[digest] = data
+		}
+	}
+	return out
+}
+
+func (l listedSession) Deferred(refs []string) map[string]bool {
+	*l.lists++
+	out := map[string]bool{}
+	for _, ref := range refs {
+		if l.Session.HasDeferred(ref) {
+			out[ref] = true
+		}
+	}
+	return out
+}
+
+// A search with the method `aavanam/hashed-terms/v1` reads the references and the texts in lists, so the number of
+// its reads does not grow with the number of the units. It gives the same result as a storage without lists.
+func TestHashedTermsReadsInLists(t *testing.T) {
+	reads := map[int]int{}
+	for _, count := range []int{20, 200} {
+		b := newBench(t)
+		set := b.put(nil, object{"kind": "binding-set"})[0]
+		var units []string
+		for n := range count {
+			data := []byte(fmt.Sprintf("maps %d", n))
+			if n%3 == 0 {
+				data = append(data, " atlases"...)
+			}
+			note := b.put([][]byte{data}, object{"kind": "artifact", "artifact_type": "note",
+				"payload": object{"digest": jsontext.Digest(data), "media_type": "text/plain", "size": len(data)}})[0]
+			units = append(units, b.put(nil, object{"kind": "knowledge-unit", "logical_id": fmt.Sprintf("unit-%03d", n), "binding_set": set, "narratives": []string{note}})[0])
+			b.hidden[jsontext.Digest(data)] = n == 7
+		}
+		slices.Sort(units)
+		snapshot := b.put(nil, object{"kind": "snapshot", "collection": "c", "units": units})[0]
+		index := b.put(nil, object{"kind": "retrieval-index", "snapshot": snapshot, "method": kinds.HashedTerms, "parameters": object{"dimensions": 65536}})[0]
+		request := object{"context": b.context(index), "index": index, "query": "maps atlases"}
+		want := rows(b.call("semantic_search", request))
+
+		storage := listed{b.metered.Storage, b.hidden, new(int), new(int)}
+		registry := ops.NewRegistry()
+		Register(registry)
+		b.store = ops.New(ops.Writer, storage, registry)
+		b.store.Profiles = kinds.Profiles{kinds.IndexProfile: true}
+		if got := rows(b.call("semantic_search", request)); got != want || !strings.Contains(got, "payload_missing") {
+			t.Fatalf("%d units:\n got  %.500s\n want %.500s", count, got, want)
+		}
+		if reads[count] = *storage.single + *storage.lists; *storage.lists < 3 {
+			t.Fatalf("%d units: %d reads of lists", count, *storage.lists)
+		}
+	}
+	if reads[20] != reads[200] || reads[200] > 12 {
+		t.Errorf("semantic_search made %d reads for 20 units and %d for 200, want the same small number", reads[20], reads[200])
+	}
+}
+
 // counting is a storage that counts the reads of one payload.
 type counting struct {
 	ops.Storage

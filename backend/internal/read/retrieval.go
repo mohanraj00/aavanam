@@ -60,54 +60,100 @@ func Buckets(data []byte, dimensions uint32) []uint32 {
 // (IDX-MTH-3, IDX-MTH-4). The texts are the payloads of each artifact with a text media type in the closure
 // of the item that are members of the read context (IDX-SRC-10). If the bytes of a text are not available, the item
 // has no bucket set, and its value is false (IDX-SRC-4, BUN-IMP-12). The buckets of an object are its own and the
-// buckets of its references. One walk keeps them in a memo, so a part that many closures share gives its buckets one
-// time. A reference is a digest of its descriptor, so the references have no cycle.
+// buckets of its references. The walk visits each object one time and keeps its buckets, so a part that many closures
+// share gives its buckets one time. A reference is a digest of its descriptor, so the references have no cycle.
 func unitBuckets(c *ops.Call, units []string, dimensions uint32, isMember func(ref string) bool) map[string]bucketSet {
-	memo := map[string]bucketSet{}
+	// The kept `refs` of the object (KND-DEP-2). The closure of an item keeps the references of a removed
+	// object, so the texts of an item do not change after a removal or after a later `put` (REL-RMV-8).
+	targets := c.TargetsUnder(units)
 	edges := map[string][]string{}
+	var order []string // each object after its references
+	placed := map[string]bool{}
 	for _, unit := range units {
 		stack := []string{unit}
 		for len(stack) > 0 {
-			checkContext(c) // the union of the sets of shared texts does no storage read
+			checkContext(c) // the walk of a part that the storage gave in one list does no storage read
 			ref := stack[len(stack)-1]
-			if _, done := memo[ref]; done {
-				stack = stack[:len(stack)-1]
-				continue
-			}
 			if _, walked := edges[ref]; !walked {
-				// The kept `refs` of the object (KND-DEP-2). The closure of an item keeps the references of a
-				// removed object, so the texts of an item do not change after a removal or after a later `put`
-				// (REL-RMV-8).
-				edges[ref] = append([]string{}, c.S.Targets(ref)...)
+				edges[ref] = targets(ref)
 				for _, target := range edges[ref] {
-					if _, done := memo[target]; !done {
+					if !placed[target] {
 						stack = append(stack, target)
 					}
 				}
 				continue
 			}
 			stack = stack[:len(stack)-1]
-			parts := make([]bucketSet, 0, len(edges[ref])+1)
-			for _, target := range edges[ref] {
-				parts = append(parts, memo[target])
+			if !placed[ref] {
+				placed[ref] = true
+				order = append(order, ref)
 			}
-			desc, _ := c.Descriptor(ref)
-			if payload, ok := check.PayloadOf(desc, "payload"); ok && check.Kind(desc) == "artifact" && text.IsTextMedia(payload.MediaType) && isMember(ref) {
-				own := bucketSet{ok: true}
-				if data, ok := c.Blob(payload.Digest, ref); ok {
-					own.set = map[uint32]struct{}{}
-					for _, bucket := range Buckets(data, dimensions) {
-						own.set[bucket] = struct{}{}
-					}
-				} else {
-					own.ok = false
-				}
-				parts = append(parts, own)
-			}
-			memo[ref] = union(parts)
 		}
 	}
-	return memo
+	own := textBuckets(c, order, dimensions, isMember)
+	sets := make(map[string]bucketSet, len(order))
+	for _, ref := range order {
+		checkContext(c)
+		parts := make([]bucketSet, 0, len(edges[ref])+1)
+		for _, target := range edges[ref] {
+			parts = append(parts, sets[target])
+		}
+		if set, isText := own[ref]; isText {
+			parts = append(parts, set)
+		}
+		sets[ref] = union(parts)
+	}
+	return sets
+}
+
+// textBuckets returns the bucket set of each text of a list of objects: the artifacts with a text media type
+// that are members of the read context. One read gives the bytes of a group of texts.
+func textBuckets(c *ops.Call, refs []string, dimensions uint32, isMember func(ref string) bool) map[string]bucketSet {
+	type source struct {
+		ref     string
+		payload check.Payload
+	}
+	var texts []source
+	var names []string
+	for _, ref := range refs {
+		checkContext(c)
+		desc, _ := c.Descriptor(ref)
+		if payload, ok := check.PayloadOf(desc, "payload"); ok && check.Kind(desc) == "artifact" && text.IsTextMedia(payload.MediaType) && isMember(ref) {
+			texts, names = append(texts, source{ref, payload}), append(names, ref)
+		}
+	}
+	out := make(map[string]bucketSet, len(texts))
+	deferred := c.Deferred(names)
+	for len(texts) > 0 {
+		var digests []string
+		size := int64(0)
+		for _, x := range texts {
+			if len(digests) > 0 && size+x.payload.Size > ops.ReadBytes {
+				break
+			}
+			size += x.payload.Size
+			digests = append(digests, x.payload.Digest)
+		}
+		blobs := c.Blobs(digests)
+		for _, x := range texts[:len(digests)] {
+			checkContext(c)
+			data, ok := blobs[x.payload.Digest]
+			if ok {
+				data, ok = c.Checked(data, x.ref, deferred[x.ref])
+			}
+			if !ok {
+				out[x.ref] = bucketSet{}
+				continue
+			}
+			set := map[uint32]struct{}{}
+			for _, bucket := range Buckets(data, dimensions) {
+				set[bucket] = struct{}{}
+			}
+			out[x.ref] = bucketSet{set: set, ok: true}
+		}
+		texts = texts[len(digests):]
+	}
+	return out
 }
 
 // bucketSet is the bucket set of the closure of an object. It is not ok if the bytes of a text of the closure
