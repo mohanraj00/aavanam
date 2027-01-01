@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"math/rand/v2"
+	"runtime"
 	"slices"
 	"sort"
 	"strings"
@@ -497,6 +498,62 @@ func TestHashedTermsKeepsNoAbsentText(t *testing.T) {
 	}
 	expect(one, "forests", "0=1 1=1 2=1") // each term has the one bucket of this index (IDX-MTH-4)
 	expect(large, "forests", "")
+}
+
+// Units that share one large text share its bucket set. A search does not make a list of each unit for each bucket if the
+// store cannot keep that list. The scores stay the same (IDX-MTH-5, IDX-DEF-5).
+func TestHashedTermsWithASharedLargeText(t *testing.T) {
+	const count = 1100
+	b := newBench(t)
+	var data []byte
+	for n := range 8000 {
+		data = fmt.Appendf(data, "w%d ", n)
+	}
+	listBytes := uint64(4 * count * len(Buckets(data, 65536)))
+	if listBytes/16 <= ops.MemoLimit {
+		t.Fatalf("the list of %d bytes is not larger than the limit", listBytes)
+	}
+	set := b.put(nil, object{"kind": "binding-set"})[0]
+	text := func(data []byte) string {
+		return b.put([][]byte{data}, object{"kind": "artifact", "artifact_type": "note",
+			"payload": object{"digest": jsontext.Digest(data), "media_type": "text/plain", "size": len(data)}})[0]
+	}
+	shared, other := text(data), text([]byte("w1"))
+	var units []string
+	for n := range count {
+		note := shared
+		if n == 0 {
+			note = other
+		}
+		units = append(units, b.put(nil, object{"kind": "knowledge-unit", "logical_id": fmt.Sprintf("unit-%04d", n), "binding_set": set, "narratives": []string{note}})[0])
+	}
+	slices.Sort(units)
+	snapshot := b.put(nil, object{"kind": "snapshot", "collection": "c", "units": units})[0]
+	index := b.put(nil, object{"kind": "retrieval-index", "snapshot": snapshot, "method": kinds.HashedTerms, "parameters": object{"dimensions": 65536}})[0]
+	opened := b.context(index)
+	for range 2 {
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+		out := b.call("semantic_search", object{"context": opened, "index": index, "query": "w1 w2"})
+		runtime.ReadMemStats(&after)
+		if got := after.TotalAlloc - before.TotalAlloc; got >= listBytes {
+			t.Errorf("the search allocated %d bytes, and the list alone has %d", got, listBytes)
+		}
+		if out.Status != "ok" || len(out.Items) != count {
+			t.Fatalf("the search: %s, %d items", out.Status, len(out.Items))
+		}
+		for n, i := range out.Items { // the unit with one of the two terms has the lowest score, so it is the last
+			want := 2.0
+			if n == count-1 {
+				want = 1
+			}
+			for _, f := range i.Fields {
+				if f.Key == "score" && f.Val.Num != want {
+					t.Fatalf("item %d: score %v, want %v", n, f.Val.Num, want)
+				}
+			}
+		}
+	}
 }
 
 // A unit that a layer replaces is not a candidate (IDX-SRC-10), so its absent text gives no item. The position of each
