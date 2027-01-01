@@ -390,7 +390,7 @@ func (s *search) terms() ([]envelope.Item, bool) {
 			values[position]++
 		}
 	}
-	for _, item := range list.large {
+	for _, item := range list.sets {
 		checkContext(s.c)
 		for _, bucket := range wanted {
 			if _, has := item.set[bucket]; has {
@@ -415,7 +415,7 @@ type termList struct {
 	ends    []int
 	items   []int32
 	absent  []string  // the items with no score (IDX-SRC-4), in ascending order
-	large   []itemSet // the set of each item, in place of the lists, if the lists are larger than the limit
+	sets    []itemSet // the set of each item, in place of the lists, if the store cannot keep the lists
 }
 
 // itemSet is the position and the bucket set of an item. Items with the same text can share one set.
@@ -424,9 +424,10 @@ type itemSet struct {
 	set      map[uint32]struct{}
 }
 
-// cost returns the cost of a list for ReadContext.Memo: a number of references, each with a string header of 16 bytes.
-func (l *termList) cost(items int) int {
-	return (4*items + 12*len(l.buckets)) / 16
+// listCost returns the cost of a list for ReadContext.Memo: a number of references, each with a string header of
+// 16 bytes.
+func listCost(items, buckets int) int {
+	return (4*items + 12*buckets) / 16
 }
 
 func (l *termList) itemsOf(bucket uint32) []int32 {
@@ -448,10 +449,10 @@ func (s *search) termList() *termList {
 	name := fmt.Sprintf("terms %d %s", s.dimensions, s.snapshot)
 	return s.rc.Memo(name, func() (any, int) {
 		list := s.makeTermList()
-		if len(list.absent) > 0 || len(list.large) > 0 {
+		if len(list.absent) > 0 || len(list.sets) > 0 {
 			return list, -1 // the store does not keep it
 		}
-		return list, list.cost(len(list.items))
+		return list, listCost(len(list.items), len(list.buckets))
 	}).(*termList)
 }
 
@@ -473,7 +474,6 @@ func (s *search) makeTermList() *termList {
 	}
 	list := &termList{}
 	sets := unitBuckets(s.c, units, uint32(s.dimensions), isMember)
-	next := make([]int, s.dimensions) // the number of the items of each bucket, then the next free place
 	total := 0
 	for _, unit := range units {
 		checkContext(s.c)
@@ -481,10 +481,24 @@ func (s *search) makeTermList() *termList {
 			list.absent = append(list.absent, unit) // IDX-SRC-4: no score from a part of the texts
 			continue
 		}
+		total += len(sets[unit].set)
+	}
+	if len(list.absent) > 0 || listCost(total, min(total, s.dimensions)) > ops.MemoLimit {
+		// The store cannot keep the lists, so this search does not make them. Items can share one set, and then the
+		// lists are much larger than the sets.
+		for n, unit := range units {
+			if sets[unit].ok {
+				list.sets = append(list.sets, itemSet{positions[n], sets[unit].set})
+			}
+		}
+		return list
+	}
+	next := make([]int, s.dimensions) // the number of the items of each bucket, then the next free place
+	for _, unit := range units {
+		checkContext(s.c)
 		for bucket := range sets[unit].set {
 			next[bucket]++
 		}
-		total += len(sets[unit].set)
 	}
 	end := 0
 	for bucket, count := range next {
@@ -494,24 +508,12 @@ func (s *search) makeTermList() *termList {
 			list.buckets, list.ends = append(list.buckets, uint32(bucket)), append(list.ends, end)
 		}
 	}
-	if list.cost(total) > ops.MemoLimit {
-		// Items can share one set, so the lists can be much larger than the sets. The store cannot keep such lists.
-		large := &termList{absent: list.absent}
-		for n, unit := range units {
-			if sets[unit].ok {
-				large.large = append(large.large, itemSet{positions[n], sets[unit].set})
-			}
-		}
-		return large
-	}
 	list.items = make([]int32, total)
 	for n, unit := range units {
 		checkContext(s.c)
-		if sets[unit].ok {
-			for bucket := range sets[unit].set {
-				list.items[next[bucket]] = positions[n]
-				next[bucket]++
-			}
+		for bucket := range sets[unit].set {
+			list.items[next[bucket]] = positions[n]
+			next[bucket]++
 		}
 	}
 	return list
