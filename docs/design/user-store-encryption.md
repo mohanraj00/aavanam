@@ -36,6 +36,7 @@ A key is visible, so an application must use neutral keys. USR-ERS-9 already pro
 | A deleted row, a changed state, a changed counter or a removed cleanup mark | Does not find it |
 | A person with the earlier `AK` and an older copy of the file, after a change of `AK` | Does not stop a read of the later content. A restore into a new store stops it |
 | An older copy of all the files | Does not find it |
+| The file of a different store in the place of the file | The open fails, because each store has its own key (USR-SEA-3). With one key for the two stores, it does not find it |
 
 ## The method
 
@@ -184,7 +185,7 @@ These are the answers of the author. The security review of the first answers ga
 7. With an open reader, the checkpoint is busy and `cleanup` stays `pending`. After a stop, the mark is still there. The section "The erase" gives the test and its limits.
 8. Different inputs give different values of `S`, except for a collision of HMAC-SHA-256. Thus each file key encrypts one input, also if one file ID has two states. The restore gives no byte of the body before the two checks pass. This is an argument and not a proof. A person with knowledge of cryptography must confirm it.
 9. SQLite gets only sealed content. An error, a log or a diagnostic of an implementation can still have plain content, and the memory of the process has it. Each implementation needs a test that looks for a known text in all files, errors and logs.
-10. `wrap_aad` has the `store_id`, so a `wrapped` does not open for a different store. But one leaked `AK` opens each store that uses it. One `AK` for each store is better.
+10. `wrap_aad` has the `store_id`, so a `wrapped` does not open for a different store. But `store_id` comes from the same file, so a full file of a different store with the same `AK` opens in the place of the first file. Also, one leaked `AK` opens each store that uses it. Thus USR-SEA-3 requires a different `AK` for each store. The security review of the implementation (#377) gave this finding.
 
 ## Accepted decisions
 

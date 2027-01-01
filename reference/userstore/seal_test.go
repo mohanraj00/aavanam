@@ -373,6 +373,33 @@ func TestAContentOfADifferentStore(t *testing.T) { // USR-SEA-4
 	}
 }
 
+// Each store has its own key, so the file of a different store does not open in its place (USR-SEA-3, USR-SEA-5).
+func TestTheFileOfADifferentStore(t *testing.T) {
+	path, f, s := createSealed(t)
+	want(t, call(t, s, "user_commit", commit(acquire(t, s), "r", "none", []object{write("k", 0, value)}, nil)), "ok")
+	f.Close()
+	other := filepath.Join(t.TempDir(), "other.sqlite")
+	made, err := Create(other, Options{Key: otherKey})
+	if err != nil {
+		t.Fatal(err)
+	}
+	made.Close()
+	own, err := os.ReadFile(other)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(path, other); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Open(other, Options{Key: otherKey}); !errors.Is(err, ErrKey) {
+		t.Fatalf("the open of the file of a different store gives %v", err)
+	}
+	if err := os.WriteFile(other, own, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	openSealed(t, other, otherKey)
+}
+
 func TestTheSealLimit(t *testing.T) { // USR-SEA-4
 	path, f, s := createSealed(t)
 	grant := acquire(t, s)

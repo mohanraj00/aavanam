@@ -62,7 +62,8 @@ var ErrKey = errors.New("the key does not agree with the user store")
 type Options struct {
 	// Key is the key of the application, with KeySize bytes. At Create, a key selects the sealed form, and nil selects
 	// the plain form. Each Open of a sealed store needs the key. Make it with a secure random source, or derive it from a
-	// strong secret (USR-SEA-3). The store keeps its own copy.
+	// strong secret, and use a different key for each store: with one key for two stores, the file of one store opens in
+	// the place of the other (USR-SEA-3). The store keeps its own copy.
 	Key []byte
 }
 
@@ -244,6 +245,7 @@ func (f *File) Close() error {
 }
 
 // ChangeKey protects the data key of a sealed store with a different key of the application. The content does not change.
+// No other store can have the new key (USR-SEA-3).
 // A person who has the earlier key and an earlier copy of the file can still open the content, also content that the store
 // seals after the change. If a different person can have the earlier key, make a new store (USR-SEA-3).
 func (f *File) ChangeKey(ctx context.Context, key []byte) error {

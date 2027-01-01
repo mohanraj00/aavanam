@@ -139,7 +139,8 @@ def in_order(sources: list) -> str:
 class UserStore:
     """One user store in one SQLite file (USR-PRF-4). `create=False` refuses a file that does not exist.
 
-    A `key` of 32 bytes selects the sealed form at the create, and each later open needs it (USR-SEA-1, USR-SEA-3). The
+    A `key` of 32 bytes selects the sealed form at the create, and each later open needs it (USR-SEA-1, USR-SEA-3). Use
+    a different key for each store: with one key, the file of one store opens in the place of the other. The
     cipher of this reference is for the conformance vectors only (_user_seal.py)."""
 
     def __init__(self, path: str = ':memory:', *, create: bool = True, debug: bool = False, key: bytes | None = None):
