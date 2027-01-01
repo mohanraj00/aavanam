@@ -328,6 +328,15 @@ type SelectiveReader interface {
 	SourcesOf(kind string, refs []string) map[string][]string
 }
 
+// KindSourceReader is an optional part of a Reader: the sources of one kind in the content of a read context, in one
+// read. Without it, an operation reads the sources of the full store and then selects those of the context.
+type KindSourceReader interface {
+	// MemberSourcesOf returns, for each reference of the list, the objects of one kind that are in the content of the
+	// read context, as IsMember decides, and whose `refs` have the reference. A reference with no such object is not
+	// in the result.
+	MemberSourcesOf(context, kind string, refs []string) map[string][]string
+}
+
 // TargetReader is an optional part of a Reader: the `refs` of a list of objects in one read. Without it, an
 // operation makes one read for each object.
 type TargetReader interface {
