@@ -96,3 +96,33 @@ cd reference && go run ./bench/observer -out "$BENCH_WORK/observer-device"
 CAUTION: The run with `AAVANAM_PG_DSN` removes each row of that database.
 
 The requests to the backend go over HTTP on the loopback address, so each request has two events. The calls of the device store are in the process.
+
+### Measured result
+
+One run for each store on 2027-01-01: commit `79fc7e6601629a6587c228aebad8b205c5d61809`, a cloud container with 4 vCPU, PostgreSQL 17.12, and 3 rounds of 9 operations. A round has 1,000 calls of each operation and 100 exports. [Issue #347](https://github.com/mohanraj00/aavanam/issues/347) has the plan and the full result.
+
+| Store | Comparisons | Met the target | Missed |
+|---|---:|---:|---:|
+| Device store, in the process | 27 | 19 | 8 |
+| Backend, in memory, over HTTP | 27 | 26 | 1 |
+| Backend, PostgreSQL, over HTTP | 27 | 25 | 2 |
+
+Each call gave its expected result, and no event was lost. These are the misses, with the p95 in microseconds:
+
+| Store | Round | Operation | `off` | `on` | `on` / `off` | `control` / `off` |
+|---|---:|---|---:|---:|---:|---:|
+| Device | 1 | `open_context` | 496.4 | 548.9 | 1.106 | 0.967 |
+| Device | 1 | `read_row` | 252.5 | 306.2 | 1.213 | 1.087 |
+| Device | 1 | `read_refused` | 159.0 | 178.1 | 1.120 | 1.024 |
+| Device | 2 | `open_context` | 375.6 | 394.7 | 1.051 | 0.999 |
+| Device | 2 | `read_64KiB` | 801.0 | 884.7 | 1.104 | 1.004 |
+| Device | 2 | `read_refused` | 156.1 | 172.8 | 1.106 | 1.001 |
+| Device | 3 | `read_64KiB` | 836.7 | 931.0 | 1.113 | 1.047 |
+| Device | 3 | `read_refused` | 148.6 | 164.9 | 1.109 | 1.007 |
+| In memory | 1 | `query_data` | 21789.8 | 22982.0 | 1.055 | 1.054 |
+| PostgreSQL | 2 | `open_context` | 2514.1 | 2644.0 | 1.052 | 1.047 |
+| PostgreSQL | 2 | `read_row` | 1048.7 | 1126.5 | 1.074 | 1.025 |
+
+Thus the target is not met for the short calls of the device store. The observer adds about 10 to 50 microseconds to the median of these calls. The device calls of some milliseconds or more met the target. A different test ran on the machine for some seconds during the device run, and its effect is not known.
+
+A second trial sent requests to the backend at a fixed rate of 10/s, 100/s and 300/s. Two lanes with no observer differed by more than 5% in 5 of 15 comparisons. So that trial cannot show an effect of 5%.
