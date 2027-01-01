@@ -1256,6 +1256,8 @@ user/commit-two
 user/commit-unknown-grant
 user/erase-affects-committed
 user/erase-and-write
+user/erase-cleanup
+user/erase-cleanup-lost
 user/erase-commit-retry
 user/erase-current
 user/erase-decision-before

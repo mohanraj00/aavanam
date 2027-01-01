@@ -166,13 +166,16 @@ func TestAStoreOpensOnlyItsOwnForm(t *testing.T) { // USR-ISO-3
 	}
 }
 
-func TestAKeyNeverGivesAPlainStore(t *testing.T) { // #366
+func TestAKeyNeverGivesAPlainStore(t *testing.T) { // USR-SEA-5
 	path, f, _ := create(t)
 	f.Close()
 	before := read(t, path)
-	for _, key := range [][]byte{{}, make([]byte, 32)} {
+	for _, key := range [][]byte{{}, make([]byte, 31), make([]byte, 32)} {
 		if _, err := Open(path, Options{Key: key}); !errors.Is(err, ErrKey) {
 			t.Fatalf("the open of a plain store with a key gives %v", err)
+		}
+		if len(key) == KeySize {
+			continue
 		}
 		absent := path + "-new"
 		if _, err := Create(absent, Options{Key: key}); !errors.Is(err, ErrKey) {
@@ -394,8 +397,29 @@ func TestProcess(t *testing.T) {
 	if path == "" {
 		t.Skip("only a different test starts this")
 	}
-	f, s := open(t, path)
+	var o Options
+	if key := os.Getenv("USERSTORE_KEY"); key != "" {
+		o.Key = []byte(key)
+	}
+	f, err := Open(path, o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { f.Close() })
+	s := &user.Store{Storage: f, Debug: true}
 	switch role {
+	case "stop-key":
+		f.use.Lock()
+		f.run(context.Background(), `BEGIN IMMEDIATE`, func(x *tx) {
+			changed, err := wrap([]byte(arg), x.data.key, x.head)
+			raise(err)
+			x.exec(`UPDATE seal SET wrapped = ?`, changed.wrapped)
+			x.exec(`PRAGMA cache_size = 1`)
+			x.exec(`PRAGMA cache_spill = 1`)
+			x.exec(`CREATE TABLE filler (v BLOB)`)
+			x.exec(`INSERT INTO filler VALUES (zeroblob(9000000))`) // the change goes to the file before the commit
+			os.Exit(9)
+		})
 	case "stop":
 		grant, place, _ := strings.Cut(arg, " ")
 		s.Storage = stopping{f, place}

@@ -121,10 +121,29 @@ type Tx interface {
 	SetHead(Head)
 	// PutRevision writes a revision in the place of the revision with the same key and number, if there is one.
 	PutRevision(Revision)
-	// PutRequest writes a request in the place of the request with the same key, if there is one.
+	// PutRequest writes a request in the place of the request with the same key, if there is one. An intent and a receipt
+	// do not change after their first write, other than at an erase.
 	PutRequest(Request)
 	AddErase(Erase)
 }
+
+// Sealing is a Tx that can keep the content in a sealed form (USR-SEA-1). Seals tells if the data key can make `count` more
+// seals (USR-SEA-4). State gives the number and the state of a revision or of a request and reads no content, so it also
+// works if the check of the content fails.
+type Sealing interface {
+	Seals(count int64) bool
+	State(s Source) (number int64, state string, has bool)
+}
+
+// The values of the field `cleanup` (USR-SEA-7).
+const (
+	Complete = "complete"
+	Pending  = "pending"
+)
+
+// Cleaner is a Tx that knows if bytes of a committed erase can still be in the files of the store. For a Tx that is not a
+// Cleaner, the field `cleanup` is `pending`, because nothing shows that the bytes are not there.
+type Cleaner interface{ Cleanup() string }
 
 // Storage is the stored form of one user store.
 type Storage interface {

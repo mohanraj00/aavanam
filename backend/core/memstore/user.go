@@ -89,6 +89,9 @@ func (s *User) Fingerprint() string {
 // userTx is one transaction. The caller has the lock of the store.
 type userTx struct{ s *User }
 
+// Cleanup is `complete`, because this storage has no file (USR-SEA-7).
+func (t userTx) Cleanup() string { return user.Complete }
+
 func (t userTx) Head() user.Head { return t.s.head }
 
 func (t userTx) SetHead(h user.Head) {

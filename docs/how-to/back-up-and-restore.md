@@ -127,6 +127,8 @@ An erase removes the content of a key from the live rows (USR-ERS-3). It does no
 - **Each earlier backup, each archive of the write-ahead log and each replica that is late.** They keep the content for as long as they exist. Set a maximum age that agrees with the deletion policy of the application.
 - **Storage that PostgreSQL did not use again.** An erase makes new row versions. The old versions stay in the files of the tables until a vacuum removes them, and their bytes can stay until PostgreSQL uses the space again. `VACUUM FULL` writes the tables again with no old version, and it stops each access to them while it runs. The deleted files can still be on the disk. Encryption of the disk is the protection for these bytes.
 
+The store cannot see when these bytes are gone. Thus the field `cleanup` of `user_info` and `user_commit` is `pending` after the first erase of a store, and it stays `pending`, also after a vacuum (USR-SEA-7).
+
 After a restore of a database that has user stores, do these steps before an application uses it:
 
 1. Stop each process that has a grant of the earlier database. The restored rows can have the same grant (USR-WRT-5).

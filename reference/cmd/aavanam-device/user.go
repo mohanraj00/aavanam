@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 
@@ -18,7 +19,11 @@ func newDriver(dir string, core *conformance.Core) *conformance.UserDriver {
 	return &conformance.UserDriver{
 		Core: core,
 		New: func() (conformance.UserBacking, error) {
-			made, err := userstore.Create(path, userstore.Options{})
+			var options userstore.Options
+			if os.Getenv("AAVANAM_USER_FORM") == "sealed" { // the same vectors on the sealed form (USR-SEA-1)
+				options.Key = bytes.Repeat([]byte("k"), userstore.KeySize)
+			}
+			made, err := userstore.Create(path, options)
 			if err != nil {
 				return nil, err
 			}
