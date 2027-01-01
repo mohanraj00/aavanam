@@ -1,0 +1,9 @@
+{"erases":1,"format":"aavanam-user-backup-body/v1","generation":{"id":"new","number":8},"last_number":2,"requests":3,"revisions":4,"sequence":10,"store_id":"store-a"}
+{"key":"note","revision":1,"state":"erased"}
+{"key":"note","request":"r2","revision":2,"sources":[],"state":"live","type":"sample/text/v1","value":"Yg=="}
+{"key":"note","revision":3,"state":"erased"}
+{"key":"note","revision":4,"state":"erased"}
+{"number":1,"request":"r1","state":"erased"}
+{"intent":{"affects":["note"],"input":"Yg==","sources":[],"type":"sample/request/v1"},"number":2,"receipt":{"decision":"ZG9uZQ==","erases":[],"generation":{"id":"g1","number":1},"sequence":4,"sources":[],"type":"sample/decision/v1","writes":[{"key":"note","revision":2}]},"request":"r2","state":"committed"}
+{"number":null,"request":"r3","state":"erased"}
+{"generation":{"id":"g1","number":1},"key":"note","revision":1,"sequence":9}

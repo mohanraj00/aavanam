@@ -184,6 +184,39 @@ for n in range(10):
         item = self.open().call('user_commit', commit(grant, 'r2', [('n', 0, 'new')], [('k', 1)]))['items'][0]
         self.assertEqual((item['status'], item['repeated'], item['receipt']['sequence']), ('ok', True, 2))
 
+    def test_a_stop_in_a_large_commit_leaves_the_state_before_it(self):  # USR-CMT-8
+        # The commit is larger than the page cache of SQLite, so the stop leaves a rollback journal to apply.
+        store = self.open()
+        grant = store.call('user_acquire', {'life': 600})['grant']
+        self.assertEqual(codes(store.call('user_commit', commit(grant, 'r1', [('k', 0, 'old')]))), [])
+        before = store.fingerprint()
+        store.close()
+        body = ("s = UserStore(path)\nreal = s.db\nclass Stop:\n    def __getattr__(self, name):\n        return getattr(real, name)\n"
+                "    def execute(self, sql, *a):\n        if sql == 'COMMIT':\n            os._exit(9)\n        return real.execute(sql, *a)\n"
+                "s.db = Stop()\ns.call('user_commit', t.commit(arg, 'r2', [('k', 1, 'x' * 9_000_000), ('n', 0, 'x' * 9_000_000)]))\nprint('not stopped')")
+        run = program(body, self.path, grant)
+        self.assertEqual((run.communicate()[0], run.returncode), ('', 9))
+        self.assertTrue(Path(self.path + '-journal').stat().st_size)
+        self.assertGreater(Path(self.path).stat().st_size, 9_000_000)
+        again = self.open()
+        self.assertEqual(again.fingerprint(), before)
+        again.close()
+
+    def test_a_refused_open_leaves_a_journal(self):  # USR-ISO-3
+        other = self.path + '-other'
+        db = sqlite3.connect(other, isolation_level=None)
+        for statement in ('PRAGMA user_version = 7', 'CREATE TABLE notes (v BLOB)', 'INSERT INTO notes VALUES (zeroblob(9000000))',
+                          'BEGIN', 'UPDATE notes SET v = randomblob(9000000)'):
+            db.execute(statement)
+        stopped = other + '-stopped'  # the files of a process that stopped here
+        files = {stopped + end: Path(other + end).read_bytes() for end in ('', '-journal')}
+        db.close()
+        for name, content in files.items():
+            Path(name).write_bytes(content)
+        with self.assertRaises(WrongStore):
+            UserStore(stopped)
+        self.assertEqual({name: Path(name).read_bytes() for name in files}, files)
+
     def test_a_clock_that_goes_back(self):  # USR-WRT-5
         store = self.open()
         base = store.clock

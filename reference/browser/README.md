@@ -16,7 +16,9 @@ The reader is a device store of document 11 with no local output store (BUN-IMP-
 
 `put`, `create_snapshot`, `create_candidate` and `publish` give `read_only_store` (BUN-IMP-6). Each other operation of the base profile gives `unsupported_operation`: for example the locks, `export` and `evidence`. A device store has one local output store, so the reader is not a complete device store. It does not declare the layout profile `aavanam/device-sqlite/v1` (DEV-LAY-1).
 
-The file `passing.txt` names the conformance vectors that the reader passes. The browser job of CI runs them in headless Chrome. Each listed vector has a step on the device store.
+The folder also has a user store of document 28, the profile `aavanam/user-store/v1`. It is a separate store with a separate file and separate operations (see [User stores](#user-stores)).
+
+The file `passing.txt` names the conformance vectors that the reader passes. The browser job of CI runs them in headless Chrome. Each listed vector has a step on the device store or on the user store.
 
 The vectors `migration/device-read-only-*` and `migration/output-read-only-*` are not in the list. Each one opens a device store from the stored form of an earlier release, the two SQLite files of DEV-LAY-1, in read-only mode (DEV-RO-1). The reader has no such stored form, so its driver gives `restored: false` for `restore`, and the store cannot get to read-only mode.
 
@@ -51,6 +53,25 @@ await reader.remove('person-b');
 - One tab at a time can open a store. A second open of the same store fails.
 - The reader makes no network call, and it has no signing key. The application gets the bytes of each bundle and gives them to `call`.
 
+## User stores
+
+`open` with the profile `aavanam/user-store/v1` opens a named user store in place of a device store:
+
+```js
+await reader.open('user-a', { profiles: ['aavanam/user-store/v1'] });
+const { grant } = await reader.call('user-a', 'user_acquire', { life: 60 });
+await reader.call('user-a', 'user_commit', {
+  grant, request: 'req-1', intent: 'none', type: 'sample/decision/v1', decision: '', sources: [], erases: [],
+  writes: [{ key: 'home-branch', expected: 0, type: 'sample/text/v1', value: btoa('north'), sources: [] }],
+});
+```
+
+- The first `open` of a name makes the store with its role, and the role does not change. An `open` of the same name with a different role fails.
+- A user store declares no other profile (USR-PRF-1).
+- One tab at a time can open the store, as for a device store. Thus a second tab cannot add an intent at the same time. A grant stays in the store after the tab closes: it ends at its release or at the end of its life (USR-WRT-5).
+- An erase removes the content from the SQLite file. The browser controls the storage below OPFS, so the reader makes no claim for a copy that the browser or the disk keeps (USR-ERS-9).
+- The reader does not encrypt the store. `open` has the option `key` for a sealed form (#367). This version refuses each key, so a call with a key never gives a plain store.
+
 ## Security
 
 - Each bundle comes from a source that the application does not control. The reader applies each check of the device store before a write. It parses each JSON text with its own parser. Each object that it makes has no prototype, so a key such as `__proto__` is a plain member.
@@ -66,6 +87,7 @@ await reader.remove('person-b');
 | `src/worker.mjs`, `src/opfs.mjs` | The Worker, and the named stores on OPFS (VFS `opfs-sahpool`) |
 | `src/store.mjs`, `src/imports.mjs`, `src/reads.mjs` | The device store: contexts, import and reads |
 | `src/signed.mjs`, `src/activeset.mjs` | The signed bundle profile (trust state, statement checks) and the active set |
+| `src/user.mjs` | The user store (document 28) |
 | `src/gc.mjs` | `gc_collect` of a device store with no local output store |
 | `src/jsontext.mjs`, `src/sha.mjs`, `src/ed25519.mjs` | JSON form checks and the canonical form, SHA-256, and the Ed25519 check |
 | `src/descriptors.mjs`, `src/kinds.mjs`, `src/common.mjs` | The descriptor checks, the kind table, envelopes and request checks |

@@ -37,11 +37,20 @@ async function pool(name) {
   return p;
 }
 
-// Open the device file of a named store. A second open of the same store in a second tab fails, because the
+// The file of a device store and the file of a user store. A named store has one of them (USR-ISO-3).
+export const DEVICE_FILE = '/device.sqlite';
+export const USER_FILE = '/user.sqlite';
+
+// Open the file of a named store. A named store with the other file is an error, and it does not change. A second open of the same store in a second tab fails, because the
 // VFS has exclusive access to its files.
-export async function open(name) {
+export async function open(name, file = DEVICE_FILE) {
   const p = await pool(name);
-  const db = new p.OpfsSAHPoolDb('/device.sqlite');
+  const other = file === DEVICE_FILE ? USER_FILE : DEVICE_FILE;
+  if (p.getFileNames().includes(other)) {
+    p.pauseVfs(); // it releases the OPFS handles
+    throw new Error(`the store ${name} has a different role`);
+  }
+  const db = new p.OpfsSAHPoolDb(file);
   db.exec('PRAGMA secure_delete = ON'); // a deleted row leaves no bytes in a free page
   return new WasmConnection(db);
 }

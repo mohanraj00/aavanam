@@ -1,0 +1,9 @@
+{"erases":1,"format":"aavanam-user-backup-body/v1","generation":{"id":"new","number":2},"last_number":2,"requests":3,"revisions":4,"sequence":7,"store_id":"store-a"}
+{"key":"note","revision":1,"state":"erased"}
+{"key":"note","revision":2,"state":"erased"}
+{"key":"note","revision":3,"state":"erased"}
+{"key":"note","revision":4,"state":"erased"}
+{"number":1,"request":"r1","state":"erased"}
+{"number":2,"request":"r2","state":"erased"}
+{"number":null,"request":"r3","state":"erased"}
+{"generation":{"id":"g1","number":1},"key":"note","revision":3,"sequence":6}

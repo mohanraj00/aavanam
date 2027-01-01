@@ -86,7 +86,7 @@ A refusal is a JSON object `{"service": "write-service/v1", "refused": <reason>,
 | `descriptor_not_permitted` | 403 | A `put` request has a snapshot or a layer descriptor |
 | `mixed_collections` | 403 | The snapshot and the layer descriptors of the bundle of an `import` name two or more collections |
 | `removed_object` | 403 | A descriptor of a `put` or of the bundle of an `import` has the reference of a removal record of the store |
-| `rate_limited` | 429 | The writer has more calls than its rate (see "The rate of a writer"). The service does not read the body, and it closes the connection |
+| `rate_limited` | 429 | The writer has more calls than its rate (see "The rate of a writer"). The service does not use the body. It sends the response, drops a body of at most 16 MiB, and closes the connection |
 | `peer_not_permitted` | none | The user ID or the group ID of the peer process is not the ID of the writer. The service closes the connection with no response |
 | `unknown_target` | 403 | The snapshot or the candidate of the call is not in the job file |
 | `collection_absent` | 400 | A `create_snapshot` request has no collection name |
@@ -99,7 +99,7 @@ A refusal is a JSON object `{"service": "write-service/v1", "refused": <reason>,
 | `removals_unavailable` | 502 | The service could not read the removal records of the store. The service did not send the `put` or the `import` |
 | `store_unavailable` | 502 | The write socket did not give a full response. The store can have the write. Read the store to check |
 
-The service does not read the full body of a call with the reason `unknown_path`, `method_not_allowed`, `length_required`, `request_timeout`, `body_too_large` or `rate_limited`. It sends the response with the header `Connection: close`, and then it closes the connection. Thus the bytes of a body never run as the next request. A client that still sends its body at that time can get a write error before it reads the response. After each other refusal in the table with an HTTP status, the connection stays open.
+The service does not read the full body of a call with the reason `unknown_path`, `method_not_allowed`, `length_required`, `request_timeout`, `body_too_large` or `rate_limited`. It sends the response with the header `Connection: close`, it drops a body of at most 16 MiB, and then it closes the connection. Thus the bytes of a body never run as the next request, and a client that sends its body late can read the response. The service closes the connection at once if the body is larger than 16 MiB, if the request has no valid `Content-Length`, or after `request_timeout`. A client that still sends its body at that time can get a write error before it reads the response. After each other refusal in the table with an HTTP status, the connection stays open.
 
 A duplicate key is refused because two JSON readers can read two different values for it.
 

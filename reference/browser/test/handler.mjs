@@ -1,8 +1,10 @@
 // The commands of the line protocol of a conformance driver (conformance/README.md), for the browser reader.
+// With the user store profile, the handler has one user store with the name `user` and no other store (USR-PRF-1).
 // The reader is a device store with no local output store, so a call on the store `output` gives
 // `unsupported_operation`. The page of the headless browser and the Node.js driver use this module.
 
-import { Store } from '../src/index.mjs';
+import { Store, UserStore } from '../src/index.mjs';
+import { USER_PROFILE } from '../src/kinds.mjs';
 import { envelope, reason } from '../src/common.mjs';
 import { parse } from '../src/jsontext.mjs';
 import { rawForm } from '../src/imports.mjs';
@@ -32,7 +34,10 @@ export class Handler {
     if (old) await this.drop(old.db);
     const db = await this.open();
     try {
-      this.store = new Store(db, { profiles: this.profiles });
+      if (this.profiles.includes(USER_PROFILE)) {
+        if (this.profiles.length > 1) throw new Error('a user store declares no other profile (USR-PRF-1)');
+        this.store = new UserStore(db);
+      } else this.store = new Store(db, { profiles: this.profiles });
     } catch (e) {
       await this.drop(db);
       throw e;
@@ -53,7 +58,8 @@ export class Handler {
         await this.renew();
         return { ok: true };
       case 'call': {
-        if (message.store !== 'device') {
+        if ((message.store === 'user') !== (this.store instanceof UserStore)) throw new Error(`no store ${message.store} with this profile`);
+        if (!['device', 'user'].includes(message.store)) {
           return { result: envelope(message.op, 'unsupported', [reason('unsupported_operation')], []) };
         }
         const request = Object.hasOwn(message, 'raw') ? fromB64(message.raw) : message.request;
@@ -62,7 +68,7 @@ export class Handler {
       case 'raw_bundle':
         return { raw: toB64(rawForm(message.bundle)) };
       case 'fingerprint':
-        return { fingerprint: message.store === 'device' ? this.store.fingerprint() : '' };
+        return { fingerprint: ['device', 'user'].includes(message.store) ? this.store.fingerprint() : '' };
       case 'accept':
       case 'gate':
         return { ok: true };

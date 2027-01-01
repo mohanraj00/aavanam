@@ -16,6 +16,9 @@ import {
 
 const { has } = d;
 
+// The `user_version` of the file of a user store (user.mjs). The file of a device store has 0.
+export const USER_FORM = 28101;
+
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS objects (ref TEXT PRIMARY KEY, kind TEXT NOT NULL, descriptor TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS edges (source TEXT NOT NULL, target TEXT NOT NULL, PRIMARY KEY (source, target));
@@ -47,7 +50,7 @@ const SKEW_POLICIES = ['reject', 'permit'];
 // The operations that write to a store, refused on a device store (BUN-IMP-6)
 const WRITES = ['put', 'create_snapshot', 'create_candidate', 'publish'];
 // The operations of document 11 and 20 that a store has. The reader implements only a part of them (README).
-const OPERATIONS = ['put', 'get', 'read', 'read_many', 'evidence', 'observations', 'compare', 'execution_inputs', 'build_inputs',
+export const OPERATIONS = ['put', 'get', 'read', 'read_many', 'evidence', 'observations', 'compare', 'execution_inputs', 'build_inputs',
   'export', 'import', 'declare_statement_root', 'rotate_statement_keys', 'query_data', 'search', 'search_text',
   'semantic_search', 'context_bundle', 'coverage', 'impact', 'create_snapshot', 'create_candidate', 'publish',
   'publications', 'snapshot_changes', 'item_history', 'list_items', 'remove', 'removals', 'activate_set', 'active_set',
@@ -78,6 +81,7 @@ export class Store {
     if (profiles.includes(SIGNED_PROFILE) && !operations.declare_statement_root) {
       throw new Error('this build of the reader has no signed bundle profile (signed.mjs)');
     }
+    if (db.get('PRAGMA user_version')[0] === USER_FORM) throw new Error('the file is a user store (USR-ISO-3)');
     this.db = db;
     this.profiles = [...profiles];
     this.capabilities = { ...CAPABILITIES };

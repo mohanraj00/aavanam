@@ -208,6 +208,15 @@ class BackendAdapterTest(unittest.TestCase):
         mixed.reset()
         self.assertEqual(mixed.local['writer'].profiles, ())
 
+    def test_the_user_store_profile_goes_to_the_device_driver_only(self):  # USR-PRF-1
+        profile = 'aavanam/user-store/v1'
+        adapter = self.adapter('http')
+        adapter.declare([profile])
+        self.assertEqual(adapter.call('user_info', {}, store='user')['state']['profiles'], [profile])
+        self.assertEqual(adapter.call('put', {})['state']['profiles'], [])
+        adapter.reset()
+        self.assertEqual(adapter.call('get', {}, store='device')['state']['profiles'], [])
+
     def test_profile_operations_are_the_profile_rows(self):
         cs = runner.check_spec
         base = cs.operations()
