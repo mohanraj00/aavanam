@@ -5,6 +5,9 @@
 // of the database, and the command `restore` replaces its schema, so the DSN must name a database for tests only. The storage `mem` is the Go core on a
 // storage in memory. The storage `null` refuses each call.
 //
+// With the storage `pg` or `mem`, the driver has a user store (document 28) after `declare` of its profile. In PostgreSQL,
+// this store is in the schema aavanam_user of the same database.
+//
 // With the storage `pg` or `mem`, the driver also has the network read binding of the writer store
 // (document 22) on a port of the loopback address. Its first line gives the address as `read_url`.
 //
@@ -16,6 +19,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"net"
@@ -30,6 +34,7 @@ import (
 	"github.com/mohanraj00/aavanam/backend/conformance"
 	"github.com/mohanraj00/aavanam/backend/core/memstore"
 	"github.com/mohanraj00/aavanam/backend/pg"
+	"github.com/mohanraj00/aavanam/backend/userpg"
 )
 
 // load replaces the content of the test database with the statements of a dump: the schema and the rows
@@ -93,6 +98,37 @@ func stored(dsn string, database **pg.Store) func(path string) (map[string]confo
 	}
 }
 
+// userName is the name of the user store of the driver in the database.
+const userName = "aavanam-conform"
+
+func openUsers(dsn string) (*userpg.Database, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	return userpg.Open(ctx, dsn)
+}
+
+// usersOn returns the driver with a user store in the database. The driver removes only the user store with its own name.
+func usersOn(database *userpg.Database, core *conformance.Core) *conformance.UserDriver {
+	return &conformance.UserDriver{Core: core,
+		New: func() (conformance.UserBacking, error) {
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			store, err := database.Create(ctx, userName)
+			if err != nil {
+				return nil, err
+			}
+			return store, nil
+		},
+		Drop: func() error {
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			if err := database.Delete(ctx, userName); err != nil && !errors.Is(err, userpg.ErrNoStore) {
+				return err
+			}
+			return nil
+		}}
+}
+
 func main() {
 	fallback := os.Getenv("AAVANAM_STORAGE")
 	if fallback == "" {
@@ -104,6 +140,7 @@ func main() {
 	debug := os.Getenv("AAVANAM_DEBUG") != ""
 	var store conformance.Store
 	var core *conformance.Core
+	var users *conformance.UserDriver
 	switch *storage {
 	case "null":
 		store = conformance.Null{}
@@ -112,6 +149,8 @@ func main() {
 			device := memstore.New()
 			return map[string]conformance.Backing{"writer": memstore.New(), "device": device, "output": device.Output()}, nil
 		}}
+		users = &conformance.UserDriver{Core: core, Drop: func() error { return nil },
+			New: func() (conformance.UserBacking, error) { return memstore.NewUser(), nil }}
 	case "pg":
 		dsn := os.Getenv("AAVANAM_PG_DSN")
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -128,12 +167,19 @@ func main() {
 			return map[string]conformance.Backing{"writer": database}, database.Truncate(ctx)
 		}}
 		core.Stored = stored(dsn, &database)
+		userDatabase, err := openUsers(dsn)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "aavanam-conform:", err)
+			os.Exit(2)
+		}
+		defer userDatabase.Close()
+		users = usersOn(userDatabase, core)
 	default:
 		fmt.Fprintf(os.Stderr, "aavanam-conform: unknown storage %q\n", *storage)
 		os.Exit(2)
 	}
-	if core != nil {
-		store = core
+	if users != nil {
+		store = users
 	}
 	if err := store.Reset(); err != nil {
 		fmt.Fprintln(os.Stderr, "aavanam-conform:", err)

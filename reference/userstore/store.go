@@ -20,8 +20,6 @@ import (
 
 	_ "modernc.org/sqlite" // the driver
 
-	"github.com/mohanraj00/aavanam/backend/core/canon"
-	"github.com/mohanraj00/aavanam/backend/core/jsontext"
 	"github.com/mohanraj00/aavanam/backend/core/ops"
 	"github.com/mohanraj00/aavanam/backend/core/user"
 )
@@ -314,7 +312,7 @@ func revisionOf(scan func(...any)) user.Revision {
 	var kind, value []byte
 	var sources, request sql.NullString
 	scan(&r.Key, &r.Number, &r.State, &kind, &value, &sources, &request)
-	r.Sources, r.Request = sourcesOf(sources), request.String
+	r.Sources, r.Request = user.DecodeSources(sources.String), request.String
 	if r.State != user.Erased {
 		r.Type, r.Value = string(loaded(kind)), loaded(value)
 	}
@@ -354,7 +352,7 @@ func (t *tx) PutRevision(r user.Revision) {
 	t.exec(`INSERT INTO revisions (key, revision, state, type, value, sources, request) VALUES (?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (key, revision) DO UPDATE SET state = excluded.state, type = excluded.type, value = excluded.value,
 		sources = excluded.sources, request = excluded.request`,
-		r.Key, r.Number, r.State, when(live, stored([]byte(r.Type))), when(live, stored(r.Value)), when(live, sourcesText(r.Sources)), when(live, r.Request))
+		r.Key, r.Number, r.State, when(live, stored([]byte(r.Type))), when(live, stored(r.Value)), when(live, user.EncodeSources(r.Sources)), when(live, r.Request))
 }
 
 // The requests
@@ -374,13 +372,13 @@ func requestOf(scan func(...any)) user.Request {
 	r.Number = number.Int64
 	if intentType != nil {
 		i.Type, i.Input = string(loaded(intentType)), loaded(input)
-		i.Affects, i.Sources = ops.Strings(parsed(affects)), sourcesOf(intentSources)
+		i.Affects, i.Sources = user.DecodeTexts(affects.String), user.DecodeSources(intentSources.String)
 		r.Intent = &i
 	}
 	if kind != nil {
 		x.Type, x.Decision = string(loaded(kind)), loaded(decision)
-		x.Sources, x.Sequence = sourcesOf(sources), sequence.Int64
-		x.Writes, x.Erases, x.Generation = changesOf(writes), changesOf(erases), generationOf(generation)
+		x.Sources, x.Sequence = user.DecodeSources(sources.String), sequence.Int64
+		x.Writes, x.Erases, x.Generation = user.DecodeChanges(writes.String), user.DecodeChanges(erases.String), user.DecodeGeneration(generation.String)
 		r.Receipt = &x
 	}
 	return r
@@ -430,9 +428,9 @@ func (t *tx) PutRequest(r user.Request) {
 		decision = excluded.decision, sources = excluded.sources, writes = excluded.writes, erases = excluded.erases,
 		sequence = excluded.sequence, generation = excluded.generation`,
 		r.Key, when(r.Number != 0, r.Number), r.State, when(asked, stored([]byte(i.Type))), when(asked, stored(i.Input)),
-		when(asked, text(jsontext.Strings(i.Affects))), when(asked, sourcesText(i.Sources)), when(decided, stored([]byte(x.Type))), when(decided, stored(x.Decision)),
-		when(decided, sourcesText(x.Sources)), when(decided, changesText(x.Writes)), when(decided, changesText(x.Erases)),
-		when(decided, x.Sequence), when(decided, generationText(x.Generation)))
+		when(asked, user.EncodeTexts(i.Affects)), when(asked, user.EncodeSources(i.Sources)), when(decided, stored([]byte(x.Type))), when(decided, stored(x.Decision)),
+		when(decided, user.EncodeSources(x.Sources)), when(decided, user.EncodeChanges(x.Writes)), when(decided, user.EncodeChanges(x.Erases)),
+		when(decided, x.Sequence), when(decided, user.EncodeGeneration(x.Generation)))
 }
 
 // The erase
@@ -443,7 +441,7 @@ func (t *tx) Erases(after int64) []user.Erase {
 		var e user.Erase
 		var generation sql.NullString
 		scan(&e.Sequence, &e.Position, &e.Key, &e.Revision, &generation)
-		e.Generation = generationOf(generation)
+		e.Generation = user.DecodeGeneration(generation.String)
 		out = append(out, e)
 		return true
 	}, `SELECT sequence, position, key, revision, generation FROM erases WHERE sequence > ? ORDER BY sequence, position`, after)
@@ -452,7 +450,7 @@ func (t *tx) Erases(after int64) []user.Erase {
 
 func (t *tx) AddErase(e user.Erase) {
 	t.exec(`INSERT INTO erases (sequence, position, key, revision, generation) VALUES (?, ?, ?, ?, ?)`, e.Sequence, e.Position, e.Key,
-		e.Revision, generationText(e.Generation))
+		e.Revision, user.EncodeGeneration(e.Generation))
 }
 
 func (t *tx) Each(revision func(user.Revision), request func(user.Request)) {
@@ -471,7 +469,7 @@ func (t *tx) LiveLinks(revision func(user.Revision), request func(user.Request))
 		r := user.Revision{State: user.Live}
 		var sources sql.NullString
 		scan(&r.Key, &r.Number, &sources, &r.Request)
-		r.Sources = sourcesOf(sources)
+		r.Sources = user.DecodeSources(sources.String)
 		revision(r)
 		return true
 	}, `SELECT key, revision, sources, request FROM revisions WHERE state = 'live'`)
@@ -480,10 +478,10 @@ func (t *tx) LiveLinks(revision func(user.Revision), request func(user.Request))
 		var affects, intentSources, sources, writes sql.NullString
 		scan(&r.Key, &r.State, &affects, &intentSources, &sources, &writes)
 		if affects.Valid {
-			r.Intent = &user.Intent{Affects: ops.Strings(parsed(affects)), Sources: sourcesOf(intentSources)}
+			r.Intent = &user.Intent{Affects: user.DecodeTexts(affects.String), Sources: user.DecodeSources(intentSources.String)}
 		}
 		if sources.Valid {
-			r.Receipt = &user.Receipt{Sources: sourcesOf(sources), Writes: changesOf(writes)}
+			r.Receipt = &user.Receipt{Sources: user.DecodeSources(sources.String), Writes: user.DecodeChanges(writes.String)}
 		}
 		request(r)
 		return true
@@ -498,75 +496,4 @@ func when(has bool, value any) any {
 		return value
 	}
 	return nil
-}
-
-func text(v jsontext.Value) string { return string(canon.Canonical(v)) }
-
-func parsed(column sql.NullString) jsontext.Value {
-	if !column.Valid {
-		return jsontext.Value{}
-	}
-	v, err := jsontext.Parse([]byte(column.String), jsontext.Strict)
-	if err != nil {
-		ops.Raise(fmt.Errorf("a JSON column of the user store: %w", err))
-	}
-	return v
-}
-
-func integer(v jsontext.Value) int64 {
-	n, _ := v.Int()
-	return n
-}
-
-func sourcesText(list []user.Source) string {
-	out := make([]jsontext.Value, len(list))
-	for i, s := range list {
-		if s.Request != "" {
-			out[i] = jsontext.O(jsontext.M("request", jsontext.S(s.Request)))
-		} else {
-			out[i] = jsontext.O(jsontext.M("key", jsontext.S(s.Key)), jsontext.M("revision", jsontext.N(float64(s.Revision))))
-		}
-	}
-	return text(jsontext.A(out))
-}
-
-func sourcesOf(column sql.NullString) []user.Source {
-	list := parsed(column).Arr
-	out := make([]user.Source, len(list))
-	for i, v := range list {
-		key, _ := v.Get("key")
-		revision, _ := v.Get("revision")
-		request, _ := v.Get("request")
-		out[i] = user.Source{Key: key.Str, Revision: integer(revision), Request: request.Str}
-	}
-	return out
-}
-
-// changesText has the key and the expected revision of each entry: the new revision minus 1.
-func changesText(list []user.Change) string {
-	out := make([]jsontext.Value, len(list))
-	for i, c := range list {
-		out[i] = jsontext.A([]jsontext.Value{jsontext.S(c.Key), jsontext.N(float64(c.Revision - 1))})
-	}
-	return text(jsontext.A(out))
-}
-
-func changesOf(column sql.NullString) []user.Change {
-	list := parsed(column).Arr
-	out := make([]user.Change, len(list))
-	for i, v := range list {
-		out[i] = user.Change{Key: v.Arr[0].Str, Revision: integer(v.Arr[1]) + 1}
-	}
-	return out
-}
-
-func generationText(g user.Generation) string {
-	return text(jsontext.O(jsontext.M("number", jsontext.N(float64(g.Number))), jsontext.M("id", jsontext.S(g.ID))))
-}
-
-func generationOf(column sql.NullString) user.Generation {
-	v := parsed(column)
-	number, _ := v.Get("number")
-	id, _ := v.Get("id")
-	return user.Generation{Number: integer(number), ID: id.Str}
 }

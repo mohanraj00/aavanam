@@ -9,6 +9,7 @@ The production backend is a Go service over PostgreSQL. The device store is a SQ
 - `backend/`: the Go module `github.com/mohanraj00/aavanam/backend`.
   - `core/`: the storage-neutral logic. `jsontext` (strict JSON reader), `canon` (RFC 8785 and digests), `kinds` (the kind registry of document 02), `check` (STS-MAL-3), `envelope` (document 03), `ops` (the dispatch of the operation table), `read`, `text`, `transfer` and `write` (the operations), `memstore` (a storage in memory, for tests only).
   - `pg/`: the PostgreSQL storage and its schema migrations.
+  - `userpg/`: the PostgreSQL storage of user stores (document 28), in its own schema `aavanam_user`.
   - `api/`: the network read binding (section 5).
   - `cmd/aavanam-server/`: the service. `cmd/aavanam-conform/`: the conformance driver (section 6).
   - `bench/`: the budget generator and measurement (section 7).
@@ -21,7 +22,7 @@ The production backend is a Go service over PostgreSQL. The device store is a SQ
   - `modernc.org/sqlite` in `reference/`. A SQLite driver in Go with FTS5 included. It needs no cgo, so a device build can cross-compile.
   - `golang.org/x/text` in `backend/`, only the package `unicode/norm`. `core/check` uses it for the NFC check of ADP-SEL-4. The standard library has no normalization tables. The PostgreSQL driver already needs this module.
 - No JSON or RFC 8785 library. The standard `encoding/json` decoder changes a lone surrogate escape and invalid UTF-8 into U+FFFD, and it accepts a duplicate key. These changes hide `malformed_json`, `duplicate_key` and `non_ijson_value` (STS-MAL-3 step 1). Thus `core/jsontext` is a strict reader with an explicit stack and no recursion, as `src/aavanam/jsontext.py` is.
-- CI runs PostgreSQL as a GitHub Actions service container, `postgres:17` or `postgres:18` pinned by digest, with a health check. The job of version 17 has all the checks. The job of version 18 has the tests of `backend/pg` and the listed vectors. The jobs read `AAVANAM_PG_DSN`. A local run uses the same image in Docker.
+- CI runs PostgreSQL as a GitHub Actions service container, `postgres:17` or `postgres:18` pinned by digest, with a health check. The job of version 17 has all the checks. The job of version 18 has the tests of `backend/pg` and of `backend/userpg` and the listed vectors. The jobs read `AAVANAM_PG_DSN`. A local run uses the same image in Docker.
 
 ## 2. Schema
 
