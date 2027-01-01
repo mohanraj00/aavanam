@@ -40,7 +40,29 @@ The measures ran in one process with no other load, on a container with 4 CPUs, 
 | 1 decimal; 8 decimal | 73 ms, 610,000; 471 ms, 4,180,000 | 45 ms, 310,000; 212 ms, 1,780,000 |
 | 1 date; 8 date | 53 ms, 230,000; 271 ms, 1,070,000 | 30 ms, 150,000; 102 ms, 430,000 |
 
-The other cases of this group have no measure yet.
+### Results of 2027-01-01, retrieval
+
+The conditions are the same as for the filters. Each p50 and p95 is from the calls after a first call in the same context.
+
+**Hashed-terms sets and matches: fixed.** Each search made the bucket set of each text again. Now the store keeps a list of the items of each bucket for the context, in the limit of `ReadContext.Memo`. Each text has words from a vocabulary of 20,000, and one text in ten matches. The request has `limit` 10. Each value is from 10 calls.
+
+| Texts; words for each text | In memory, before: p50, allocated bytes | In memory, after | PostgreSQL, before: p50, allocated bytes | PostgreSQL, after |
+|---|---|---|---|---|
+| 100; 50 | 2.5 ms, 1.2 MiB | 0.03 ms, 13 KiB | 10.1 ms, 1.6 MiB | 1.0 ms, 23 KiB |
+| 1,000; 50 | 34.6 ms, 12.1 MiB | 0.09 ms, 49 KiB | 51.9 ms, 16.8 MiB | 1.9 ms, 143 KiB |
+| 10,000; 50 | 348 ms, 121 MiB | 1.0 ms, 372 KiB | 507 ms, 169 MiB | 7.9 ms, 1.3 MiB |
+| 1,000; 500 | 306 ms, 131 MiB | 0.09 ms, 57 KiB | 317 ms, 139 MiB | 1.6 ms, 176 KiB |
+
+- The first search in a context has the same work as before: 496 ms in memory and 720 ms on PostgreSQL for 10,000 texts of 50 words.
+- The store does not keep the list if a text is absent, or if the list is larger than the limit of 8 MiB. Each search then has the work of a first search.
+
+**Full member list: no change.** Only the first call in a context has this work. With 100 texts and 100, 10,000 and 50,000 unrelated members, the first search takes 6, 39 and 220 ms in memory, and 14, 119 and 609 ms on PostgreSQL. This time includes the check of each member (CTX-CHK-4), which the specification requires. The p50 of a later search did not increase with the number of members.
+
+**One copy of the base closure for each index: no change.** On PostgreSQL, a base of 10,000 units with 0, 1, 4 and 16 indexes gives 10,007, 20,010, 50,019 and 170,055 rows, and 2.0, 3.8, 9.5 and 32.1 MiB. The first open takes 90, 160, 431 and 1,256 ms. A later open with the same roots takes 2 ms. The member list takes 8, 14, 25 and 47 ms, one time for each context. One member check takes less than 0.1 ms in each cell. The cost is thus 1.9 MiB and about 70 ms, one time for each index of a base of this size. The device store has no measure.
+
+**Set of replaced objects: no change.** With 1 to 10,000 replaced units, a check of an index root after the first check takes less than 0.001 ms in memory and less than 0.1 ms on PostgreSQL. The check of the context makes the set before the first search, so this measure does not give the time of the first walk.
+
+**Stale index: no change.** With 1, 10, 100 and 1,000 roots of different collections, the check takes less than 0.35 ms.
 
 Use one PR for each related part. The first measure for each case uses the same released store code with the existing checks enabled. Do not reuse a context or descriptor cache across cells that declare a first read.
 
@@ -90,4 +112,4 @@ The occupied read places, the peak memory and many requests at the same time are
 
 Before a run, keep the seed, fixture digest and independent expected keys, values and outcomes with the exact implementation SHA, storage versions, machine, limits and the requested operation shape. Reuse the format and the rate measurement of #348 where they apply. The evidence gives the attempt count, deadline, refused, cancelled and incorrect counts, duration, p50/p95/p99, bytes, allocation or retained memory, lock wait when measured and storage round trips. A first measurement with a small sample does not give a general timing threshold.
 
-Each case is open until it has a measure and a fix, or a measured reason that no change is necessary. The correction of the memory store deadline is a fix of a fault, not an optimization. The two changes of the filters are the first optimizations from this inventory. #349 and the publication change of #348 started from their own issues. The #348 baseline and a comparison on the current release precede a performance change. Keep the fixture run and the integrated run as distinct records.
+Each case is open until it has a measure and a fix, or a measured reason that no change is necessary. The correction of the memory store deadline is a fix of a fault, not an optimization. The changes of the filters and of the hashed-terms search are the first optimizations from this inventory. #349 and the publication change of #348 started from their own issues. The #348 baseline and a comparison on the current release precede a performance change. Keep the fixture run and the integrated run as distinct records.

@@ -78,4 +78,4 @@ A reader opens a context with the snapshot S7 and the index of S7. The reader ca
 - The store does not make an index for a new snapshot. The application writes the index descriptor for the new snapshot.
 - The store does not check that a consumer made a search through an index that its lock records.
 - A Go store declares the profile in its field `Profiles` (#132). A Go store that does not declare it keeps the reserved response. The network read binding has `semantic_search` from `api_minor` 3, for a store that declares the profile (NET-SCP-1).
-- The Go implementations keep no derived data for an index. Each search reads the texts of the snapshot again.
+- The Go implementations can keep a list of the items of each bucket in memory, for one read context and one index of `aavanam/hashed-terms/v1`. They keep it only if the store has the bytes of each text, and only in the limit of the memory for read contexts. A removal drops it. If the list is not in memory, a search reads the texts of the snapshot again and gives the same result.
