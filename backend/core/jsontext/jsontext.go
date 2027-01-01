@@ -188,8 +188,12 @@ type reader struct {
 	pos     int
 	mode    Mode
 	inner   bool
-	dups    int // the keys that an object has more than one time
-	outside int // the numbers and the strings outside I-JSON
+	only    *string      // with a name, document keeps only the member with this name of the outer object
+	stop    func() error // with a function, document asks it at intervals, and it stops at an error
+	values  int          // the number of the values that document read
+	dropped bool         // the reader does not keep the value that it reads
+	dups    int          // the keys that an object has more than one time
+	outside int          // the numbers and the strings outside I-JSON
 }
 
 func (r *reader) space() {
@@ -211,7 +215,43 @@ func (r *reader) peek() byte {
 }
 
 func parse(text []byte, mode Mode, inner bool) (Value, *FormError) {
-	r := &reader{text: text, mode: mode, inner: inner}
+	return (&reader{text: text, mode: mode, inner: inner}).result()
+}
+
+// ParseUntil is Parse for a call that can end before the parse. It asks `stop` at intervals. An error of `stop` ends the
+// parse, and ParseUntil returns it with no value.
+func ParseUntil(text []byte, mode Mode, stop func() error) (v Value, form *FormError, err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			ended, ok := p.(stopped)
+			if !ok {
+				panic(p)
+			}
+			v, form, err = Value{}, nil, ended.err
+		}
+	}()
+	v, form = (&reader{text: text, mode: mode, stop: stop}).result()
+	return v, form, nil
+}
+
+// stopped is the panic of a parse that ParseUntil stopped.
+type stopped struct{ err error }
+
+// stopValues is the number of values between two checks of `stop`. A parse of this number takes a few milliseconds.
+const stopValues = 8192
+
+// ParseMember returns what Parse gives for one member of the outer object. It checks the full text as Parse does, and it
+// does not keep the other values. Thus it needs much less memory for a large text.
+func ParseMember(text []byte, mode Mode, name string) (Value, bool, *FormError) {
+	v, form := (&reader{text: text, mode: mode, only: &name}).result()
+	if form != nil {
+		return Value{}, false, form
+	}
+	member, has := v.Get(name)
+	return member, has, nil
+}
+
+func (r *reader) result() (Value, *FormError) {
 	v, ok := r.document()
 	switch {
 	case !ok:
@@ -243,9 +283,20 @@ func (r *reader) key(f *frame) bool {
 	return true
 }
 
+// drops tells if the value at this place is not a part of the one member that the reader keeps.
+func (r *reader) drops(stack []frame) bool {
+	return r.only != nil && len(stack) > 0 && !(stack[0].object && stack[0].key == *r.only)
+}
+
 func (r *reader) document() (Value, bool) {
 	var stack []frame
 	for {
+		if r.values++; r.stop != nil && r.values%stopValues == 0 {
+			if err := r.stop(); err != nil {
+				panic(stopped{err})
+			}
+		}
+		r.dropped = r.drops(stack)
 		// Read the start of one value.
 		r.space()
 		var v Value
@@ -305,6 +356,9 @@ func (r *reader) document() (Value, bool) {
 			f := &stack[len(stack)-1]
 			r.space()
 			c := r.peek()
+			if r.drops(stack) {
+				v = Value{} // an object keeps its keys, and the reader finds a duplicate key
+			}
 			if f.object {
 				if f.keys == nil && len(f.obj) >= 8 {
 					f.keys = make(map[string]struct{}, 16)
@@ -344,7 +398,9 @@ func (r *reader) document() (Value, bool) {
 				r.pos++
 				v = Value{Kind: Object, Obj: f.obj}
 			} else {
-				f.arr = append(f.arr, v)
+				if !r.drops(stack) {
+					f.arr = append(f.arr, v)
+				}
 				if c == ',' {
 					r.pos++
 					break
@@ -404,6 +460,9 @@ func (r *reader) number() (x float64, ok, lossy bool) {
 		}
 	}
 	r.pos = pos
+	if r.dropped && r.mode == Lenient { // no check needs its value
+		return 0, true, false
+	}
 	token := string(r.text[start:pos])
 	x, kept := Kept(token)
 	if !kept {
