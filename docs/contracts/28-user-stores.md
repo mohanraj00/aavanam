@@ -6,7 +6,7 @@ State: normative. Prefix: `USR`. Profile: `aavanam/user-store/v1`.
 
 This document defines the user store profile `aavanam/user-store/v1`. A user store keeps the changed records of one user of an application, for example a preference or a task. It is not a knowledge store (constitution, "The user store"). It has typed records with revisions, requests with an intent and a receipt, one writer at a time, and an erase of one key.
 
-The application owns the meaning of a type, the decision of a change, the access control and the deletion policy. The topic `BAK` gives the canonical body of a backup and the rules of a restore. The backup file, its cipher, the encryption at rest and the form for a server database are outside this version of the document.
+The application owns the meaning of a type, the decision of a change, the access control and the deletion policy. The topic `BAK` gives the canonical body of a backup and the rules of a restore. The topic `SEA` gives the sealed form, which encrypts the content at rest. No implementation has the sealed form yet. The backup file, its cipher and the form for a server database are outside this version of the document.
 
 The profile is experimental ([COMPATIBILITY.md](../COMPATIBILITY.md)).
 
@@ -23,6 +23,7 @@ The profile is experimental ([COMPATIBILITY.md](../COMPATIBILITY.md)).
 | `ERS` | The erase |
 | `WRT` | The writer role |
 | `BAK` | The body of a backup, the erase list and the restore |
+| `SEA` | The sealed form: the encryption of the content at rest |
 
 ## Clauses
 
@@ -112,7 +113,7 @@ The store does not check the input of such a call. Thus an input that is not val
 
 **USR-ID-3.** `sequence` is an integer. A new store has the sequence 0. Each `user_intent`, `user_commit` and `user_ack` that changes the store increases it by 1. A refusal, a read, an identical retry, `user_acquire` and `user_release` do not change it.
 
-**USR-ID-4.** The request of `user_info` has no fields. The result has no items, the envelope fields of USR-PRF-5 and the envelope field `last_number`: the number of the last intent (USR-REQ-4), or 0 if the store has none. An erase does not change `last_number`. The operation needs no writer role, and it changes nothing. The values are for information only: a different process can change the store after the call. The result of `user_acquire` has the values after the caller has the writer role (USR-WRT-2).
+**USR-ID-4.** The request of `user_info` has no fields. The result has no items, the envelope fields of USR-PRF-5, the envelope field `cleanup` (USR-SEA-7) and the envelope field `last_number`: the number of the last intent (USR-REQ-4), or 0 if the store has none. An erase does not change `last_number`. The operation needs no writer role, and it changes nothing. The values are for information only: a different process can change the store after the call. The result of `user_acquire` has the values after the caller has the writer role (USR-WRT-2).
 
 ### Records
 
@@ -231,6 +232,7 @@ This check stops a slow holder that lost the role. Without it, this holder could
 5. The expected revision of each entry of `writes` and of `erases`: `revision_moved` (USR-CMT-5).
 6. The sources of the decision, and then the sources of each entry of `writes`, in the order of the list: `source_missing` or `source_erased` (USR-REC-6, USR-CMT-7).
 7. The content that the commit erases and also uses: `source_erased` (USR-ERS-5).
+8. In a sealed store, the number of seals that the commit needs (USR-SEA-4).
 
 **USR-CMT-4.** If the request has a receipt, the store compares the call with the commit that wrote it. If `intent`, `type`, `decision`, `sources`, `writes` and `erases` are the same, the result is `ok`, and nothing changes. The item has the present state of the request, the stored receipt and `repeated` equal to `true`. The order of `writes` and of `erases` counts. The grant does not count. In all other cases, the reason is `request_conflict`. The store makes this check before the check of the expected revisions. Thus a retry after a lost answer gives the receipt, and not `revision_moved`. One request key has one receipt at most.
 
@@ -387,6 +389,28 @@ A later revision of an erased key stays, if step 4 does not select it through it
 **USR-BAK-9.** An entry applies from each generation of the store. An earlier restore with an incomplete list can give a store in which a new value has the same revision as a missing entry, or a lower one. A later restore with the entry erases this new value. Thus a value can be lost. The other choice could bring an erased value back. An application prevents this loss with a complete list at each restore.
 
 **USR-BAK-10.** The application keeps the erase entries outside the store. It reads them with `user_erases`, and it keeps the last sequence together with the entries. After a stop between an erase and the save, `user_erases` with this sequence as `after` gives the entry again. If the device is lost before the save, a restore of an older backup can give the erased value back, and no rule of the store can prevent it. An application can thus tell the user that a deletion is complete only after the save.
+
+### The sealed form
+
+The [design note](../design/user-store-encryption.md) gives the exact bytes, the threats and the reasons.
+
+**USR-SEA-1.** A user store is plain or sealed. The application selects the form when it creates the store, and the form does not change. A sealed store MUST NOT write content in plain form to a file, a log or an error.
+
+**USR-SEA-2.** The content is the type and the value of a revision, the type and the input of an intent, and the type and the decision of a receipt. Keys, request keys, links, states, numbers, counters, the sizes of the content and the times of the files are not sealed. An application MUST NOT put content about a person in a key or in a request key (USR-ERS-9).
+
+**USR-SEA-3.** The application supplies a key of 32 bytes for each open of a sealed store. The application MUST make this key with a secure random source, or derive it from a strong secret with a function for the derivation of keys. The store cannot check this. The store MUST make a new random data key of 32 bytes at the create and at each restore. It MUST keep the data key only in wrapped form, protected by the key of the application. It MUST NOT write the key of the application, or a value from which a person can find one of the two keys without the key of the application. A change of the key of the application does not change the data key. Thus a person who has the earlier key and an earlier wrapped form can also open content that the store seals after the change. If a different person can have the earlier key, the application MUST restore the content into a new store. A change of the key alone is not sufficient.
+
+**USR-SEA-4.** Each seal uses AES-256-GCM with the data key and a new random nonce of 96 bits. One data key MUST NOT make more than 4294967296 seals. If a `user_intent` or a `user_commit` needs more seals than the data key can still make, the result has status `failed`, and nothing changes. The design note names the reason code. This check is the last check of the operation. Operations that make no seal continue to work. The authenticated data binds the format, `store_id`, the identity of the row, the part of the row and the links of the part.
+
+**USR-SEA-5.** An open of a sealed store with no key or with a wrong key, and an open of a plain store with a key, MUST give the typed error `KeyRefused`. The store does not change. An implementation that has only the plain form MUST give the same error for a create with a key. It MUST NOT make a plain store in its place.
+
+**USR-SEA-6.** If the check of a sealed content fails, the operation gives `storage_error` and no byte of the content.
+
+**USR-SEA-7.** After an erase, the store MUST remove the erased bytes, sealed or plain, from its database file and its log files before it reports the erase as complete. The results of `user_commit` and `user_info` have the envelope field `cleanup`. Its value is `pending` if bytes of a committed erase or of a changed key can still be in these files, and `complete` in all other cases. If the store cannot read it, it is null. The result of a `user_commit` has the value after the store tried the cleanup. A cleanup that is not complete does not change the status of the commit. While the value is `pending`, the store MUST try the cleanup again at each open for writes and in each later `user_commit` with status `ok`, also in an identical retry. A cleanup changes no record and does not increase `sequence`. An implementation with SQLite MUST set `secure_delete` to on in each connection that writes, and it MUST NOT use the journal mode `PERSIST`. If the application changes its key, the store MUST remove the earlier wrapped form of the data key from these files in the same way.
+
+**USR-SEA-8.** The sealed form does not show that a store is the newest copy. It does not find a deleted row, a changed state or a changed counter. If two copies of one store continue separately, a content of one copy can pass the check in the other copy, for the same row with the same links. A person who can write to the files can change or remove a link. An erase then does not select the content behind this link, and its result is still `ok`. This person can also remove the record of a cleanup that is not complete. An implementation MUST state these limits in its documentation.
+
+**USR-SEA-9.** The store MUST NOT ask for a check of the user, and it MUST NOT receive or store biometric data. After a close, each operation on that open fails until a new open gets the key.
 
 ## Limits
 
