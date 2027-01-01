@@ -53,12 +53,13 @@ def damage_descriptor(store: Store, ref: str) -> None:
 class StoreAdapter:
     """The request forms of conformance/README.md are the JSON API of the store. Thus each call goes through.
     The writer store is a separate Store. The device store creates the local output store (BUN-IMP-5).
-    With the user store profile, the adapter has one user store and no other store (USR-PRF-1)."""
+    With the user store profile, the adapter has one user store and no other store (USR-PRF-1). AAVANAM_USER_FORM=sealed
+    gives this store the sealed form (USR-SEA-1)."""
 
     def __init__(self, profiles=()):
         debug = bool(os.environ.get("AAVANAM_DEBUG"))
         if USER_PROFILE in profiles:
-            self.stores = {'user': UserStore(debug=debug)}
+            self.stores = {'user': UserStore(debug=debug, key=b'k' * 32 if os.environ.get('AAVANAM_USER_FORM') == 'sealed' else None)}
             return
         device = Store(debug=debug, role='device', profiles=profiles)  # with its local output store (BUN-IMP-5)
         self.stores = {'writer': Store(debug=debug, profiles=profiles), 'device': device, 'output': device.output}

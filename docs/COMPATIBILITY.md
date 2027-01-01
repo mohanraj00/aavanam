@@ -310,6 +310,18 @@ A store declares the profile in place of the base profile, so it changes no stor
 
 The evidence: CI runs each vector of `user` on the Python reference, on the Go device module and on the browser module. The tests in `tests/test_user_store.py` have two processes, a stop of a process in a commit, the refusal of a file of a different store and the bytes of the file after an erase. The tests in `reference/userstore` have the same cases for the Go file. The tests of the named stores in `reference/browser/test` have the refusal of a store of a different role and the bytes of the OPFS files after an erase. The backend has no user store (#322).
 
+The sealed form (USR-SEA-1) is in the Python reference and in `reference/userstore`. The browser module has only the plain form and refuses each key (#367). The fixed bytes of `conformance/user-seal/` come from a different tool, and the two implementations give the same bytes. Each vector of `user` also runs on the sealed form of the two. The tests in `tests/test_user_seal.py` and `reference/userstore` look for known content in each file of the store before and after an erase. They also have a wrong key, a changed content, a content of a different row or store, an erase with an open reader, a stop in an erase (Go), the limit of the seals and a change of the key. No person with knowledge of cryptography outside this project examined the form yet.
+
+What the sealed form stops: a person who has only the files cannot read the type or the bytes of a value, an input or a decision, and a changed or moved content gives `storage_error`. What it does not stop (USR-SEA-2, USR-SEA-8):
+
+- This person can read the keys, the links, the states, the numbers, the sizes and the times.
+- It does not show that the files are the newest copy. It does not find a deleted row, a changed state or a changed counter.
+- A person who can write to the files can remove a link. An erase then does not select the content behind this link.
+- A person who has the key, or who can read the memory of the process, can read the content.
+- After a change of the key, a person who has the earlier key and an earlier copy can open the content, also content that the store seals later. In that case, restore the content into a new store. This version has no public restore (#321).
+
+The Python reference has a small AES-256-GCM, because the Python standard library has none. It is for the conformance vectors only. Do not use it for real data: its time depends on the key and on the content.
+
 A user store has no backup in this version. Document 28 gives the body of a backup and the rules of a restore (USR-BAK-1), and the Python reference and `backend/core/user` have them as internal functions. The fixed bodies of `conformance/user-backup/` check the two. The operations need the cipher of the backup file (#321). The limit of 256 MiB for a body (USR-BAK-4) has no measurement yet.
 
 ## The Go module APIs, the server flags and the environment variables

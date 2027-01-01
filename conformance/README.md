@@ -293,3 +293,12 @@ Each vector has an `id`, `clauses`, `provenance`, `fact_index`, `fact`, `citatio
 - `restores`: a body, the inputs of the restore, and the body of the result. An absent `erase_list` is an empty list here, and an absent `newest_generation` is 0.
 - `invalid`: a valid body with one fault. `edit` has pairs of an old and a new text, `cut` removes lines at the end, and `swap` changes the place of two lines. The result is `backup_invalid`.
 - `refused`: inputs with a fault for `before.jsonl`, and the reason.
+
+`user-seal/cases.json` has the bytes of the sealed form of a user store (USR-SEA-3, USR-SEA-4). The Python package `cryptography` made the encrypted bytes, and each text of the links was written by hand from `docs/design/user-store-encryption.md`. No implementation of this project made a value. The keys and the nonces are fixed values for these cases only. The runner does not use this file. `tests/test_user_seal.py` and the Go tests of `reference/userstore` read it. All byte sequences are in hexadecimal:
+
+- `application_key`, `data_key`, `store_id` and `generation`: the inputs of each case.
+- `wrap`: the authenticated data and the wrapped data key.
+- `seals`: one content in each case, with its place, its links, its authenticated data and its sealed bytes.
+- `aes_256_gcm`: the test cases 13 to 16 of the GCM specification of McGrew and Viega, for the cipher of the Python reference.
+
+The environment value `AAVANAM_USER_FORM=sealed` gives the user store of `store_adapter.py` and of the driver `aavanam-device` the sealed form, so the vectors of `user` also run on it.

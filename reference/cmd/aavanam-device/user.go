@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -65,7 +66,11 @@ func (d *driver) Declare(profiles []string) error {
 	if err := d.drop(); err != nil {
 		return err
 	}
-	file, err := userstore.Create(d.path, userstore.Options{})
+	var options userstore.Options
+	if os.Getenv("AAVANAM_USER_FORM") == "sealed" { // the same vectors on the sealed form (USR-SEA-1)
+		options.Key = bytes.Repeat([]byte("k"), userstore.KeySize)
+	}
+	file, err := userstore.Create(d.path, options)
 	if err != nil {
 		return err
 	}

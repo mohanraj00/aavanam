@@ -2,7 +2,7 @@
 
 Issues: #366 (Go device module), #367 (browser module) and #321 (the backup file). The normative text is the topic `SEA` of [document 28](../contracts/28-user-stores.md). This note gives the exact bytes, the decisions and their reasons. It is not normative.
 
-State: for review. No implementation has the sealed form. No code, vector or fixed test bytes come before the review is complete.
+State: reviewed. The Python reference and the Go device module have the sealed form (#366). The browser module does not have it yet (#367). The cipher of the backup file is a proposal (#321).
 
 ## Scope
 
@@ -84,7 +84,7 @@ A row has one sealed content for each part: `revision`, `intent` or `receipt`. A
 | `intent` | `utf8(request)` | `dec(number)` | `jcs({"affects", "sources"})` |
 | `receipt` | `utf8(request)` | `dec(number)`, or no bytes for a request with no intent | `jcs({"erases", "generation", "sequence", "sources", "writes"})` |
 
-`request` in the links of a revision is the request key that wrote it. Each list in `links` is in the ascending order of the `jcs` bytes of its entries, because a set has no order. `writes` and `erases` keep the order of the receipt.
+`request` in the links of a revision is the request key that wrote it. Each list in `links` is in the ascending order of the `jcs` bytes of its entries, because a set has no order. `writes` and `erases` keep the order of the receipt. Each entry and each object in `links` has the form of USR-REC-6 or USR-REQ-5, so an entry of `writes` has the number of the new revision.
 
 No link of a row with content changes after the write, so a seal is made one time. A state is not in `aad`, because it changes. An erase removes `sealed` and does not seal again.
 
@@ -99,6 +99,8 @@ At the limit, an intent and a commit give `seal_limit`. An erase is a commit, an
 `secure_delete` clears the pages of the database file. It does not clear the write-ahead log. In a test with 50 values, the plain form still had each value in the log after the erase, and a checkpoint with `TRUNCATE` removed them. The sealed form has no plain value there, but a holder of the key can open an old sealed value. Thus USR-SEA-7 applies to the two forms.
 
 An open reader can stop the checkpoint. The process can also stop after the commit and before the checkpoint. Thus the transaction of the erase writes a mark with its `sequence`. After a complete checkpoint with `TRUNCATE`, the store removes the mark only if it still has the value from before the checkpoint. Thus the cleanup of one erase cannot remove the mark of a later erase. While the mark is there, `cleanup` is `pending`, and each open for writes and each later commit with status `ok` tries the checkpoint again. An application can send the same commit again to start a new try. A checkpoint is complete only if its result is not busy.
+
+The mark is necessary only if erased bytes can stay after the commit, as with a write-ahead log. In the journal mode `DELETE`, the end of the commit deletes the journal. An open reader then stops the commit itself: the erase gives `storage_error`, and nothing changes. A stop before the end of the commit gives the state before the erase (USR-CMT-8). Thus a store with this mode and with `secure_delete` has no mark, and `cleanup` is always `complete`. The Python reference, the Go device module and the browser module use this mode.
 
 The cleanup needs two settings. In a test with SQLite 3.55.0 on Linux, the database file kept the erased bytes in each of the journal modes `DELETE`, `TRUNCATE`, `PERSIST` and `WAL` when `secure_delete` was off. With `secure_delete` on, the journal of the mode `PERSIST` kept them. In the same test, a process stopped between the commit and the checkpoint: the mark was there, and the next checkpoint removed the bytes. A browser store and a loss of power were not in the test.
 
@@ -134,7 +136,7 @@ This is a composition of standard parts and not a standard mode. It needs the sa
 
 ## The Python reference
 
-The Python standard library has no AES. The proposal is a small AES-256-GCM in the reference, for the conformance vectors only. Its time depends on the data, so its documentation must prohibit production use. The fixed test bytes must come from an independent tool, not from an implementation of this project.
+The Python standard library has no AES. The proposal is a small AES-256-GCM in the reference, for the conformance vectors only. Its time depends on the data, so its documentation must prohibit production use. The fixed test bytes must come from an independent tool, not from an implementation of this project. They are in `conformance/user-seal/`.
 
 ## Measurements
 
@@ -189,7 +191,7 @@ These are the answers of the author. The security review of the first answers ga
 The owner accepted these points on 2027-01-01. Points 1 and 2 were the open questions of the first version of this note. Points 3 to 7 came from the answers to the points for the reviewer.
 
 1. The envelope field `cleanup` shows if the cleanup of USR-SEA-7 is `complete` or `pending`. A change of the status of a committed erase would be wrong, because the commit is complete.
-2. At the limit of USR-SEA-4, the reason is `seal_limit` with the status `failed`, and the store does not change. The reason table of document 28 gets this code in step 3 of the order of the work, together with the reference, because a test compares the two tables.
+2. At the limit of USR-SEA-4, the reason is `seal_limit` with the status `failed`, and the store does not change. The reason table of document 28 has this code.
 3. USR-SEA-8 states that a content of a second copy of the store can pass the check.
 4. A change of the key of the application needs the same cleanup as an erase.
 5. The key of the application is random or comes from a strong secret.

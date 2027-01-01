@@ -77,6 +77,7 @@ func (s *Store) Call(ctx context.Context, operation jsontext.Value, requestText 
 	value, formError := jsontext.Parse(requestText, jsontext.Lenient)
 	var out result
 	var head Head
+	cleanup := Pending
 	failure := s.guard(func() {
 		run := s.Storage.View
 		if write {
@@ -91,6 +92,9 @@ func (s *Store) Call(ctx context.Context, operation jsontext.Value, requestText 
 			// An operation makes each check before its first write. Thus a refusal writes only the end of a life (USR-WRT-5).
 			out = answer(c, handle, name, formError)
 			head = c.head
+			if t, ok := tx.(Cleaner); ok {
+				cleanup = t.Cleanup()
+			}
 		})
 	})
 	e := envelope.New(operation, out.status, out.reasons...).WithItems(out.items)
@@ -100,12 +104,21 @@ func (s *Store) Call(ctx context.Context, operation jsontext.Value, requestText 
 		e.Items = nil
 		e.Fields = []jsontext.Member{jsontext.M("store_id", jsontext.Value{}), jsontext.M("generation", jsontext.Value{}),
 			jsontext.M("sequence", jsontext.Value{})}
+		if cleans(name) {
+			e.Fields = append(e.Fields, jsontext.M("cleanup", jsontext.Value{}))
+		}
 		return e
 	}
 	e.Fields = append([]jsontext.Member{jsontext.M("store_id", jsontext.S(head.StoreID)),
 		jsontext.M("generation", generationValue(head.Generation)), jsontext.M("sequence", integer(head.Sequence))}, out.fields...)
+	if cleans(name) {
+		e.Fields = append(e.Fields, jsontext.M("cleanup", jsontext.S(cleanup)))
+	}
 	return e
 }
+
+// cleans tells if the result of an operation has the field `cleanup` (USR-SEA-7).
+func cleans(name string) bool { return name == "user_info" || name == "user_commit" }
 
 // guard runs f and returns the failure of a storage fault or of a defect (STS-MAL-1).
 func (s *Store) guard(f func()) (failure *envelope.Failure) {
@@ -355,6 +368,7 @@ func intent(c *call) result {
 			ops.Fail("number_moved") // USR-REQ-9
 		}
 		c.checkSources(given.Sources, nil, "")
+		c.checkSeals(1)
 		c.head.LastNumber = number
 		c.head.Sequence++
 		c.tx.SetHead(c.head)
@@ -414,27 +428,34 @@ func ack(c *call) result {
 		jsontext.M("repeated", jsontext.B(repeated)))})
 }
 
+// state gives the number and the state of a revision or of a request.
+func (c *call) state(s Source) (number int64, state string, has bool) {
+	if t, ok := c.tx.(Sealing); ok {
+		return t.State(s)
+	}
+	if s.Request != "" {
+		r, has := c.tx.Request(s.Request)
+		return r.Number, r.State, has
+	}
+	r, has := c.tx.Revision(s.Key, s.Revision)
+	return r.Number, r.State, has
+}
+
+// checkSeals checks that a sealed store can make the seals of the operation. It is the last check (USR-SEA-4).
+func (c *call) checkSeals(count int64) {
+	if t, ok := c.tx.(Sealing); ok && !t.Seals(count) {
+		ops.Fail("seal_limit")
+	}
+}
+
 // checkSources checks that the store has each source and that no source is erased (USR-REC-6). `written` has the
 // revisions of the earlier writes of the commit, and `own` is its request key (USR-CMT-7).
 func (c *call) checkSources(list []Source, written map[string]int64, own string) {
 	for _, s := range list {
-		var state string
-		var has bool
-		if s.Request != "" {
-			if s.Request == own {
-				continue
-			}
-			var r Request
-			r, has = c.tx.Request(s.Request)
-			state = r.State
-		} else {
-			if written[s.Key] == s.Revision {
-				continue
-			}
-			var r Revision
-			r, has = c.tx.Revision(s.Key, s.Revision)
-			state = r.State
+		if s.Request != "" && s.Request == own || s.Request == "" && written[s.Key] == s.Revision {
+			continue
 		}
+		_, state, has := c.state(s)
 		if !has {
 			ops.Fail("source_missing")
 		}
