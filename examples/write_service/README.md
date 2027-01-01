@@ -92,11 +92,14 @@ A refusal is a JSON object `{"service": "write-service/v1", "refused": <reason>,
 | `collection_absent` | 400 | A `create_snapshot` request has no collection name |
 | `malformed_request` | 400 | The body is not a JSON object, it has a duplicate key, or it is nested past the limit of the JSON parser. Or a descriptor of a `put` is not a JSON object, it is nested past that limit, or its `kind` is not a string. Or an `import` request has no `bundle` object with a list of descriptor texts, a descriptor of the bundle has one of these defects, or a snapshot or a layer descriptor of the bundle has no collection name |
 | `unknown_path` | 404 | The path is not `/v1/op/<operation>` |
-| `length_required` | 411 | The request has no `Content-Length` |
+| `method_not_allowed` | 405 | The method is `GET`. This refusal has only the fields `service` and `refused` |
+| `length_required` | 411 | The request has no `Content-Length`, its `Content-Length` is not a number, or it has a `Transfer-Encoding` |
 | `request_timeout` | 408 | The body did not arrive in the idle timeout |
 | `body_too_large` | 413 | The body is larger than 16 MiB |
 | `removals_unavailable` | 502 | The service could not read the removal records of the store. The service did not send the `put` or the `import` |
 | `store_unavailable` | 502 | The write socket did not give a full response. The store can have the write. Read the store to check |
+
+The service does not read the full body of a call with the reason `unknown_path`, `method_not_allowed`, `length_required`, `request_timeout`, `body_too_large` or `rate_limited`. It sends the response with the header `Connection: close`, and then it closes the connection. Thus the bytes of a body never run as the next request. A client that still sends its body at that time can get a write error before it reads the response. After each other refusal in the table with an HTTP status, the connection stays open.
 
 A duplicate key is refused because two JSON readers can read two different values for it.
 
