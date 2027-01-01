@@ -19,6 +19,7 @@ var requirementTables = []string{
 // table has an empty record (DEV-MIG-1, SGN-DEV-4).
 func (t deviceTx) hasRequirements() bool {
 	var has bool
+	defer t.diag.Dependency(t.diag.Now())
 	err := t.q.QueryRowContext(t.ctx, `SELECT EXISTS (
 		SELECT 1 FROM main.sqlite_schema WHERE type = 'table' AND name = 'requirement_roots')`).Scan(&has)
 	if err != nil {
@@ -33,6 +34,7 @@ func (t deviceTx) Required(root string) []string {
 	if !t.hasRequirements() {
 		return nil
 	}
+	defer t.diag.Dependency(t.diag.Now())
 	rows, err := t.q.QueryContext(t.ctx, `SELECT DISTINCT q.required FROM main.requirement_roots r
 		JOIN main.required_roots q ON q.statement = r.statement WHERE r.root = ? ORDER BY q.required`, root)
 	if err != nil {
