@@ -3,6 +3,7 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"crypto/sha256"
@@ -36,6 +37,7 @@ import (
 	"github.com/mohanraj00/aavanam/backend/core/kinds"
 	"github.com/mohanraj00/aavanam/backend/core/memstore"
 	"github.com/mohanraj00/aavanam/backend/core/ops"
+	"github.com/mohanraj00/aavanam/backend/diagnostics"
 	"github.com/mohanraj00/aavanam/backend/pg"
 )
 
@@ -125,6 +127,22 @@ func (w *workload) digest() string {
 		panic(err)
 	}
 	return fmt.Sprintf("%x", sha256.Sum256(b))
+}
+
+// observe gives the store an observer whose sink writes JSON lines to a file of the run. The function that it returns
+// writes the last lines and the counts.
+func (w *workload) observe(output string) (func() error, error) {
+	lines, err := os.OpenFile(filepath.Join(output, "diagnostics.jsonl"), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if err != nil {
+		return nil, err
+	}
+	buffered := bufio.NewWriter(lines)
+	observer := diagnostics.New(diagnostics.JSONLines(buffered), 0)
+	w.store.Observer = observer
+	return func() error {
+		err := observer.Close(context.Background())
+		return errors.Join(err, buffered.Flush(), lines.Close(), writeNew(filepath.Join(output, "diagnostics.json"), observer.Snapshot()))
+	}, nil
 }
 
 func (w *workload) serve(m manifest) {
@@ -638,6 +656,7 @@ func run(ctx context.Context) (runErr error) {
 	reuse := flag.Bool("reuse-scopes", false, "freeze a long schedule that opens the scopes again")
 	storage := flag.String("storage", "mem", "mem or pg. pg uses AAVANAM_PG_DSN and an empty database")
 	cacheBytes := flag.Int64("descriptor-cache-bytes", 0, "limit of the descriptor cache, for an implementation that has one")
+	observe := flag.Bool("observe", false, "give the store a diagnostic observer that writes diagnostics.jsonl (#347)")
 	flag.Parse()
 	commit, commitErr := hex.DecodeString(*source)
 	if *manifestPath == "" || commitErr != nil || len(commit) != 20 {
@@ -703,7 +722,7 @@ func run(ctx context.Context) (runErr error) {
 		}
 	}()
 	meta := map[string]any{"format": format, "source": *source, "manifest_sha256": fmt.Sprintf("%x", sha256.Sum256(body)),
-		"machine": measure.Describe(), "started": time.Now().UTC(), "storage": *storage, "descriptor_cache_bytes": *cacheBytes, "gomaxprocs": runtime.GOMAXPROCS(0)}
+		"machine": measure.Describe(), "started": time.Now().UTC(), "storage": *storage, "descriptor_cache_bytes": *cacheBytes, "observer": *observe, "gomaxprocs": runtime.GOMAXPROCS(0)}
 	if info, ok := debug.ReadBuildInfo(); ok {
 		meta["build"] = info.String()
 	}
@@ -746,6 +765,17 @@ func run(ctx context.Context) (runErr error) {
 	defer stopSamples()
 	if w.fixture.Summary() != m.Fixture || w.digest() != m.ExpectedDigest {
 		return errors.New("fixture differs from frozen manifest")
+	}
+	if *observe {
+		finish, err := w.observe(*output)
+		if err != nil {
+			return err
+		}
+		defer func() {
+			if err := finish(); err != nil && runErr == nil {
+				runErr = err
+			}
+		}()
 	}
 	w.serve(m)
 	defer w.close()

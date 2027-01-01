@@ -68,6 +68,6 @@ func (s *Store) Snapshot(ctx context.Context, fn func(r ops.Reader)) (err error)
 			err = fault
 		}
 	}()
-	fn(view{ctx, tx, time.Duration(s.life.Load())})
+	fn(view{ctx: ctx, q: tx, life: time.Duration(s.life.Load())})
 	return nil
 }

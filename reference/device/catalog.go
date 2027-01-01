@@ -17,6 +17,7 @@ const publicationTable = `CREATE TABLE IF NOT EXISTS main.publications (
 	collection BLOB NOT NULL, previous_head BLOB, head BLOB NOT NULL)`
 
 func (v view) hasCatalogTable(name string) bool {
+	defer v.diag.Dependency(v.diag.Now())
 	has, err := v.s.hasCatalogTable(v.ctx, v.q, name)
 	if err != nil {
 		ops.Raise(err)
@@ -73,6 +74,7 @@ func (v view) conditional(where string, args ...any) []ops.ConditionalCandidate 
 	if !v.hasCatalogTable("conditional_candidates") {
 		return nil
 	}
+	defer v.diag.Dependency(v.diag.Now())
 	rows, err := v.q.QueryContext(v.ctx, `SELECT id, snapshot, collection, policy, expected_head, condition
 		FROM main.conditional_candidates`+where+` ORDER BY id`, args...)
 	if err != nil {
@@ -103,6 +105,7 @@ func (v view) RequiredHeads(collection string) []string {
 	if !v.hasCatalogTable("required_heads") {
 		return nil
 	}
+	defer v.diag.Dependency(v.diag.Now())
 	rows, err := v.q.QueryContext(v.ctx, `SELECT name FROM main.required_heads WHERE collection = ? ORDER BY name`, []byte(collection))
 	if err != nil {
 		ops.Raise(err)
@@ -138,6 +141,7 @@ func (v view) candidates(where string, args ...any) []ops.Candidate {
 	if !v.hasCatalogTable("candidates") {
 		return nil
 	}
+	defer v.diag.Dependency(v.diag.Now())
 	rows, err := v.q.QueryContext(v.ctx,
 		`SELECT id, snapshot, collection, policy, expected_head FROM main.candidates`+where+` ORDER BY id`, args...)
 	if err != nil {
@@ -181,6 +185,7 @@ func (v view) latestHeads(where string, args ...any) map[string]string {
 		return heads
 	}
 	// One statement reads the current head of each collection (CTX-VIW-3, DEV-OUT-4).
+	defer v.diag.Dependency(v.diag.Now())
 	rows, err := v.q.QueryContext(v.ctx, `SELECT collection, head FROM main.publications WHERE seq IN
 		(SELECT max(seq) FROM main.publications`+where+` GROUP BY collection)`, args...)
 	if err != nil {
@@ -205,6 +210,7 @@ func (v view) Published(id string) bool {
 		return false
 	}
 	var published bool
+	defer v.diag.Dependency(v.diag.Now())
 	err := v.q.QueryRowContext(v.ctx, `SELECT EXISTS (
 		SELECT 1 FROM main.publications WHERE candidate = ?)`, key(id)).Scan(&published)
 	if err != nil {
@@ -217,6 +223,7 @@ func (v view) Publications(collection string) []ops.Publication {
 	if !v.hasCatalogTable("publications") {
 		return nil
 	}
+	defer v.diag.Dependency(v.diag.Now())
 	rows, err := v.q.QueryContext(v.ctx, `SELECT candidate, receipt, activation, previous_head, head
 		FROM main.publications WHERE collection = ? ORDER BY seq`, []byte(collection))
 	if err != nil {

@@ -10,6 +10,10 @@
 // the binding. It is a Unix socket that only the user of the service can open, and the service has it only
 // with --write-socket.
 //
+// With --diagnostics, the service writes one JSON line for each request and each call to the standard error output,
+// and one line with the counts when it stops. The lines have no content of the store and no content of a request
+// (package diagnostics).
+//
 // Access control is not in the scope of the specification. A deployment puts its access control in front
 // of the read listener, and it controls who can open the socket.
 //
@@ -29,6 +33,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -47,6 +52,7 @@ import (
 	"github.com/mohanraj00/aavanam/backend/core/memstore"
 	"github.com/mohanraj00/aavanam/backend/core/ops"
 	"github.com/mohanraj00/aavanam/backend/core/text"
+	"github.com/mohanraj00/aavanam/backend/diagnostics"
 	"github.com/mohanraj00/aavanam/backend/internal/read"
 	"github.com/mohanraj00/aavanam/backend/internal/transfer"
 	"github.com/mohanraj00/aavanam/backend/internal/write"
@@ -90,6 +96,8 @@ type options struct {
 	deadline          time.Duration
 	validatorDeadline time.Duration
 	contextLife       time.Duration
+	diagnostics       bool
+	observer          *diagnostics.Observer // nil with no --diagnostics
 	gates             pairs
 	requiredHeads     pairs
 	sections          pairs
@@ -114,6 +122,7 @@ func parse(args []string, output io.Writer) (*options, error) {
 	flags.DurationVar(&o.deadline, "deadline", api.DefaultDeadline, "the deadline of one call (NET-LIM-2)")
 	flags.DurationVar(&o.validatorDeadline, "validator-deadline", api.DefaultValidatorDeadline, "the deadline of a validator (PUB-RCP-4)")
 	flags.DurationVar(&o.contextLife, "context-life", 24*time.Hour, "the life of a read context, or 0 for no end")
+	flags.BoolVar(&o.diagnostics, "diagnostics", false, "write a diagnostic event for each request and each call to the standard error output")
 	flags.Var(&o.gates, "gate", "a gated collection (PUB-GAT-1). The flag can occur more than one time")
 	flags.Var(&o.requiredHeads, "require-head", "collection=other: each candidate of the collection needs a condition on the head of the other collection (PUB-REQ-1). The flag can occur more than one time")
 	flags.Var(&o.profiles, "profile", "a profile that the store declares, for example aavanam/layer/v1 (LYR-PRF-1, IDX-PRF-1). The flag can occur more than one time")
@@ -232,6 +241,7 @@ func start(ctx context.Context, o *options, storage ops.Storage) (*service, erro
 	}
 	store.Profiles = declared // LYR-PRF-1, IDX-PRF-1: before the first call
 	store.VectorsCacheBytes = o.vectorsCache
+	store.Observer = o.observer
 	prepare(store)
 	for _, policy := range o.policies.list {
 		validate, err := api.HTTPHeadsValidator(policy[0], policy[1], o.validatorDeadline)
@@ -335,6 +345,22 @@ func openStorage(ctx context.Context, o *options, getenv func(string) (string, b
 	return database, database.Close, nil
 }
 
+// observe starts the observer of --diagnostics. It returns a function that writes the last events and the counts.
+func observe(o *options, log io.Writer) func() {
+	if !o.diagnostics {
+		return func() {}
+	}
+	observer := diagnostics.New(diagnostics.JSONLines(log), 0)
+	o.observer = observer
+	return func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if observer.Close(ctx) == nil { // after the last event, so two lines never mix
+			_ = json.NewEncoder(log).Encode(observer.Snapshot())
+		}
+	}
+}
+
 // run starts the service and stops it at the end of ctx.
 func run(ctx context.Context, args []string, log io.Writer) error {
 	o, err := parse(args, log)
@@ -346,6 +372,7 @@ func run(ctx context.Context, args []string, log io.Writer) error {
 		return err
 	}
 	defer closeStorage()
+	defer observe(o, log)()
 	s, err := start(ctx, o, storage)
 	if err != nil {
 		return err

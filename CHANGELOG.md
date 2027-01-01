@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Fix the write service example: the body of a refused call does not run as the next request. The service now closes the connection after each refusal that it sends before it reads the full body (`unknown_path`, `method_not_allowed`, `length_required`, `request_timeout` and `body_too_large`).
+- Add optional operation diagnostics for the Go backend and the device store (#347). The new experimental Go package `backend/diagnostics` gives an event for each call and for each network request: the operation, the result, the reason code, the time, the lock wait, the dependency time and size buckets. An event has no content of the store or of a request. The new field `ops.Store.Observer` sets the observer of a store, and `aavanam-server --diagnostics` writes the events as JSON lines. It is off by default, and it changes no result. [docs/design/diagnostics.md](docs/design/diagnostics.md) gives the schema.
 
 ## 1.4.0 (2026-12-30)
 

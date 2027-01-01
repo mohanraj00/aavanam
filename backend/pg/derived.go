@@ -187,8 +187,10 @@ const rowBatch = 4 << 20
 
 func (t tx) PutTable(digest string, columns []string, rows [][]byte) {
 	key := must(digest)
+	start := t.work.Now()
 	tag, err := t.q.Exec(t.ctx, `INSERT INTO table_heads (digest, columns, count) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`,
 		key, canon.Canonical(jsontext.Strings(columns)), len(rows))
+	t.work.Dependency(start)
 	if err != nil {
 		ops.Raise(err)
 	}
