@@ -116,6 +116,43 @@ func (c *Call) Preload(refs []string) {
 	}
 }
 
+// EachDescriptor calls each for the references of a list, in the order of the list, with what Descriptor gives. It reads
+// the descriptors in parts and uses the values of a part also if the cache has no room for them. Thus an operation that
+// needs each descriptor of a large list makes one read for each part, and not one for each descriptor.
+func (c *Call) EachDescriptor(refs []string, each func(ref string, desc jsontext.Value, ok bool)) {
+	_, batched := c.S.(BatchReader)
+	var kept [descriptorPreloadPart]jsontext.Value
+	var has [descriptorPreloadPart]bool
+	for start := 0; start < len(refs); start += descriptorPreloadPart {
+		if err := c.Ctx.Err(); err != nil {
+			Raise(err)
+		}
+		part := refs[start:min(start+descriptorPreloadPart, len(refs))]
+		var absent []string
+		c.Store.mu.RLock()
+		for n, ref := range part {
+			if kept[n], has[n] = c.cached(ref); !has[n] {
+				absent = append(absent, ref)
+			}
+		}
+		c.Store.mu.RUnlock()
+		var values map[string]jsontext.Value
+		if batched && len(absent) > 0 {
+			values = c.DescriptorBatch(absent)
+		}
+		for n, ref := range part {
+			desc, ok := kept[n], has[n]
+			if !ok {
+				desc, ok = values[ref]
+			}
+			if !ok { // absent, or not equal to its reference: Descriptor gives the outcome (CTX-CHK-2)
+				desc, ok = c.Descriptor(ref)
+			}
+			each(ref, desc, ok)
+		}
+	}
+}
+
 // Deferred returns each descriptor of a list that a deferred record names (BUN-IMP-12).
 func (c *Call) Deferred(refs []string) map[string]bool {
 	if batch, ok := c.S.(BatchReader); ok {
@@ -241,6 +278,30 @@ func (c *Call) Closure(roots ...string) map[string]struct{} {
 		delete(seen, ref)
 	}
 	return seen
+}
+
+// RemovedOf returns each reference of the list that Removed has. A storage with RemovedReader gives them without the
+// full list.
+func (c *Call) RemovedOf(refs []string) map[string]bool {
+	if reader, ok := c.S.(RemovedReader); ok && !c.removedRead && c.Store.Role == Writer {
+		return reader.RemovedOf(refs)
+	}
+	out := map[string]bool{}
+	removed := c.Removed()
+	for _, ref := range refs {
+		if _, gone := removed[ref]; gone {
+			out[ref] = true
+		}
+	}
+	return out
+}
+
+// HasRemoved tells if Removed has a reference. A storage with RemovedReader answers without the full list.
+func (c *Call) HasRemoved() bool {
+	if reader, ok := c.S.(RemovedReader); ok && !c.removedRead && c.Store.Role == Writer {
+		return reader.HasRemoved()
+	}
+	return len(c.Removed()) > 0
 }
 
 // Removed returns the references that name a removed object: a removal record has the reference, and the

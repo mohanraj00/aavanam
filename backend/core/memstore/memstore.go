@@ -360,8 +360,10 @@ func (t tx) Publish(p ops.Publication) {
 // (CTX-OPN-2, REL-RMV-8).
 func (t tx) PutContext(id string, record ops.ContextRecord) {
 	members := ops.ClosureIn(t, record.Roots)
-	for _, ref := range t.RemovedRefs() {
-		delete(members, ref)
+	for _, r := range t.st.gone {
+		if _, ok := t.st.objects[r.Ref]; !ok {
+			delete(members, r.Ref)
+		}
 	}
 	change(t.undo, t.st.contexts, id, record)
 	change(t.undo, t.st.members, id, members)
@@ -865,6 +867,32 @@ func (v view) RemovedRefs() []string {
 	return keys(set)
 }
 
+// RemovedOf and HasRemoved are ops.RemovedReader.
+func (v view) RemovedOf(refs []string) map[string]bool {
+	asked := make(map[string]struct{}, len(refs))
+	for _, ref := range refs {
+		asked[ref] = struct{}{}
+	}
+	out := map[string]bool{}
+	for _, r := range v.st.gone {
+		if _, ok := asked[r.Ref]; ok {
+			if _, has := v.st.objects[r.Ref]; !has {
+				out[r.Ref] = true
+			}
+		}
+	}
+	return out
+}
+
+func (v view) HasRemoved() bool {
+	for _, r := range v.st.gone {
+		if _, ok := v.st.objects[r.Ref]; !ok {
+			return true
+		}
+	}
+	return false
+}
+
 // OwnObjects gives the objects of this store only, not those of its device store.
 func (v view) OwnObjects() []ops.Listed {
 	out := make([]ops.Listed, 0, len(v.st.objects))
@@ -1214,6 +1242,18 @@ func (v session) HasRemoval(ref string) bool {
 	r, done := v.read()
 	defer done()
 	return r.HasRemoval(ref)
+}
+
+func (v session) RemovedOf(refs []string) map[string]bool {
+	r, done := v.read()
+	defer done()
+	return r.RemovedOf(refs)
+}
+
+func (v session) HasRemoved() bool {
+	r, done := v.read()
+	defer done()
+	return r.HasRemoved()
 }
 
 func (v session) RemovedRefs() []string {

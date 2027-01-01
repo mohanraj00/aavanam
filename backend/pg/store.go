@@ -548,6 +548,23 @@ func (v view) RemovedRefs() []string {
 	return v.refs(`SELECT DISTINCT r.ref FROM removals r WHERE NOT EXISTS (SELECT 1 FROM objects o WHERE o.ref = r.ref) ORDER BY 1`)
 }
 
+// RemovedOf returns each reference of a list that RemovedRefs gives, in one statement (ops.RemovedReader).
+func (v view) RemovedOf(refs []string) map[string]bool {
+	out := map[string]bool{}
+	if len(refs) == 0 {
+		return out
+	}
+	for _, ref := range v.refs(`SELECT DISTINCT r.ref FROM removals r WHERE r.ref = ANY($1::bytea[])
+		AND NOT EXISTS (SELECT 1 FROM objects o WHERE o.ref = r.ref)`, keys(refs)) {
+		out[ref] = true
+	}
+	return out
+}
+
+func (v view) HasRemoved() bool {
+	return v.exists(`SELECT 1 FROM removals r WHERE NOT EXISTS (SELECT 1 FROM objects o WHERE o.ref = r.ref) LIMIT 1`)
+}
+
 func (v view) OwnObjects() []ops.Listed {
 	var out []ops.Listed
 	v.each(func(rows pgx.Rows) error {

@@ -250,7 +250,7 @@ func OpenContext(c *ops.Call) envelope.Envelope {
 	}
 	// The call reads the removed objects before its update. If it finds none, the context has each object
 	// of its closures: a removal after this read stops the update, and the call runs again (ops.ErrRemoved).
-	sawRemoved := len(c.Removed()) > 0
+	sawRemoved := c.HasRemoved()
 	// REL-RMV-9: the store reports each object that a removal took from the view. The storage reads the
 	// removed objects in its update. A `put` of a different call can add a removed object again after the
 	// checks of this call and before that update (REL-RMV-11). Thus an item reports the references of the
@@ -337,12 +337,10 @@ func composed(c *ops.Call, items []envelope.Item) {
 // have the logical ID, in ascending order (CTX-SKW-1).
 func pins(c *ops.Call, snapshot string) map[string][]string {
 	closure := c.Closure(snapshot)
-	c.Preload(ops.Sorted(closure))
 	bound := map[string]struct{}{}
-	for ref := range closure {
-		desc, _ := c.Descriptor(ref)
+	c.EachDescriptor(ops.Sorted(closure), func(_ string, desc jsontext.Value, _ bool) {
 		if check.Kind(desc) != "binding-set" {
-			continue
+			return
 		}
 		bindings, _ := desc.Get("bindings")
 		for _, m := range bindings.Obj {
@@ -352,7 +350,7 @@ func pins(c *ops.Call, snapshot string) map[string][]string {
 		for _, x := range profiles.Arr {
 			bound[x.Str] = struct{}{}
 		}
-	}
+	})
 	out := map[string][]string{}
 	for _, ref := range ops.Sorted(bound) {
 		if _, ok := closure[ref]; !ok {

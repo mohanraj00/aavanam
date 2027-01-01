@@ -268,6 +268,42 @@ func removalBeforeTheUpdate(t *testing.T, f *fixture) {
 	}
 }
 
+// REL-RMV-7: in one result, only the reference of a removed object has the reason `removed`. After a `put` adds the
+// object again, the reference has no such reason.
+func removedReason(t *testing.T, f *fixture) {
+	source := Source("alpha")
+	removed, unknown := revision(t, source), revision(t, Source("beta"))
+	if e := f.call("put", Put([]string{source}, "alpha")); e.Status != "ok" {
+		t.Fatal(Summary(e))
+	}
+	if e := f.call("remove", `{"ref":"`+removed+`","reason":"sample request"}`); e.Status != "ok" {
+		t.Fatal(Summary(e))
+	}
+	code := func(ref string) string {
+		e := f.call("open_context", `{"roots":["`+removed+`","`+unknown+`"]}`)
+		for _, i := range e.Items {
+			for _, r := range i.Reasons {
+				if len(r.Refs) == 1 && r.Refs[0] == ref {
+					return i.Status + ":" + r.Code
+				}
+			}
+		}
+		return Summary(e)
+	}
+	if got := code(removed); got != "not_found:removed" {
+		t.Errorf("the removed object: %s", got)
+	}
+	if got := code(unknown); got != "not_found:unknown_ref" {
+		t.Errorf("an object that the store never had: %s", got)
+	}
+	if e := f.call("put", Put([]string{source}, "alpha")); e.Status != "ok" {
+		t.Fatal(Summary(e))
+	}
+	if got := code(removed); got == "not_found:removed" {
+		t.Errorf("the object after a second put: %s", got)
+	}
+}
+
 // REL-RMV-9, REL-RMV-11, REL-RMV-13: a `put` adds a removed object again after the checks of an `open_context`
 // of a different call and before its update. The item reports the object in `removed` only if the context
 // does not have the object as a member.
