@@ -1,0 +1,11 @@
+{"erases":1,"format":"aavanam-user-backup-body/v1","generation":{"id":"new","number":2},"last_number":3,"requests":5,"revisions":4,"sequence":8,"store_id":"store-a"}
+{"key":"home-branch","revision":1,"state":"erased"}
+{"key":"home-branch","revision":2,"state":"erased"}
+{"key":"summary","revision":1,"state":"erased"}
+{"key":"summary","revision":2,"state":"erased"}
+{"number":1,"request":"req-1","state":"erased"}
+{"number":null,"request":"req-2","state":"erased"}
+{"intent":null,"number":null,"receipt":{"decision":"ZG9uZQ==","erases":[{"key":"home-branch","revision":2}],"generation":{"id":"g1","number":1},"sequence":6,"sources":[],"type":"sample/decision/v1","writes":[]},"request":"req-3","state":"committed"}
+{"intent":{"affects":["reminder"],"input":"d2Vla2x5","sources":[],"type":"sample/request/v1"},"number":2,"receipt":null,"request":"req-4","state":"open"}
+{"intent":{"affects":["home-branch"],"input":"c291dGg=","sources":[],"type":"sample/request/v1"},"number":3,"receipt":null,"request":"req-5","state":"open"}
+{"generation":{"id":"g1","number":1},"key":"home-branch","revision":2,"sequence":6}

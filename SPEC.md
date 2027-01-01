@@ -35,7 +35,7 @@ This file is the index. The normative text is in `docs/contracts/`. The [constit
 | MIG | [25 Migration between versions](docs/contracts/25-migration.md) | A store, a device file, a database and a bundle of an earlier release; changes of a stored form; derived data; a different major version |
 | SGN | [26 Signed root statements](docs/contracts/26-signed-root-statements.md) | The signed bundle profile: the signed statement of the roots of a bundle, the root key and the key set of a device store, the import checks, the roots that a root requires in an active set |
 | FMD | [27 Filter metadata](docs/contracts/27-filter-metadata.md) | The filter metadata profile: an OverlaySet as a root of a read context, the export option that writes the overlays of the filter keys of the matched units, one key from two OverlaySets, the read contexts on a device store |
-| USR | [28 User stores](docs/contracts/28-user-stores.md) | The user store profile: records of one user with revisions, requests with an intent and a receipt, one writer at a time, and the erase of a key |
+| USR | [28 User stores](docs/contracts/28-user-stores.md) | The user store profile: records of one user with revisions, requests with an intent and a receipt, one writer at a time, the erase of a key, and the rules of a backup and a restore |
 
 The conformance vector format and the runner are in [conformance/](conformance/README.md). Vectors cite the clause IDs in these documents.
 

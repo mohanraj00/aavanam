@@ -487,7 +487,8 @@ class UserStore:
         for w in writes:
             self.check_sources(w['sources'], new, own)
             new[w['key']] = w['expected'] + 1
-        records, requests = self.walk([e['key'] for e in erases]) if erases else (set(), set())
+        gone = {e['key'] for e in erases}
+        records, requests = self.walk(lambda key, _: key in gone, lambda affects, _: gone & affects) if gone else (set(), set())
         used = request['sources'] + [s for w in writes for s in w['sources']]
         if own in requests or any(s['request'] in requests if 'request' in s else (s['key'], s['revision']) in records for s in used):
             raise Refusal('source_erased')
@@ -511,11 +512,14 @@ class UserStore:
 
     # The erase
 
-    def walk(self, keys: list[str]) -> tuple[set, set]:
-        """The revisions and the requests that the erase of `keys` selects (USR-ERS-2). An erased one has no more links."""
+    def walk(self, record, asking) -> tuple[set, set]:
+        """The revisions and the requests that an erase selects (USR-ERS-2). An erased one has no more links.
+
+        `record` tells if the walk starts from a live revision. `asking` tells if it starts from a request, by its set of
+        affected keys and the new revisions of its receipt."""
         links: dict = {}  # the content that goes with each revision (a pair) and with each request (a string)
         live = self.db.execute("SELECT key, revision, sources, request FROM revisions WHERE state = 'live'").fetchall()
-        asked = self.db.execute("SELECT request, affects, intent_sources, sources FROM requests WHERE state <> 'erased'").fetchall()
+        asked = self.db.execute("SELECT request, affects, intent_sources, sources, writes FROM requests WHERE state <> 'erased'").fetchall()
 
         def add(sources: str | None, target) -> None:
             for s in json.loads(sources or '[]'):
@@ -524,11 +528,12 @@ class UserStore:
         for key, revision, sources, request in live:
             links.setdefault((key, revision), []).append(request)
             add(sources, (key, revision))
-        for request, _, intent_sources, sources in asked:
+        for request, _, intent_sources, sources, _ in asked:
             add(intent_sources, request)
             add(sources, request)
-        pending = [(k, n) for k, n, _, _ in live if k in keys]
-        pending += [r for r, affects, _, _ in asked if set(json.loads(affects or '[]')) & set(keys)]
+        pending = [(k, n) for k, n, _, _ in live if record(k, n)]
+        pending += [r for r, affects, _, _, writes in asked
+                    if asking(set(json.loads(affects or '[]')), [(k, n + 1) for k, n in json.loads(writes or '[]')])]
         found = set()
         while pending:
             item = pending.pop()
@@ -538,7 +543,8 @@ class UserStore:
         return {x for x in found if isinstance(x, tuple)}, {x for x in found if isinstance(x, str)}
 
     def remove(self, records: set, requests: set, own: set) -> None:
-        """Remove the content of the selected revisions and requests (USR-ERS-3). `own` has the keys of the commit."""
+        """Remove the content of the selected revisions and requests (USR-ERS-3). `own` has the keys that get a new
+        revision from the caller."""
         lost = {k for k, n in records if k not in own and n == self.current(k)}
         self.db.executemany("UPDATE revisions SET state = 'erased', type = NULL, value = NULL, sources = NULL, request = NULL "
                             'WHERE key = ? AND revision = ?', sorted(records))

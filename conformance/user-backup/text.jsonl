@@ -1,0 +1,5 @@
+{"erases":0,"format":"aavanam-user-backup-body/v1","generation":{"id":"g1","number":1},"last_number":1,"requests":1,"revisions":3,"sequence":2,"store_id":"store-a"}
+{"key":"a/\"b\"\n\u001f","request":"é","revision":1,"sources":[{"request":"é"}],"state":"live","type":"sample/<t>&/v1","value":""}
+{"key":"～","request":"é","revision":1,"sources":[{"key":"a/\"b\"\n\u001f","revision":1},{"request":"é"}],"state":"live","type":"sample/text/v1","value":"/+8="}
+{"key":"😀","request":"é","revision":1,"sources":[],"state":"live","type":"sample/text/v1","value":"AA=="}
+{"intent":{"affects":["a","b","～","😀"],"input":"","sources":[],"type":"sample/request/v1"},"number":1,"receipt":{"decision":"","erases":[],"generation":{"id":"g1","number":1},"sequence":2,"sources":[{"request":"é"}],"type":"sample/decision/v1","writes":[{"key":"😀","revision":1},{"key":"a/\"b\"\n\u001f","revision":1},{"key":"～","revision":1}]},"request":"é","state":"committed"}

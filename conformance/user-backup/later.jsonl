@@ -1,0 +1,7 @@
+{"erases":0,"format":"aavanam-user-backup-body/v1","generation":{"id":"g1","number":1},"last_number":2,"requests":3,"revisions":3,"sequence":5,"store_id":"store-a"}
+{"key":"note","request":"r1","revision":1,"sources":[],"state":"live","type":"sample/text/v1","value":"YQ=="}
+{"key":"note","request":"r2","revision":2,"sources":[],"state":"live","type":"sample/text/v1","value":"Yg=="}
+{"key":"note","request":"r3","revision":3,"sources":[{"key":"note","revision":1}],"state":"live","type":"sample/text/v1","value":"Yw=="}
+{"intent":{"affects":["note"],"input":"YQ==","sources":[],"type":"sample/request/v1"},"number":1,"receipt":{"decision":"ZG9uZQ==","erases":[],"generation":{"id":"g1","number":1},"sequence":2,"sources":[],"type":"sample/decision/v1","writes":[{"key":"note","revision":1}]},"request":"r1","state":"committed"}
+{"intent":{"affects":["note"],"input":"Yg==","sources":[],"type":"sample/request/v1"},"number":2,"receipt":{"decision":"ZG9uZQ==","erases":[],"generation":{"id":"g1","number":1},"sequence":4,"sources":[],"type":"sample/decision/v1","writes":[{"key":"note","revision":2}]},"request":"r2","state":"committed"}
+{"intent":null,"number":null,"receipt":{"decision":"ZG9uZQ==","erases":[],"generation":{"id":"g1","number":1},"sequence":5,"sources":[],"type":"sample/decision/v1","writes":[{"key":"note","revision":3}]},"request":"r3","state":"committed"}
