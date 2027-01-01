@@ -144,6 +144,22 @@ func set(list []jsontext.Value) jsontext.Value {
 	return jsontext.A(list)
 }
 
+func sourceValues(list []user.Source) []jsontext.Value {
+	out := make([]jsontext.Value, len(list))
+	for i, s := range list {
+		if s.Request != "" {
+			out[i] = jsontext.O(jsontext.M("request", jsontext.S(s.Request)))
+		} else {
+			out[i] = jsontext.O(jsontext.M("key", jsontext.S(s.Key)), jsontext.M("revision", jsontext.N(float64(s.Revision))))
+		}
+	}
+	return out
+}
+
+func generationValue(g user.Generation) jsontext.Value {
+	return jsontext.O(jsontext.M("number", jsontext.N(float64(g.Number))), jsontext.M("id", jsontext.S(g.ID)))
+}
+
 func sourceSet(list []user.Source) jsontext.Value { return set(sourceValues(list)) }
 
 // changeList keeps the order of the receipt.

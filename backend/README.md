@@ -106,6 +106,26 @@ Each other flag has the same behavior as with PostgreSQL: `--gate`, `--require-h
 
 `make check-server-mem` runs the vectors of `conformance/passing.txt` on the server with `--storage mem`. A write goes to the write socket, and a read goes to the read listener. The driver is the server built with the tag `aavanam_conform`. The command without the tag does not have the driver, and it has no setter of the store clock. The image build uses no build tag. [conformance/server-mem-skip.txt](conformance/server-mem-skip.txt) names each vector that the run does not require, with the reason. CI runs this target.
 
+## User stores
+
+The Go package [userpg](userpg/userpg.go) keeps user stores (document 28, #322) in PostgreSQL 17 or 18. It is experimental, and it is an API for a Go application. `aavanam-server` has no operation of this profile. One database holds the stores of many users:
+
+```go
+database, err := userpg.Open(ctx, dsn)          // applies the schema changes in the schema aavanam_user
+storage, err := database.Create(ctx, "user 17") // or database.Store for a store that exists
+store := &user.Store{Storage: storage}          // package backend/core/user
+result := store.Call(ctx, jsontext.S("user_info"), []byte(`{}`))
+```
+
+- The name of a store is a name of the application. It stays after an erase, so it must not have a personal value. `Delete` removes the store with all its rows.
+- The application decides which user can use which store. A `Store` reads and changes only the rows of its own store.
+- Each write transaction locks its store first. Thus one store has one serial order and one writer, also from different server processes. Two stores do not wait for each other.
+- A connection or a process that ends does not end a grant (USR-WRT-5). The role is free at `user_release` or at the end of its life. The life uses the clock of the process that makes the call, so keep the clocks of the servers in agreement.
+- After `storage_error` of a commit, the application does not know if the commit is in the database. Send the same commit again. If it is there, the result has `repeated` equal to `true` (USR-CMT-4).
+- After the first erase of a store, the field `cleanup` is `pending` and stays `pending`, because the files of PostgreSQL can keep the erased bytes (USR-SEA-7). The package does no vacuum. The content is not encrypted: the package has no sealed form.
+
+[The backup guide](../docs/how-to/back-up-and-restore.md#user-stores) gives the duties of the operator after an erase. `memstore.NewUser` gives a user store in memory for a test.
+
 ## A condition on other collections
 
 A candidate can have a condition on the heads of other collections (PUB-CND-6). The service gives the condition to the validator of the policy. The request of the validator then has the field `expected_heads`, an object from a collection name to a reference or null:

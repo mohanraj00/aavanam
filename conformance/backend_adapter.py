@@ -48,8 +48,8 @@ WRITES = frozenset({'put', 'create_snapshot', 'create_candidate', 'publish', 'im
 # listener gives HTTP 404 for such an operation (NET-SCP-3), so the call goes over the line protocol. The read
 # binding has `semantic_search` for a store that declares its profile.
 PROFILE_OPERATIONS = {'aavanam/signed-bundle/v1': frozenset({'declare_statement_root', 'rotate_statement_keys'})}
-# A store declares this profile in place of the base profile. The driver of the device store then has one user store with
-# the name `user` and no other store (USR-PRF-1). The writer driver has no user store yet (pending-go.txt).
+# A store declares this profile in place of the base profile. One driver then has one user store with the name `user` and no
+# other store (USR-PRF-1): the driver of the writer store if the run has it, and if not the driver of the device store.
 USER_PROFILE = 'aavanam/user-store/v1'
 DRIVERS = {'conform': ('backend', './cmd/aavanam-conform', 'AAVANAM_CONFORM_BIN'),
            'device': ('reference', './cmd/aavanam-device', 'AAVANAM_DEVICE_BIN')}
@@ -199,12 +199,13 @@ class BackendAdapter:
         atexit.register(self.close)
         try:
             if self.writer == 'backend':
-                self.drivers['writer'] = Driver(command('conform', self.folder))
+                self.drivers['writer'] = self.drivers['user'] = Driver(command('conform', self.folder))
             if self.device == 'go':
                 files = Path(self.folder) / 'device'
                 files.mkdir()
                 device = Driver(command('device', self.folder) + ['--dir', str(files)])
-                self.drivers['device'] = self.drivers['output'] = self.drivers['user'] = device
+                self.drivers['device'] = self.drivers['output'] = device
+                self.drivers.setdefault('user', device)
             self.open_local()
         except BaseException:
             self.close()
@@ -269,7 +270,7 @@ class BackendAdapter:
         self.profiles = tuple(profiles)
         if USER_PROFILE in self.profiles:
             if 'user' not in self.drivers:
-                raise DriverError('the writer store of this run has no user store')
+                raise DriverError('this run has no Go driver, so it has no user store')
             self.drivers['user'].request({'cmd': 'declare', 'profiles': list(profiles)})
             return
         for driver in self.processes():
