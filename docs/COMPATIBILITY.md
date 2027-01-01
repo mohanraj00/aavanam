@@ -318,6 +318,7 @@ What the sealed form stops: a person who has only the files cannot read the type
 - It does not show that the files are the newest copy. It does not find a deleted row, a changed state or a changed counter.
 - A person who can write to the files can remove a link. An erase then does not select the content behind this link.
 - A person who has the key, or who can read the memory of the process, can read the content.
+- If an application uses one key for two stores, a person who can write to the files can put the file of one store in the place of the other. The store then opens and gives the content of the wrong store. Use a different key for each store (USR-SEA-3): the open then gives `KeyRefused`.
 - After a change of the key, a person who has the earlier key and an earlier copy can open the content, also content that the store seals later. In that case, restore the content into a new store. This version has no public restore (#321).
 
 The Python reference has a small AES-256-GCM, because the Python standard library has none. It is for the conformance vectors only. Do not use it for real data: its time depends on the key and on the content.

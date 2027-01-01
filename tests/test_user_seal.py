@@ -107,6 +107,17 @@ class SealedStoreTest(unittest.TestCase):
             self.assertEqual(Path(path).read_bytes(), before)
         self.open()
 
+    def test_the_file_of_a_different_store(self):  # USR-SEA-3, USR-SEA-5
+        other = self.path + '-other'
+        self.open().close()
+        self.open(other, OTHER).close()
+        own = Path(other).read_bytes()
+        os.replace(self.path, other)
+        with self.assertRaises(KeyRefused):
+            UserStore(other, key=OTHER)
+        Path(other).write_bytes(own)
+        self.open(other, OTHER)
+
     def test_a_changed_content(self):  # USR-SEA-4, USR-SEA-6
         get = ('user_get', {'reads': [{'key': 'a'}]})
         request = ('user_request', {'request': 'r1'})
