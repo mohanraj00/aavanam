@@ -1,8 +1,8 @@
-# The vectors that a Go implementation does not pass yet. The reference implementation in src/ passes each of them.
+# The vectors that a Go implementation does not pass yet, or that do not apply to it. The reference implementation in src/ passes each of them.
 # tools/check_project.py reads this file: a vector must be in the lists of each Go implementation or in this file.
 # A line that ends with /** names each vector of a folder. Remove a line when each Go implementation lists its vectors.
 
-# The backend on PostgreSQL gives `pending` after an erase, because its files can keep the erased bytes (USR-SEA-7). Each
-# other Go implementation lists these vectors (#366).
+# These vectors do not apply to the backend on PostgreSQL. It leaves the cleanup to the operator, so it gives `pending`
+# after an erase (USR-SEA-10, #378). Each other Go implementation lists them.
 user/erase-cleanup
 user/erase-cleanup-lost
