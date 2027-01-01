@@ -261,7 +261,7 @@ jobs:
           cache-dependency-path: backend/go.sum
       - name: Test the PostgreSQL storage
         working-directory: backend
-        run: go test ./pg
+        run: go test ./pg ./userpg
       - name: Build the driver
         working-directory: backend
         run: |

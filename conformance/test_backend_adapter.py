@@ -208,14 +208,21 @@ class BackendAdapterTest(unittest.TestCase):
         mixed.reset()
         self.assertEqual(mixed.local['writer'].profiles, ())
 
-    def test_the_user_store_profile_goes_to_the_device_driver_only(self):  # USR-PRF-1
+    def test_the_user_store_profile_goes_to_one_driver(self):  # USR-PRF-1
         profile = 'aavanam/user-store/v1'
-        adapter = self.adapter('http')
-        adapter.declare([profile])
-        self.assertEqual(adapter.call('user_info', {}, store='user')['state']['profiles'], [profile])
-        self.assertEqual(adapter.call('put', {})['state']['profiles'], [])
-        adapter.reset()
-        self.assertEqual(adapter.call('get', {}, store='device')['state']['profiles'], [])
+        for writer in ('backend', 'reference'):
+            adapter = self.adapter('http', AAVANAM_WRITER=writer)
+            adapter.declare([profile])
+            self.assertEqual(adapter.call('user_info', {}, store='user')['state']['profiles'], [profile])
+            role = 'writer' if writer == 'backend' else 'device'
+            self.assertIs(adapter.drivers['user'], adapter.drivers[role])
+            if writer == 'backend':
+                self.assertEqual(adapter.call('get', {}, store='device')['state']['profiles'], [])
+            adapter.reset()
+            self.assertEqual(adapter.call('get', {}, store='device')['state']['profiles'], [])
+        none = self.adapter(AAVANAM_WRITER='reference', AAVANAM_DEVICE='reference')
+        with self.assertRaisesRegex(backend_adapter.DriverError, 'no user store'):
+            none.declare([profile])
 
     def test_profile_operations_are_the_profile_rows(self):
         cs = runner.check_spec

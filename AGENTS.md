@@ -14,7 +14,7 @@ For spec, vector or reference implementation work, read [.agents/skills/spec-wor
 - `conformance/`: JSON vectors, the runner and the adapters.
 - `fixtures/`: neutral synthetic collections.
 - `src/`: the reference implementation.
-- `backend/`: the Go module of the production backend: the core, the PostgreSQL storage, the network read binding and the conformance driver `aavanam-conform`.
+- `backend/`: the Go module of the production backend: the core, the PostgreSQL storages, the network read binding and the conformance driver `aavanam-conform`.
 - `reference/`: the Go module of the device reader: the device store in SQLite and the conformance driver `aavanam-device`.
 - `tests/`: the tests of the reference implementation that the runner cannot express, for example two opens of one store.
 - `tools/`: the spec check, the project check, change classification, the PR gates and the local cross review.
