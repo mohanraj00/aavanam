@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math/rand/v2"
+	"reflect"
 	"slices"
 	"sort"
 	"strings"
@@ -99,7 +100,7 @@ func PutSearchContent(t *testing.T, writer *ops.Store, random *rand.Rand) Search
 		return writeObject(t, writer, object{"kind": "overlay", "subject": subject, "origin": origin, "values": object{"tag": tag}})
 	}
 	vectors := map[string][]int8{}
-	var units, overlays, replacing, added []string
+	var units, overlays, replacing, added, marks []string
 	for n, id := range random.Perm(count) {
 		desc := object{"kind": "knowledge-unit", "binding_set": set(n)}
 		if n%3 != 0 {
@@ -128,17 +129,21 @@ func PutSearchContent(t *testing.T, writer *ops.Store, random *rand.Rand) Search
 			replacing = append(replacing, writeObject(t, writer, desc))
 		case n%9 == 2:
 			added = append(added, overlay(unit, "layer", tag))
+		case n%9 == 3:
+			marks = append(marks, overlay(unit, "mark", "red"))
 		}
 	}
-	overlaySet := func(members []string) []string {
-		return []string{writeObject(t, writer, object{"kind": "overlay-set", "members": members})}
+	// The layer replaces the set of the marks. The marks are then not members, and their subjects stay members (LYR-PRE-2).
+	overlaySet := func(members, marks []string) []string {
+		return []string{writeObject(t, writer, object{"kind": "overlay-set", "members": members}),
+			writeObject(t, writer, object{"kind": "overlay-set", "logical_id": "marks", "members": marks})}
 	}
-	e := callObject(t, writer, "create_snapshot", object{"collection": "c", "units": units, "overlay_sets": overlaySet(overlays)})
+	e := callObject(t, writer, "create_snapshot", object{"collection": "c", "units": units, "overlay_sets": overlaySet(overlays, marks)})
 	if e.Status != "ok" {
 		t.Fatalf("create_snapshot: %s", e.JSON())
 	}
 	c := SearchContent{Snapshot: e.Items[0].Fields[0].Val.Str, dimensions: dimensions}
-	c.Layer = writeObject(t, writer, object{"kind": "layer", "base": "c", "scope": "north", "units": replacing, "overlay_sets": overlaySet(added)})
+	c.Layer = writeObject(t, writer, object{"kind": "layer", "base": "c", "scope": "north", "units": replacing, "overlay_sets": overlaySet(added, added[:1])})
 	data := records(vectors)
 	c.Index = writeObject(t, writer, vectorIndex(c.Snapshot, "m1", dimensions, data), data)
 	return c
@@ -262,6 +267,7 @@ func SearchPaths(t *testing.T, store *ops.Store, content SearchContent, random *
 		}
 		contexts = append(contexts, e.Context.Str)
 	}
+	overlaySources(t, store, content, contexts)
 	seen := map[string]int{}
 	for n := 0; n < 400; n++ {
 		vector := make([]int, content.dimensions)
@@ -299,6 +305,44 @@ func SearchPaths(t *testing.T, store *ops.Store, content SearchContent, random *
 	for _, outcome := range []string{"ok", "partial", "failed", "no_metadata", "overlay_conflict", "missing_value"} {
 		if seen[outcome] == 0 {
 			t.Errorf("no request gave %s: %v", outcome, seen)
+		}
+	}
+}
+
+// overlaySources compares the overlays that a context gives for each base unit with a check of each overlay of the full
+// store. The layer of the second context replaces an overlay set of the base, and the overlays of that set are then not
+// members.
+func overlaySources(t *testing.T, store *ops.Store, content SearchContent, contexts []string) {
+	t.Helper()
+	outside := 0
+	registry := ops.NewRegistry()
+	registry.Handle("semantic_search", func(c *ops.Call) envelope.Envelope {
+		rc := c.Context()
+		base, _ := c.Descriptor(content.Snapshot)
+		list, _ := base.Get("units")
+		units := ops.Strings(list)
+		want := map[string][]string{}
+		for ref, sources := range c.SourcesOf("overlay", units) {
+			for _, source := range sources {
+				if rc.Has(source) {
+					want[ref] = append(want[ref], source)
+				} else {
+					outside++
+				}
+			}
+		}
+		if got := rc.SourcesOf("overlay", units); !reflect.DeepEqual(got, want) {
+			t.Errorf("the overlays in the context %s: got %v, want %v", rc.ID, got, want)
+		}
+		return c.Result(nil).WithContext(rc.ID)
+	})
+	s := ops.New(store.Role, store.Storage, registry)
+	s.Profiles = store.Profiles
+	for _, id := range contexts {
+		before := outside
+		callObject(t, s, "semantic_search", object{"context": id, "index": content.Index, "vector": make([]int, content.dimensions), "model": "m1"})
+		if outside == before {
+			t.Errorf("the context %s has each overlay of the store", id)
 		}
 	}
 }

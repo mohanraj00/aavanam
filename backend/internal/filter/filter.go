@@ -101,9 +101,9 @@ func isNoBound(v jsontext.Value) bool {
 		v.Obj[0].Val.Kind == jsontext.Bool && v.Obj[0].Val.Bool
 }
 
-// Bound returns the lower or the upper bound of a range, or false if it is not the no-bound value and
+// bound returns the lower or the upper bound of a range, or false if it is not the no-bound value and
 // not a value of the declared type (DAT-RNG-7).
-func Bound(kind, name string, v jsontext.Value) (typedValue, bool) {
+func bound(kind, name string, v jsontext.Value) (typedValue, bool) {
 	if isNoBound(v) {
 		if name == "lower" {
 			return typedValue{side: -1}, true
@@ -153,21 +153,50 @@ func IsRangeClause(clause jsontext.Value) bool {
 	return true
 }
 
-// RangeMatches applies the half-open match of DAT-RNG-2 and DAT-RNG-3. An empty range or interval gives
+// RangeClause is a clause of the form of IsRangeClause with the values of the request in the order of its type. A clause
+// can have many candidates, so the work on these values occurs one time.
+type RangeClause struct {
+	Lower, Upper string // the name of each bound
+	kind         string
+	contains     bool
+	start, end   typedValue // the value of a `contains` clause is the start
+}
+
+// PrepareRanges returns the clauses of a list for Bounds and Matches.
+func PrepareRanges(clauses []jsontext.Value) []RangeClause {
+	out := make([]RangeClause, 0, len(clauses))
+	for _, clause := range clauses {
+		r := RangeClause{Lower: str(clause, "lower"), Upper: str(clause, "upper"), kind: str(clause, "type"),
+			contains: str(clause, "match") == "contains"}
+		if r.contains {
+			r.start, _ = typed(r.kind, field(clause, "value"))
+		} else {
+			r.start, _ = typed(r.kind, field(clause, "start"))
+			r.end, _ = typed(r.kind, field(clause, "end"))
+		}
+		out = append(out, r)
+	}
+	return out
+}
+
+// Bounds returns the two bounds of a candidate, and for each one if it is a bound of the type (DAT-RNG-7).
+func (r RangeClause) Bounds(lower, upper jsontext.Value) (low, high typedValue, lowOK, highOK bool) {
+	low, lowOK = bound(r.kind, "lower", lower)
+	high, highOK = bound(r.kind, "upper", upper)
+	return low, high, lowOK, highOK
+}
+
+// Matches applies the half-open match of DAT-RNG-2 and DAT-RNG-3. An empty range or interval gives
 // false (DAT-RNG-4). A no-bound side compares by DAT-LIM-4, so a range with one is not empty.
-func RangeMatches(clause jsontext.Value, lower, upper typedValue) bool {
-	kind := str(clause, "type")
-	if str(clause, "match") == "contains" {
-		v, _ := typed(kind, field(clause, "value"))
-		return lower.cmp(v) <= 0 && v.cmp(upper) < 0
+func (r RangeClause) Matches(lower, upper typedValue) bool {
+	if r.contains {
+		return lower.cmp(r.start) <= 0 && r.start.cmp(upper) < 0
 	}
-	start, _ := typed(kind, field(clause, "start"))
-	end, _ := typed(kind, field(clause, "end"))
-	if start.cmp(lower) > 0 {
-		lower = start
+	if r.start.cmp(lower) > 0 {
+		lower = r.start
 	}
-	if end.cmp(upper) < 0 {
-		upper = end
+	if r.end.cmp(upper) < 0 {
+		upper = r.end
 	}
 	return lower.cmp(upper) < 0
 }
@@ -297,11 +326,9 @@ func Overlays(c *ops.Call, members []string) map[string][]jsontext.Value {
 // refer to one of these subjects, not each member of the read context.
 func OverlaysOf(c *ops.Call, rc *ops.ReadContext, subjects []string) map[string][]jsontext.Value {
 	var refs []string
-	for _, sources := range c.SourcesOf("overlay", subjects) { // the only reference of an overlay is its subject (BND-OVL-1)
+	for _, sources := range rc.SourcesOf("overlay", subjects) { // the only reference of an overlay is its subject (BND-OVL-1)
 		refs = append(refs, sources...)
 	}
-	members := rc.HasEach(refs)
-	refs = slices.DeleteFunc(refs, func(ref string) bool { return !members[ref] })
 	c.Preload(refs)
 	return Overlays(c, refs)
 }
@@ -453,7 +480,7 @@ type Prepared struct {
 	position    map[string]int // the position of each key in keys
 	equals      []equalsClause
 	containsAny []containsAnyClause
-	ranges      []jsontext.Value
+	ranges      []RangeClause
 	tiers       func() map[string]int
 }
 
@@ -470,7 +497,7 @@ type containsAnyClause struct {
 
 // Prepare returns a filter of the form of IsFilter for Applied.
 func Prepare(filter jsontext.Value) *Prepared {
-	p := &Prepared{keys: Keys(filter), position: map[string]int{}, ranges: field(filter, "ranges").Arr, tiers: tiersOf(field(filter, "precedence"))}
+	p := &Prepared{keys: Keys(filter), position: map[string]int{}, ranges: PrepareRanges(field(filter, "ranges").Arr), tiers: tiersOf(field(filter, "precedence"))}
 	for n, key := range p.keys {
 		p.position[key] = n
 	}
@@ -498,6 +525,7 @@ func Filtered(c *ops.Call, filter jsontext.Value, refs, members []string) []Outc
 // stops the call.
 func (p *Prepared) Applied(c *ops.Call, refs []string, about map[string][]jsontext.Value) []Outcome {
 	out := make([]Outcome, 0, len(refs))
+	bounds := make([][2]typedValue, len(p.ranges)) // of the present candidate
 	for _, ref := range refs {
 		checkContext(c)
 		values, failed := metadata(about[ref], p.keys, p.tiers)
@@ -517,9 +545,11 @@ func (p *Prepared) Applied(c *ops.Call, refs []string, about map[string][]jsonte
 			continue
 		}
 		wrong := 0
-		for _, clause := range p.ranges {
-			for _, name := range []string{"lower", "upper"} {
-				if _, ok := Bound(str(clause, "type"), name, valueOf(str(clause, name))); !ok {
+		for n, clause := range p.ranges {
+			low, high, lowOK, highOK := clause.Bounds(valueOf(clause.Lower), valueOf(clause.Upper))
+			bounds[n] = [2]typedValue{low, high}
+			for _, ok := range []bool{lowOK, highOK} {
+				if !ok {
 					wrong++
 				}
 			}
@@ -540,11 +570,8 @@ func (p *Prepared) Applied(c *ops.Call, refs []string, about map[string][]jsonte
 		for _, clause := range p.containsAny {
 			match = match && containsAnyMatches(valueOf(clause.key), clause.forms)
 		}
-		for _, clause := range p.ranges {
-			kind := str(clause, "type")
-			lower, _ := Bound(kind, "lower", valueOf(str(clause, "lower")))
-			upper, _ := Bound(kind, "upper", valueOf(str(clause, "upper")))
-			match = match && RangeMatches(clause, lower, upper)
+		for n, clause := range p.ranges {
+			match = match && clause.Matches(bounds[n][0], bounds[n][1])
 		}
 		out = append(out, Outcome{Ref: ref, Match: match})
 	}
