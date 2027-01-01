@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Add the experimental user store profile (document 28) to the Go device module and to the browser module (#318). The new package `backend/core/user` has the operations, and the new package `reference/userstore` keeps one user store in one SQLite file: `Create`, `Open` and the methods of `File`. `reference/browser` has the class `UserStore`, and `Reader.open` with the profile `aavanam/user-store/v1` opens a named user store on OPFS. The content is not encrypted: each open has a parameter for a key, and this version refuses each key (#366, #367). The driver `aavanam-device` and the browser driver pass the 124 vectors of `user`. The backend on PostgreSQL and the storage in memory do not have the profile yet (#322). The result envelope of `backend/core/envelope` has the new field `Profile`. No operation and no stored form of a knowledge store changes.
+- Fix the open of a user store in the Python reference after a process stopped in a large commit (#318). The open gave `WrongStore`, because a read-only connection cannot apply the journal. It now applies the journal and gives the state before the commit (USR-CMT-8).
 
 ## 1.4.0 (2026-12-30)
 

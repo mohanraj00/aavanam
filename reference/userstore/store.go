@@ -78,7 +78,7 @@ func Create(path string, o Options) (*File, error) {
 	if err := made.Close(); err != nil {
 		return nil, err
 	}
-	f, err := connect(path, "rw")
+	f, err := connect(path, "mode=rw")
 	if err == nil {
 		if err = f.fill(); err == nil {
 			return f, nil
@@ -94,38 +94,69 @@ func Open(path string, o Options) (*File, error) {
 	if o.Key != nil {
 		return nil, ErrKey
 	}
-	reader, err := connect(path, "ro")
+	err := examine(path, "mode=ro")
+	var failure interface{ Code() int }
+	if errors.As(err, &failure) && failure.Code() == readOnlyRollback {
+		err = examine(path, "mode=ro&immutable=1") // this reads the form as it is in the file and applies no journal
+	}
 	if err != nil {
-		return nil, err
-	}
-	var version int
-	var content string
-	if err = reader.db.QueryRow(`PRAGMA user_version`).Scan(&version); err == nil && version == form {
-		err = reader.db.QueryRow(`SELECT content_form FROM store`).Scan(&content)
-	}
-	if err = errors.Join(err, reader.Close()); err != nil {
 		if _, statErr := os.Stat(path); statErr != nil {
 			return nil, statErr
 		}
+		if errors.Is(err, ErrWrongStore) {
+			return nil, err
+		}
 		return nil, fmt.Errorf("%w: %w", ErrWrongStore, err)
 	}
+	f, err := connect(path, "mode=rw")
+	if err != nil {
+		return nil, err
+	}
+	if err := f.check(); err != nil { // the first read applies the journal of a process that stopped (USR-CMT-8)
+		return nil, errors.Join(err, f.Close())
+	}
+	return f, nil
+}
+
+// readOnlyRollback is SQLITE_READONLY_ROLLBACK: a process stopped in a transaction, and a read-only connection cannot
+// apply its rollback journal.
+const readOnlyRollback = 776
+
+// examine checks the form of a file and does not change the file.
+func examine(path, parameters string) error {
+	f, err := connect(path, parameters)
+	if err != nil {
+		return err
+	}
+	return errors.Join(f.check(), f.Close())
+}
+
+func (f *File) check() error {
+	var version int
+	if err := f.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {
+		return err
+	}
 	if version != form {
-		return nil, fmt.Errorf("%w: it has the form version %d, not %d", ErrWrongStore, version, form)
+		return fmt.Errorf("%w: it has the form version %d, not %d", ErrWrongStore, version, form)
+	}
+	var content string
+	if err := f.db.QueryRow(`SELECT content_form FROM store`).Scan(&content); err != nil {
+		return err
 	}
 	if content != plain {
-		return nil, fmt.Errorf("%w: its content has the form %q", ErrWrongStore, content)
+		return fmt.Errorf("%w: its content has the form %q", ErrWrongStore, content)
 	}
-	return connect(path, "rw")
+	return nil
 }
 
 // connect is the one place that opens the file. With `secure_delete` and a rollback journal, an erased value leaves no
 // bytes in the file (USR-ERS-3). A write-ahead log could keep them.
-func connect(path, mode string) (*File, error) {
+func connect(path, parameters string) (*File, error) {
 	path, err := filepath.Abs(path)
 	if err != nil {
 		return nil, err
 	}
-	dsn := url.URL{Scheme: "file", Path: path, RawQuery: "mode=" + mode + "&_pragma=busy_timeout(10000)&_pragma=secure_delete(1)"}
+	dsn := url.URL{Scheme: "file", Path: path, RawQuery: parameters + "&_pragma=busy_timeout(10000)&_pragma=secure_delete(1)"}
 	db, err := sql.Open("sqlite", dsn.String())
 	if err != nil {
 		return nil, err

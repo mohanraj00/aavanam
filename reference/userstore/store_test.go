@@ -403,6 +403,10 @@ func TestProcess(t *testing.T) {
 		if place == "after" {
 			os.Exit(9)
 		}
+	case "stop-large":
+		s.Storage = stopping{f, "receipt"}
+		large := strings.Repeat("x", 9_000_000)
+		call(t, s, "user_commit", commit(arg, "r2", "none", []object{write("k", 1, large), write("n", 0, large)}, nil))
 	case "acquire":
 		fmt.Println("result:" + code(call(t, s, "user_acquire", object{"life": 60})))
 	case "intents":
@@ -455,6 +459,60 @@ func TestAStopInACommit(t *testing.T) { // USR-CMT-8
 			}
 		}
 		again.Close()
+	}
+}
+
+// A commit that is larger than the page cache of SQLite writes to the file before its end. A stop then leaves a rollback
+// journal that the next open must apply.
+func TestAStopInALargeCommit(t *testing.T) { // USR-CMT-8
+	path, f, s := create(t)
+	grant := acquire(t, s)
+	want(t, call(t, s, "user_commit", commit(grant, "r1", "none", []object{write("k", 0, value)}, nil)), "ok")
+	before, bytesBefore := f.Fingerprint(), read(t, path)
+	f.Close()
+	out, err := process(path, "stop-large", grant).CombinedOutput()
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) || exit.ExitCode() != 9 {
+		t.Fatalf("error %v\n%s", err, out)
+	}
+	if bytes.Equal(read(t, path), bytesBefore) || len(read(t, path+"-journal")) == 0 {
+		t.Fatal("the stop left no change to remove, so this test shows nothing")
+	}
+	again, _ := open(t, path)
+	if again.Fingerprint() != before {
+		t.Fatal("the open does not give the state before the commit")
+	}
+}
+
+// A refused open changes no byte of a different store, also if that store has a journal to apply.
+func TestARefusedOpenLeavesAJournal(t *testing.T) { // USR-ISO-3
+	path := filepath.Join(t.TempDir(), "other.sqlite")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+	for _, statement := range []string{`PRAGMA user_version = 7`, `CREATE TABLE notes (v BLOB)`, `INSERT INTO notes VALUES (zeroblob(9000000))`,
+		`BEGIN`, `UPDATE notes SET v = randomblob(9000000)`} {
+		if _, err := db.Exec(statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+	stopped := path + "-stopped" // the files of a process that stopped here
+	files := map[string][]byte{stopped: read(t, path), stopped + "-journal": read(t, path+"-journal")}
+	for name, data := range files {
+		if err := os.WriteFile(name, data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := Open(stopped, Options{}); !errors.Is(err, ErrWrongStore) {
+		t.Fatalf("the open gives %v", err)
+	}
+	for name, data := range files {
+		if !bytes.Equal(read(t, name), data) {
+			t.Fatalf("the refused open changed %s", filepath.Base(name))
+		}
 	}
 }
 
