@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Fix the write service example: the body of a refused call does not run as the next request. The service now closes the connection after each refusal that it sends before it reads the full body (`unknown_path`, `method_not_allowed`, `length_required`, `request_timeout` and `body_too_large`).
+
 ## 1.4.0 (2026-12-30)
 
 - Add the operation `read_many` (document 20, CRD-MANY-1 to CRD-MANY-6, #337). It reads up to 1000 members of a read context in one call, and each item has the status and the reasons of `read`. With `descriptors_only`, the items have no payload bytes. The base profile is at minor version 25. The Python reference, the backend, the device store and the browser reader have the operation. The network read binding has it from `api_minor` 4, with its three limits in `/v1/about`.

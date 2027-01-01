@@ -513,6 +513,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.call(self.post)
 
     def do_GET(self) -> None:
+        self.close_connection = True  # the service does not read a body of this request
         self.call(lambda: self.reply(
             405, 'application/json', json.dumps({'service': SERVICE, 'refused': 'method_not_allowed'}).encode(),
             {'job': uuid.uuid4().hex, 'writer': self.server.writer, 'operation': None, 'collection': None,
@@ -542,6 +543,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
         started, body = now(), b''
         record = {'job': uuid.uuid4().hex, 'writer': self.server.writer, 'operation': None, 'collection': None,
                   'started': started}
+        # The bytes of a body that the service did not read must not run as the next request. Thus the connection
+        # stays open only after the service read the full body.
+        close, self.close_connection = self.close_connection, True
         try:
             match = PATH.fullmatch(self.path)
             if not match:
@@ -556,6 +560,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 body = self.rfile.read(int(length))
             except TimeoutError:
                 raise Refused('request_timeout', 408) from None
+            self.close_connection = close
             record['request_sha256'] = hashlib.sha256(body).hexdigest()
             if operation not in self.server.rule.operations:
                 raise Refused('operation_not_permitted')
@@ -610,6 +615,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.send_response(status)
             self.send_header('Content-Type', media_type)
             self.send_header('Content-Length', str(len(body)))
+            if self.close_connection:
+                self.send_header('Connection', 'close')
             self.end_headers()
             self.wfile.write(body)
         except OSError:
