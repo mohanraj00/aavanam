@@ -160,6 +160,8 @@ export class UserStore {
     }
     if (db.get('SELECT content_form FROM store')[0] !== PLAIN) throw new Error('the content of the user store has a different form');
     db.exec('PRAGMA secure_delete = ON'); // an erased value leaves no bytes in the file (USR-ERS-3)
+    // The end of a commit then deletes the journal, so it keeps no erased value (USR-SEA-7). A database in memory has no file.
+    if (!['delete', 'memory'].includes(db.get('PRAGMA journal_mode = DELETE')[0])) throw new Error('the file does not permit the journal mode DELETE');
   }
 
   close() {
