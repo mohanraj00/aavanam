@@ -634,12 +634,12 @@ func (rc *ReadContext) Memo(name string, build func() (value any, cost int)) any
 		cost = 1
 	}
 	s.mu.Lock()
-	if _, ok := s.memo[key]; !ok && s.epoch == rc.call.epoch && cost >= 0 && cost <= memoLimit {
-		if s.memoCost+cost > memoLimit {
+	if _, ok := s.memo[key]; !ok && s.epoch == rc.call.epoch && cost >= 0 && cost <= MemoLimit {
+		if s.memoCost+cost > MemoLimit {
 			for oldKey, old := range s.memo {
 				delete(s.memo, oldKey)
 				s.memoCost -= old.cost
-				if s.memoCost+cost <= memoLimit {
+				if s.memoCost+cost <= MemoLimit {
 					break
 				}
 			}

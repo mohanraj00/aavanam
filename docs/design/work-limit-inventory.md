@@ -54,7 +54,7 @@ The conditions are the same as for the filters. Each p50 and p95 is from the cal
 | 1,000; 500 | 306 ms, 131 MiB | 0.09 ms, 57 KiB | 317 ms, 139 MiB | 1.6 ms, 176 KiB |
 
 - The first search in a context has the same work as before: 496 ms in memory and 720 ms on PostgreSQL for 10,000 texts of 50 words.
-- The store does not keep the list if a text is absent, or if the list is larger than the limit of 8 MiB. Each search then has the work of a first search.
+- The store does not keep the list if a text is absent, or if the list is larger than the limit of 8 MiB. Each search then has the work of a first search. The store calculates the size before it makes the list. If the list is too large, the search reads the scores from the bucket sets, so units that share one large text do not increase the memory for each bucket.
 
 **Full member list: no change.** Only the first call in a context has this work. With 100 texts and 100, 10,000 and 50,000 unrelated members, the first search takes 6, 39 and 220 ms in memory, and 14, 119 and 609 ms on PostgreSQL. This time includes the check of each member (CTX-CHK-4), which the specification requires. The p50 of a later search did not increase with the number of members.
 

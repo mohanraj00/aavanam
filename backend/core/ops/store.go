@@ -155,9 +155,9 @@ const cacheLimit = 1 << 16
 // parsed representation, the storage driver's buffers or the work of a call.
 const DefaultDescriptorCacheBytes = 64 << 20
 
-// memoLimit is the maximum total cost of the values in ReadContext.Memo across all contexts.
+// MemoLimit is the maximum total cost of the values in ReadContext.Memo across all contexts.
 // Each value that the store keeps has a cost of at least 1.
-const memoLimit = 1 << 19
+const MemoLimit = 1 << 19
 
 // memoKey names one value of ReadContext.Memo.
 type memoKey struct{ context, name string }

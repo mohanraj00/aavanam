@@ -20,21 +20,21 @@ func TestContextMemoLimitAndEpoch(t *testing.T) {
 		if got := rc.Memo(name, func() (any, int) { return name, cost }); got != name {
 			t.Errorf("memo %s gave %v", name, got)
 		}
-		if store.memoCost > memoLimit {
-			t.Fatalf("memo cost %d exceeds %d", store.memoCost, memoLimit)
+		if store.memoCost > MemoLimit {
+			t.Fatalf("memo cost %d exceeds %d", store.memoCost, MemoLimit)
 		}
 	}
-	add("first", memoLimit/2)
-	add("second", memoLimit/2)
-	add("third", memoLimit/2)
+	add("first", MemoLimit/2)
+	add("second", MemoLimit/2)
+	add("third", MemoLimit/2)
 	_, first := store.memo[memoKey{rc.ID, "first"}]
 	_, second := store.memo[memoKey{rc.ID, "second"}]
 	_, third := store.memo[memoKey{rc.ID, "third"}]
-	if first == second || !third || len(store.memo) != 2 || store.memoCost != memoLimit {
+	if first == second || !third || len(store.memo) != 2 || store.memoCost != MemoLimit {
 		t.Fatalf("one old value and the new value must fit, got %v at cost %d", store.memo, store.memoCost)
 	}
-	add("too large", memoLimit+1)
-	if len(store.memo) != 2 || store.memoCost != memoLimit {
+	add("too large", MemoLimit+1)
+	if len(store.memo) != 2 || store.memoCost != MemoLimit {
 		t.Fatal("a value above the limit changed the memo")
 	}
 	rc.Memo("stale", func() (any, int) {
@@ -55,22 +55,22 @@ func TestContextMemoZeroCost(t *testing.T) {
 	store := New(Writer, nil, NewRegistry())
 	const space = 3
 	// Set the cost of earlier values without adding them to the map.
-	store.memoCost = memoLimit - space
+	store.memoCost = MemoLimit - space
 	rc := &ReadContext{call: &Call{Store: store}}
 	for n := range 100 {
 		rc.ID = strconv.Itoa(n)
 		rc.Memo("excluded", func() (any, int) { return map[string]struct{}{}, 0 })
 		want := min(n+1, space)
-		if len(store.memo) != want || store.memoCost != memoLimit-space+want {
+		if len(store.memo) != want || store.memoCost != MemoLimit-space+want {
 			t.Fatalf("after %d calls, got %d values at cost %d, want %d at cost %d",
-				n+1, len(store.memo), store.memoCost, want, memoLimit-space+want)
+				n+1, len(store.memo), store.memoCost, want, MemoLimit-space+want)
 		}
 		if _, ok := store.memo[memoKey{rc.ID, "excluded"}]; !ok {
 			t.Fatal("the memo did not keep the new value")
 		}
 	}
 	rc.Memo("members", func() (any, int) { return "members", space })
-	if _, ok := store.memo[memoKey{rc.ID, "members"}]; !ok || len(store.memo) != 1 || store.memoCost != memoLimit {
+	if _, ok := store.memo[memoKey{rc.ID, "members"}]; !ok || len(store.memo) != 1 || store.memoCost != MemoLimit {
 		t.Fatalf("the new value must replace the values with an input cost of zero, got %v at cost %d",
 			store.memo, store.memoCost)
 	}

@@ -390,6 +390,14 @@ func (s *search) terms() ([]envelope.Item, bool) {
 			values[position]++
 		}
 	}
+	for _, item := range list.large {
+		checkContext(s.c)
+		for _, bucket := range wanted {
+			if _, has := item.set[bucket]; has {
+				values[item.position]++
+			}
+		}
+	}
 	var scores []score
 	for n, value := range values {
 		if value > 0 { // IDX-MTH-5: an item with the score 0 does not match
@@ -406,7 +414,19 @@ type termList struct {
 	buckets []uint32 // in ascending order
 	ends    []int
 	items   []int32
-	absent  []string // the items with no score (IDX-SRC-4), in ascending order
+	absent  []string  // the items with no score (IDX-SRC-4), in ascending order
+	large   []itemSet // the set of each item, in place of the lists, if the lists are larger than the limit
+}
+
+// itemSet is the position and the bucket set of an item. Items with the same text can share one set.
+type itemSet struct {
+	position int32
+	set      map[uint32]struct{}
+}
+
+// cost returns the cost of a list for ReadContext.Memo: a number of references, each with a string header of 16 bytes.
+func (l *termList) cost(items int) int {
+	return (4*items + 12*len(l.buckets)) / 16
 }
 
 func (l *termList) itemsOf(bucket uint32) []int32 {
@@ -428,11 +448,10 @@ func (s *search) termList() *termList {
 	name := fmt.Sprintf("terms %d %s", s.dimensions, s.snapshot)
 	return s.rc.Memo(name, func() (any, int) {
 		list := s.makeTermList()
-		if len(list.absent) > 0 {
+		if len(list.absent) > 0 || len(list.large) > 0 {
 			return list, -1 // the store does not keep it
 		}
-		// The cost of Memo is a number of references, each with a string header of 16 bytes.
-		return list, (4*len(list.items) + 12*len(list.buckets)) / 16
+		return list, list.cost(len(list.items))
 	}).(*termList)
 }
 
@@ -474,6 +493,16 @@ func (s *search) makeTermList() *termList {
 			end += count
 			list.buckets, list.ends = append(list.buckets, uint32(bucket)), append(list.ends, end)
 		}
+	}
+	if list.cost(total) > ops.MemoLimit {
+		// Items can share one set, so the lists can be much larger than the sets. The store cannot keep such lists.
+		large := &termList{absent: list.absent}
+		for n, unit := range units {
+			if sets[unit].ok {
+				large.large = append(large.large, itemSet{positions[n], sets[unit].set})
+			}
+		}
+		return large
 	}
 	list.items = make([]int32, total)
 	for n, unit := range units {
