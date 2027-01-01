@@ -5,7 +5,8 @@
 //   node reference/browser/test/unit.mjs
 
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import fs, { readFileSync } from 'node:fs';
+import os from 'node:os';
 import { DatabaseSync } from 'node:sqlite';
 import crypto from 'node:crypto';
 import path from 'node:path';
@@ -755,6 +756,25 @@ const userTable = JSON.parse(execFileSync('python3', ['-B', '-c',
   `import json, sys; sys.path[:0] = [${JSON.stringify(path.join(ROOT, 'tools'))}]; import check_spec as c
 print(json.dumps({r[0]: r[1] for _, r in c.profile_rows(c.PROFILE_REASONS, 3) if r[0] in ${JSON.stringify(Object.keys(USER_REASONS))}}))`], { encoding: 'utf8' }));
 check('the reason table of the user store profile', canonical(userTable) === canonical(USER_REASONS));
+const userFolder = fs.mkdtempSync(path.join(os.tmpdir(), 'aavanam-user-'));
+try { // USR-SEA-7: a journal that stays after a commit can keep an erased value
+  const file = path.join(userFolder, 'user.sqlite');
+  const connection = new NodeConnection(new DatabaseSync(file));
+  connection.get('PRAGMA journal_mode = PERSIST');
+  const store = new UserStore(connection);
+  const grant = store.call('user_acquire', { life: 60 }).grant;
+  const erasedText = 'a synthetic value that the erase removes';
+  const change = (request, writes, erases) => store.call('user_commit', { grant, request, intent: 'none', type: 't', decision: '', sources: [], writes, erases });
+  change('r1', [{ key: 'k', expected: 0, type: 't', value: Buffer.from(erasedText).toString('base64'), sources: [] }], []);
+  const holders = () => fs.readdirSync(userFolder).filter((n) => fs.readFileSync(path.join(userFolder, n)).includes(erasedText));
+  const beforeErase = holders().length;
+  const result = change('r2', [], [{ key: 'k', expected: 1 }]);
+  check('a store on a connection with the journal mode PERSIST leaves no erased byte',
+    beforeErase === 1 && result.status === 'ok' && result.cleanup === 'complete' && holders().length === 0);
+  store.close();
+} finally {
+  fs.rmSync(userFolder, { recursive: true });
+}
 const userFile = new NodeConnection(new DatabaseSync(':memory:'));
 let userNow = 1e12;
 const users = new UserStore(userFile, { clock: () => userNow });

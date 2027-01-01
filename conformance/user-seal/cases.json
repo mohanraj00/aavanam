@@ -1,0 +1,167 @@
+{
+ "format": "aavanam-user-seal-cases/v1",
+ "application_key": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+ "data_key": "404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f",
+ "store_id": "store-a",
+ "generation": {
+  "number": 1,
+  "id": "g1"
+ },
+ "wrap": {
+  "aad": "00000014616176616e616d2d757365722d777261702f76310000000773746f72652d610000000131000000026731",
+  "wrapped": "101112131415161718191a1b3dbfda550d8c7cf4823c42564334271c87011c5d4f9701e6bfa0b83c02090a844050904231d77a57608ecf96a63ccfc0"
+ },
+ "seals": [
+  {
+   "title": "A revision with a set of sources that is not in order",
+   "part": "revision",
+   "name": "summary",
+   "number": 3,
+   "links": {
+    "request": "req-2",
+    "sources": [
+     {
+      "request": "req-1"
+     },
+     {
+      "key": "home-branch",
+      "revision": 1
+     },
+     {
+      "key": "café 😀",
+      "revision": 12
+     }
+    ]
+   },
+   "type": "note",
+   "body": "6e6f727468",
+   "aad": "00000014616176616e616d2d757365722d7365616c2f76310000000773746f72652d61000000087265766973696f6e0000000773756d6d6172790000000133000000797b2272657175657374223a227265712d32222c22736f7572636573223a5b7b226b6579223a22636166c3a920f09f9880222c227265766973696f6e223a31327d2c7b226b6579223a22686f6d652d6272616e6368222c227265766973696f6e223a317d2c7b2272657175657374223a227265712d31227d5d7d",
+   "sealed": "a0a0a0a0a0a0a0a0a0a0a0a010bd8f0d213871bda6a525934a2d8a137bfb3ec71e9769d643d2009269"
+  },
+  {
+   "title": "A revision with an empty value and no source",
+   "part": "revision",
+   "name": "café",
+   "number": 1,
+   "links": {
+    "request": "req \"q\"\n",
+    "sources": []
+   },
+   "type": "t",
+   "body": "",
+   "aad": "00000014616176616e616d2d757365722d7365616c2f76310000000773746f72652d61000000087265766973696f6e00000005636166c3a90000000131000000267b2272657175657374223a22726571205c22715c225c6e222c22736f7572636573223a5b5d7d",
+   "sealed": "a1a1a1a1a1a1a1a1a1a1a1a1d8fa2b95e7f6426f7b12a3e60b2385fcb9e13df9cd"
+  },
+  {
+   "title": "An intent",
+   "part": "intent",
+   "name": "req-1",
+   "number": 7,
+   "links": {
+    "affects": [
+     "home-branch",
+     "a",
+     "é"
+    ],
+    "sources": [
+     {
+      "key": "home-branch",
+      "revision": 1
+     }
+    ]
+   },
+   "type": "branch/é",
+   "body": "00ff01",
+   "aad": "00000014616176616e616d2d757365722d7365616c2f76310000000773746f72652d6100000006696e74656e74000000057265712d310000000137000000537b2261666665637473223a5b2261222c22686f6d652d6272616e6368222c22c3a9225d2c22736f7572636573223a5b7b226b6579223a22686f6d652d6272616e6368222c227265766973696f6e223a317d5d7d",
+   "sealed": "a2a2a2a2a2a2a2a2a2a2a2a2e21e321c400aa02dc24c63629952cb06442cc52cebc9494b82f1fdb6bfc956a6"
+  },
+  {
+   "title": "A receipt of a request with an intent",
+   "part": "receipt",
+   "name": "req-1",
+   "number": 7,
+   "links": {
+    "sources": [],
+    "writes": [
+     {
+      "key": "z",
+      "revision": 2
+     },
+     {
+      "key": "a",
+      "revision": 1
+     }
+    ],
+    "erases": [
+     {
+      "key": "home-branch",
+      "revision": 1
+     }
+    ],
+    "sequence": 9,
+    "generation": {
+     "number": 1,
+     "id": "g1"
+    }
+   },
+   "type": "done",
+   "body": "796573",
+   "aad": "00000014616176616e616d2d757365722d7365616c2f76310000000773746f72652d610000000772656365697074000000057265712d310000000137000000aa7b22657261736573223a5b7b226b6579223a22686f6d652d6272616e6368222c227265766973696f6e223a317d5d2c2267656e65726174696f6e223a7b226964223a226731222c226e756d626572223a317d2c2273657175656e6365223a392c22736f7572636573223a5b5d2c22777269746573223a5b7b226b6579223a227a222c227265766973696f6e223a327d2c7b226b6579223a2261222c227265766973696f6e223a317d5d7d",
+   "sealed": "a3a3a3a3a3a3a3a3a3a3a3a302e6b94ff6dd3119ec4e4383ae76e4a7177bcb7595f29dbf968825"
+  },
+  {
+   "title": "A receipt of a request with no intent",
+   "part": "receipt",
+   "name": "req-3",
+   "number": null,
+   "links": {
+    "sources": [
+     {
+      "request": "req-1"
+     }
+    ],
+    "writes": [],
+    "erases": [],
+    "sequence": 10,
+    "generation": {
+     "number": 1,
+     "id": "g1"
+    }
+   },
+   "type": "done",
+   "body": "",
+   "aad": "00000014616176616e616d2d757365722d7365616c2f76310000000773746f72652d610000000772656365697074000000057265712d33000000000000006b7b22657261736573223a5b5d2c2267656e65726174696f6e223a7b226964223a226731222c226e756d626572223a317d2c2273657175656e6365223a31302c22736f7572636573223a5b7b2272657175657374223a227265712d31227d5d2c22777269746573223a5b5d7d",
+   "sealed": "a4a4a4a4a4a4a4a4a4a4a4a44bc1bda18c8350caba7d7237cfa36838c333ddff67324852"
+  }
+ ],
+ "aes_256_gcm": [
+  {
+   "key": "0000000000000000000000000000000000000000000000000000000000000000",
+   "nonce": "000000000000000000000000",
+   "plain": "",
+   "aad": "",
+   "sealed": "000000000000000000000000530f8afbc74536b9a963b4f1c4cb738b"
+  },
+  {
+   "key": "0000000000000000000000000000000000000000000000000000000000000000",
+   "nonce": "000000000000000000000000",
+   "plain": "00000000000000000000000000000000",
+   "aad": "",
+   "sealed": "000000000000000000000000cea7403d4d606b6e074ec5d3baf39d18d0d1c8a799996bf0265b98b5d48ab919"
+  },
+  {
+   "key": "feffe9928665731c6d6a8f9467308308feffe9928665731c6d6a8f9467308308",
+   "nonce": "cafebabefacedbaddecaf888",
+   "plain": "d9313225f88406e5a55909c5aff5269a86a7a9531534f7da2e4c303d8a318a721c3c0c95956809532fcf0e2449a6b525b16aedf5aa0de657ba637b391aafd255",
+   "aad": "",
+   "sealed": "cafebabefacedbaddecaf888522dc1f099567d07f47f37a32a84427d643a8cdcbfe5c0c97598a2bd2555d1aa8cb08e48590dbb3da7b08b1056828838c5f61e6393ba7a0abcc9f662898015adb094dac5d93471bdec1a502270e3cc6c"
+  },
+  {
+   "key": "feffe9928665731c6d6a8f9467308308feffe9928665731c6d6a8f9467308308",
+   "nonce": "cafebabefacedbaddecaf888",
+   "plain": "d9313225f88406e5a55909c5aff5269a86a7a9531534f7da2e4c303d8a318a721c3c0c95956809532fcf0e2449a6b525b16aedf5aa0de657ba637b39",
+   "aad": "feedfacedeadbeeffeedfacedeadbeefabaddad2",
+   "sealed": "cafebabefacedbaddecaf888522dc1f099567d07f47f37a32a84427d643a8cdcbfe5c0c97598a2bd2555d1aa8cb08e48590dbb3da7b08b1056828838c5f61e6393ba7a0abcc9f66276fc6ece0f4e1768cddf8853bb2d551b"
+  }
+ ]
+}
