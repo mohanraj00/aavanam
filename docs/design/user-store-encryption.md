@@ -34,6 +34,7 @@ A key is visible, so an application must use neutral keys. USR-ERS-9 already pro
 | A changed link of a row with content | The read of that row fails. An erase does not select the content behind the link, and its result is still `ok` |
 | A value from a second copy of the same store, for the same row with the same links | Does not find it. The two copies have one `store_id` and one data key |
 | A deleted row, a changed state, a changed counter or a removed cleanup mark | Does not find it |
+| A person with the earlier `AK` and an older copy of the file, after a change of `AK` | Does not stop a read of the later content. A restore into a new store stops it |
 | An older copy of all the files | Does not find it |
 
 ## The method
@@ -64,7 +65,9 @@ A user store has no text index and no search of a value, so SQLite does not need
 
 The store keeps only `wrapped`. An open with a wrong key and an open of a damaged `wrapped` have the same failure, so the error cannot tell them apart.
 
-A change of `AK` makes a new `wrapped` and seals no content again. The earlier `wrapped` stays in the write-ahead log until a checkpoint, and the earlier `AK` can open it. Thus the change writes the same mark as an erase, and the store does the same cleanup. It does not protect an older copy of the file: the old `AK` still opens that copy. After a leak of a key, the application exports the store and restores it into a new store, which has a new `DK`.
+A change of `AK` makes a new `wrapped` and seals no content again. The earlier `wrapped` stays in the write-ahead log until a checkpoint, and the earlier `AK` can open it. Thus the change writes the same mark as an erase, and the store does the same cleanup. It does not protect an older copy of the file: the old `AK` still opens that copy. It also does not protect later content. A person who kept an old `wrapped` and the old `AK` has `DK`, and `DK` opens each content that the store seals after the change. The cleanup does not help, because the old `wrapped` is in the copy of that person.
+
+Thus a change of `AK` is for a key that no other person has, for example a move to a different key storage. After a leak of a key, or to remove the access of a person, the application exports the store and restores it into a new store, which has a new `DK`. Then it deletes the old store. A new `DK` with a new seal of each content at each change of `AK` was examined. It was not selected, because the restore already does this, and because the constitution gives the change with no new encryption as the reason for a data key.
 
 ### The seal of a content
 
@@ -168,10 +171,10 @@ No application should keep real data of a user in a user store before step 3 is 
 
 ### Answers of the design
 
-These are the answers of the author. No reviewer confirmed them yet.
+These are the answers of the author. The security review of the first answers gave one finding, for point 2, and the text has the correction. The review did not confirm the other answers one by one.
 
 1. Each field has its length, and the number of the fields is constant for each use. A seal does not open for a different key, revision, part, link or `store_id`. The exception is a second copy of the same store (USR-SEA-8).
-2. The store writes `wrapped` and the generation in one transaction, before the first seal. A new wrap keeps `DK`, and it needs the cleanup of USR-SEA-7.
+2. The store writes `wrapped` and the generation in one transaction, before the first seal. A new wrap keeps `DK`, and it needs the cleanup of USR-SEA-7. It does not remove the access of a person who had the earlier `AK`. Only a restore into a new store does this (USR-SEA-3).
 3. A text that opens with two keys needs a person who knows the two keys. A person who knows `AK` can already read and write the store. A weak key is the one exception, so USR-SEA-3 requires a strong key.
 4. With 2^32 seals, the probability of an equal nonce is approximately 2^-33. With 2^36 seals, it is approximately 2^-25. The seals of all copies of one store count together, and no copy knows this sum. For the data of one user, the sum stays far below these numbers.
 5. The file shows the keys, the links, the exact sizes, the number of the changes and their order. It does not show equal values. This version has no padding. An application with a short list of possible values adds its own padding.
