@@ -815,6 +815,8 @@ def echo(vector: dict) -> list[dict]:
             if not runner.check_spec.user_refusal(op):
                 expander.user = {**expander.user, 'sequence': result.get('sequence', expander.user['sequence'])}
                 result.update(expander.user)
+                if op in ('user_info', 'user_commit'):
+                    result.setdefault('cleanup', 'complete')  # USR-SEA-7
             if 'as_grant' in step:
                 result['grant'] = expander.grants[step['as_grant']] = f'grant-{n}'
         if 'reason_details' in e:
@@ -1894,7 +1896,7 @@ class SignedTest(unittest.TestCase):
 class UserStoreTest(unittest.TestCase):
     """A vector over the user store (conformance/README.md)."""
     GOOD = {'operation': 'user_info', 'operation_profile': 'aavanam/user-store/v1', 'context': None, 'status': 'ok', 'reasons': [],
-            'items': [], 'store_id': 's', 'generation': {'number': 1, 'id': 'g'}, 'sequence': 3}
+            'items': [], 'store_id': 's', 'generation': {'number': 1, 'id': 'g'}, 'sequence': 3, 'cleanup': 'complete'}
 
     def test_the_envelope_of_a_user_store(self):  # USR-PRF-5, USR-ID-1 to USR-ID-3
         good, before = self.GOOD, {k: self.GOOD[k] for k in ('store_id', 'generation', 'sequence')}
@@ -1902,10 +1904,14 @@ class UserStoreTest(unittest.TestCase):
         self.assertEqual(runner.user_problems({**good, 'sequence': 4}, before), [])
         refused = {'operation': 'get', 'operation_profile': good['operation_profile'], 'context': None}
         self.assertEqual(runner.user_problems(refused, before), [])  # USR-PRF-4
+        self.assertEqual(runner.user_problems({**good, 'cleanup': 'pending'}, before), [])
+        other = {k: v for k, v in good.items() if k != 'cleanup'} | {'operation': 'user_get'}
+        self.assertEqual(runner.user_problems(other, before), [])
         for change, clause in (({'operation_profile': runner.BASE_PROFILE}, 'USR-PRF-5'), ({'context': 'c'}, 'USR-PRF-5'), ({'store_id': 'other'}, 'USR-ID-1'),
                                ({'store_id': None}, 'USR-ID-1'), ({'generation': {'number': 1, 'id': 'h'}}, 'USR-ID-2'), ({'generation': None}, 'USR-ID-2'),
                                ({'sequence': 5}, 'USR-ID-3'), ({'sequence': 2}, 'USR-ID-3'), ({'sequence': True}, 'USR-ID-3'),
-                               ({'sequence': 4, 'status': 'incompatible'}, 'USR-ID-3')):
+                               ({'sequence': 4, 'status': 'incompatible'}, 'USR-ID-3'), ({'cleanup': None}, 'USR-SEA-7'),
+                               ({'operation': 'user_commit', 'cleanup': 'done'}, 'USR-SEA-7')):
             found = runner.user_problems({**good, **change}, before)
             self.assertTrue(len(found) == 1 and clause in found[0], (change, found))
 

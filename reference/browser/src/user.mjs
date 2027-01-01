@@ -113,6 +113,7 @@ const FORMS = {
   user_erases: [{}, { after: atLeast(0), ...LIMIT }],
 };
 const WRITES = ['user_acquire', 'user_release', 'user_intent', 'user_commit', 'user_ack'];
+const CLEANUP = ['user_info', 'user_commit']; // the operations with the field `cleanup`
 
 function check(value, [required, optional = {}]) {
   const fields = { ...required, ...optional };
@@ -159,6 +160,8 @@ export class UserStore {
     }
     if (db.get('SELECT content_form FROM store')[0] !== PLAIN) throw new Error('the content of the user store has a different form');
     db.exec('PRAGMA secure_delete = ON'); // an erased value leaves no bytes in the file (USR-ERS-3)
+    // The end of a commit then deletes the journal, so it keeps no erased value (USR-SEA-7). A database in memory has no file.
+    if (!['delete', 'memory'].includes(db.get('PRAGMA journal_mode = DELETE')[0])) throw new Error('the file does not permit the journal mode DELETE');
   }
 
   close() {
@@ -198,12 +201,14 @@ export class UserStore {
         out = { status: e.status, reasons: e.reasons, items: [] };
       }
       facts = { store_id: this.head.storeId, generation: this.head.generation, sequence: this.head.sequence };
+      // SQLite deletes its rollback journal at the end of the commit, so no cleanup stays after an erase (USR-SEA-7).
+      if (CLEANUP.includes(operation)) facts.cleanup = 'complete';
       this.db.exec('COMMIT');
     } catch (e) {
       this.rollback();
       if (globalThis.AAVANAM_DEBUG) throw e;
       out = { status: 'failed', reasons: [reason('storage_error')], items: [] };
-      facts = { store_id: null, generation: null, sequence: null };
+      facts = { store_id: null, generation: null, sequence: null, ...(CLEANUP.includes(operation) && { cleanup: null }) };
     }
     const { status, reasons, ...fields } = out;
     return { __proto__: null, status, reasons, operation, operation_profile: USER_PROFILE, context: null, ...facts, ...fields };

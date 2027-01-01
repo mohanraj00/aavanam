@@ -237,9 +237,16 @@ func TestAnEraseLeavesNoContentInARow(t *testing.T) { // USR-ERS-3
 	if count() != 3 {
 		t.Fatalf("%d rows have the value, so this test shows nothing", count())
 	}
-	want(t, call(t, s, "user_commit", decision(grant)), "ok")
+	if got := call(t, s, "user_info", object{}); got["cleanup"] != "complete" {
+		t.Fatalf("cleanup %v before an erase", got["cleanup"])
+	}
+	erased := want(t, call(t, s, "user_commit", decision(grant)), "ok")
 	if count() != 0 {
 		t.Fatalf("%d rows have the value after the erase", count())
+	}
+	// PostgreSQL can keep the earlier row versions and its write-ahead log, so the store does not say `complete` (USR-SEA-7).
+	if got := call(t, s, "user_info", object{}); erased["cleanup"] != "pending" || got["cleanup"] != "pending" {
+		t.Fatalf("cleanup %v and %v after an erase", erased["cleanup"], got["cleanup"])
 	}
 }
 

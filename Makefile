@@ -100,10 +100,12 @@ check-null-driver:
 .PHONY: check-backend
 check-backend: check-backend-mem check-backend-pg check-null-driver
 
-# The listed vectors on the device store, with the Python reference as the writer store.
+# The listed vectors on the device store, with the Python reference as the writer store. Then the vectors of the user store
+# on its sealed form.
 .PHONY: check-device
 check-device:
 	AAVANAM_WRITER=reference AAVANAM_DEVICE=go $(RUNNER) --expect reference/conformance/passing.txt
+	AAVANAM_WRITER=reference AAVANAM_DEVICE=go AAVANAM_USER_FORM=sealed $(RUNNER) $$(grep '^user/' reference/conformance/passing.txt)
 
 # The budget bench (docs/bench.md). It runs S0 on the storage in memory, on PostgreSQL if AAVANAM_PG_DSN
 # is set, and on the device store, and prints each measured value. It fails only on a clear miss: a p95 that

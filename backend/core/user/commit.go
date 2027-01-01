@@ -75,9 +75,12 @@ func commit(c *call) result {
 		c.checkSources(w.sources, earlier, key)
 		earlier[w.key] = w.expected + 1
 	}
+	var selected map[Source]bool
 	if len(erased) > 0 {
-		c.erase(key, receipt, written, erased, named)
+		selected = c.selectErase(key, receipt, written, erased)
 	}
+	c.checkSeals(int64(len(written)) + 1) // one for each value and one for the receipt
+	c.remove(selected, named)
 
 	c.head.Sequence++
 	c.tx.SetHead(c.head)
@@ -127,9 +130,9 @@ func sameList(a, b []Change) bool {
 	return true
 }
 
-// erase removes the content that the declared links connect to the keys of `erases` (USR-ERS-2 to USR-ERS-5). `named`
-// has each key of the commit.
-func (c *call) erase(own string, receipt Receipt, written, erased []write, named map[string]bool) {
+// selectErase selects the content that the declared links connect to the keys of `erases`, and checks that the commit does
+// not use it (USR-ERS-2, USR-ERS-5).
+func (c *call) selectErase(own string, receipt Receipt, written, erased []write) map[Source]bool {
 	gone := map[string]bool{}
 	for _, w := range erased {
 		gone[w.key] = true
@@ -150,7 +153,7 @@ func (c *call) erase(own string, receipt Receipt, written, erased []write, named
 			ops.Fail("source_erased") // USR-ERS-5
 		}
 	}
-	c.remove(selected, named)
+	return selected
 }
 
 // remove removes the selected content (USR-ERS-3). `named` has the keys that get a new revision from the caller.
@@ -163,8 +166,8 @@ func (c *call) remove(selected map[Source]bool, named map[string]bool) {
 	}
 	for s := range selected {
 		if s.Request != "" {
-			r, _ := c.tx.Request(s.Request)
-			c.tx.PutRequest(Request{Key: r.Key, Number: r.Number, State: Erased})
+			number, _, _ := c.state(s)
+			c.tx.PutRequest(Request{Key: s.Request, Number: number, State: Erased})
 		} else {
 			c.tx.PutRevision(Revision{Key: s.Key, Number: s.Revision, State: Erased})
 		}
