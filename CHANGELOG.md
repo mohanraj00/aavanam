@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Read and write in lists in the device store, and keep a smaller buffer in the import of a raw bundle (#309). The first `open_context` of a large root, the first hashed-terms search and a filtered search take less time on a device. The peak of the memory of a raw import is smaller. No result changes and no file layout changes.
 - Make storage reads and a write of the Go backend shorter (#309). `open_context` and a result with `unknown_ref` no longer read the full list of removed references. A listing reads descriptors in parts also when the descriptor cache is full. A `put` of an index reads stored vectors one time for its checks. No result changes. `backend/core/ops` has the new optional interface `RemovedReader` and the new methods `Call.RemovedOf`, `Call.HasRemoved` and `Call.EachDescriptor`. A storage without the interface gives the same results.
 - Keep the bucket lists of a hashed-terms search in memory for the read context (#309). A later `semantic_search` in the same context does not read the texts again. No result changes (IDX-DEF-5).
 - Stop the parse of a request at the deadline of the call in the Go backend (#309). After a deadline or a result limit, the server no longer makes the full value of the request a second time. It thus needs less time and less memory for the response. No result changes. `backend/core/jsontext` has the new functions `ParseUntil` and `ParseMember`.

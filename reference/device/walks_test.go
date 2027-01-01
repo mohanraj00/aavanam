@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"maps"
 	"math/rand/v2"
@@ -25,8 +26,8 @@ type walkStore struct {
 	*Store
 	root  []byte
 	walks int
-	reads int    // the objects whose references the calls read
-	each  func() // runs before each read of the references of an object
+	reads int    // the lists of objects whose references the calls read
+	each  func() // runs before each read of the references of a list
 }
 
 func (w *walkStore) Session(ctx context.Context) ops.Session {
@@ -41,9 +42,12 @@ type walkQuerier struct {
 }
 
 func (q walkQuerier) QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
-	if strings.Contains(query, "edges WHERE src = ?1") {
+	if strings.Contains(query, "edges WHERE src = ?1") && bytes.Equal(args[0].([]byte), q.w.root) {
+		q.w.walks++ // a walk that reads one object at a time
+	}
+	if strings.Contains(query, "edges WHERE src IN (SELECT unhex(value) FROM json_each(?1))") {
 		q.w.reads++
-		if bytes.Equal(args[0].([]byte), q.w.root) {
+		if strings.Contains(args[0].(string), hex.EncodeToString(q.w.root)) {
 			q.w.walks++
 		}
 		if q.w.each != nil {
@@ -95,6 +99,25 @@ func TestCallWalksTheClosureOneTime(t *testing.T) {
 			if !maps.EqualFunc(got, want, slices.Equal) || counted.walks != walks {
 				t.Fatalf("member sources %v, want %v, with %d walks, want %d", got, want, counted.walks, walks)
 			}
+			kinds := session.(ops.KindSourceReader)
+			list := []string{content.Snapshot, content.Layer, ref(9)}
+			if got := kinds.MemberSourcesOf(layered, "retrieval-index", list); !maps.EqualFunc(got, want, slices.Equal) || counted.walks != walks {
+				t.Fatalf("member sources of a kind %v, want %v, with %d walks, want %d", got, want, counted.walks, walks)
+			}
+			for name, got := range map[string]map[string][]string{
+				"a different kind":   kinds.MemberSourcesOf(layered, "overlay", list),
+				"an unknown context": kinds.MemberSourcesOf("unknown", "retrieval-index", list),
+				"an empty list":      kinds.MemberSourcesOf(layered, "retrieval-index", nil),
+			} {
+				if len(got) != 0 {
+					t.Errorf("the sources of %s: %v", name, got)
+				}
+			}
+		}
+		// The index refers only to its snapshot and to the payload of its vectors, which is not an object (KND-DEP-2).
+		targets := s.Session(t.Context()).(ops.TargetReader).TargetsOf([]string{content.Index, ref(9)})
+		if want := map[string][]string{content.Index: {content.Snapshot}}; !maps.EqualFunc(targets, want, slices.Equal) {
+			t.Errorf("the references of a list: %v, want %v", targets, want)
 		}
 	}
 
@@ -162,14 +185,14 @@ func TestCallWalksTheClosureOneTime(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	counted := &walkStore{Store: readOnly, root: key(content.Index)}
 	counted.each = func() {
-		if counted.reads == 5 {
+		if counted.reads == 3 {
 			cancel()
 		}
 	}
 	store := ops.New(ops.Device, counted, conformance.Registry())
 	store.Profiles = writer.Profiles
-	if e := store.Call(ctx, jsontext.S("semantic_search"), request(cases[1].fields)); e.Status != "failed" || e.Reasons[0].Code != "storage_error" || counted.reads != 5 {
-		t.Errorf("a stop at read 5 of the walk: %d reads, %s", counted.reads, e.JSON())
+	if e := store.Call(ctx, jsontext.S("semantic_search"), request(cases[1].fields)); e.Status != "failed" || e.Reasons[0].Code != "storage_error" || counted.reads != 3 {
+		t.Errorf("a stop at read 3 of the walk: %d reads, %s", counted.reads, e.JSON())
 	}
 	if got := string(call(store, "semantic_search", cases[1].fields).JSON()); got != want[2] || counted.walks != 2 {
 		t.Errorf("the call after the stop: %d walks, %s", counted.walks, got)
