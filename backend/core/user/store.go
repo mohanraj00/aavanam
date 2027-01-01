@@ -537,8 +537,12 @@ func bytesOf(v jsontext.Value, name string) []byte {
 
 func sourcesOf(v jsontext.Value) []Source {
 	value, _ := v.Get("sources")
-	out := make([]Source, len(value.Arr))
-	for i, s := range value.Arr {
+	return sourcesIn(value)
+}
+
+func sourcesIn(list jsontext.Value) []Source {
+	out := make([]Source, len(list.Arr))
+	for i, s := range list.Arr {
 		out[i] = Source{Key: textOf(s, "key"), Revision: integerOf(s, "revision", 0), Request: textOf(s, "request")}
 	}
 	return out

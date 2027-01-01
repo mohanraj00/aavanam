@@ -32,7 +32,7 @@ The three tags of a release have the same `X.Y.Z`. `reference/go.mod` requires t
 | The retrieval index profile (document 24) | `aavanam/semantic-index/v1` | Stable | `retrieval` |
 | The signed bundle profile (document 26), from minor version 19 of the base profile | `aavanam/signed-bundle/v1` | Stable | `statements` |
 | The filter metadata profile (document 27), from release 1.1.0 | `aavanam/filter-metadata/v1` | Stable | `filter-metadata` |
-| The user store profile (document 28) | `aavanam/user-store/v1` | Experimental | `user`. The Python reference, the Go device module and the browser module have it. The backend does not |
+| The user store profile (document 28) | `aavanam/user-store/v1` | Experimental | `user`. The Python reference, the Go device module, the browser module and the backend have it. `aavanam-server` does not |
 | The device layout (document 21) | `aavanam/device-sqlite/v1` | Stable | `devices`, and `migration/device-*.json`. CI runs each vector on the device store (`make check-device`) |
 | The network read binding (document 22) | `aavanam-read/v1` | Stable | Each folder in `backend/conformance/passing.txt`. CI sends the read operations of these vectors over the binding (`make check-backend-mem`, `make check-backend-pg`) |
 | The Go packages of the section "The Go module APIs" that are marked stable | None | Stable | Each vector runs on these packages through the drivers |
@@ -306,9 +306,9 @@ Deprecation: as for the base profile, in the clauses of the profile document.
 
 Status: experimental. Identity: `aavanam/user-store/v1` (document 28), at minor version 0.
 
-A store declares the profile in place of the base profile, so it changes no store of the base profile (USR-PRF-1). A 1.x release can change each part of the profile, also in a way that is not compatible. The CHANGELOG then names the change. The stored forms of `aavanam.user.UserStore`, of `reference/userstore` and of the browser module have no migration rule: a later release can refuse a file of an earlier release. An application must not keep the only copy of its data in such a file.
+A store declares the profile in place of the base profile, so it changes no store of the base profile (USR-PRF-1). A 1.x release can change each part of the profile, also in a way that is not compatible. The CHANGELOG then names the change. The stored forms of `aavanam.user.UserStore`, of `reference/userstore`, of the browser module and of `backend/userpg` have no migration rule: a later release can refuse a file or a database of an earlier release. An application must not keep the only copy of its data in such a store.
 
-The evidence: CI runs each vector of `user` on the Python reference, on the Go device module and on the browser module. The tests in `tests/test_user_store.py` have two processes, a stop of a process in a commit, the refusal of a file of a different store and the bytes of the file after an erase. The tests in `reference/userstore` have the same cases for the Go file. The tests of the named stores in `reference/browser/test` have the refusal of a store of a different role and the bytes of the OPFS files after an erase. The backend has no user store (#322).
+The evidence: CI runs each vector of `user` on the Python reference, on the Go device module, on the browser module and on the backend, in memory and on PostgreSQL. The tests in `tests/test_user_store.py` have two processes, a stop of a process in a commit, the refusal of a file of a different store and the bytes of the file after an erase. The tests in `reference/userstore` have the same cases for the Go file. The tests of the named stores in `reference/browser/test` have the refusal of a store of a different role and the bytes of the OPFS files after an erase. The tests in `backend/userpg` have four processes on one store, a connection that ends in a commit, two stores in one database and the rows after an erase.
 
 A user store has no backup in this version. Document 28 gives the body of a backup and the rules of a restore (USR-BAK-1), and the Python reference and `backend/core/user` have them as internal functions. The fixed bodies of `conformance/user-backup/` check the two. The operations need the cipher of the backup file (#321). The limit of 256 MiB for a body (USR-BAK-4) has no measurement yet.
 
@@ -328,7 +328,7 @@ The Go tools read a tag `v1.X.Y` as a promise of compatibility for each exported
 | `backend/signature` | Stable | The signed bytes and the signature check of the signed bundle profile: `SignedBytes`, `ValidPublicKey`, `PublicKey`, `Verify` and `Passes` (SGN-SIG-1 to SGN-SIG-3) |
 | `reference/device` | Stable | The device store: `Create`, `Open`, `OpenReadOnly` and the methods of `Store` |
 | `backend/core/check`, `backend/core/text` | Experimental | Operations of the core that `reference/device` also uses. `ops.Store.Call` is their stable entry point |
-| `backend/core/user`, `reference/userstore` | Experimental | The user store profile (document 28) and its SQLite file |
+| `backend/core/user`, `reference/userstore`, `backend/userpg` | Experimental | The user store profile (document 28), its SQLite file and its PostgreSQL storage |
 | `backend/core/memstore`, `backend/core/storagetest` | Experimental | A storage and a test suite for tests |
 | `backend/client` | Experimental | The Go client of the network read binding (#330). It checks each descriptor and each payload against its digest |
 | `backend/diagnostics` | Experimental | The optional diagnostic events of a store (#347). [design/diagnostics.md](design/diagnostics.md) gives the schema |

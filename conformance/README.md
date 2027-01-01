@@ -25,7 +25,7 @@ The reference implementation (`src/aavanam/`) must pass all vectors. `store_adap
 
 ## Go drivers
 
-`backend_adapter.py` connects the runner to the two Go drivers. The writer store is `aavanam-conform` in `backend/`. The device store and its local output store are `aavanam-device` in `reference/`. For a vector of the user store profile, `aavanam-device` has the store `user` in their place. The lists of the vectors that pass are in `backend/conformance/` and `reference/conformance/`. The file `pending-go.txt` names the vectors that the Go drivers do not pass yet. `tools/check_project.py` requires each vector in the lists of each Go driver or in this file. The [Makefile](../Makefile) has the commands:
+`backend_adapter.py` connects the runner to the two Go drivers. The writer store is `aavanam-conform` in `backend/`. The device store and its local output store are `aavanam-device` in `reference/`. For a vector of the user store profile, one driver has the store `user` in their place: `aavanam-conform` if the run has it, and if not `aavanam-device`. The lists of the vectors that pass are in `backend/conformance/` and `reference/conformance/`. The file `pending-go.txt` names the vectors that the Go drivers do not pass yet. It is empty now. `tools/check_project.py` requires each vector in the lists of each Go driver or in this file. The [Makefile](../Makefile) has the commands:
 
 ```sh
 make check-backend-mem   # the storage in memory: passing-mem-core.txt and passing-mem-read.txt

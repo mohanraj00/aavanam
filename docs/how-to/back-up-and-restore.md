@@ -10,7 +10,7 @@ The project gives no backup tool and no schedule. The operator owns them. This p
 
 ## The data of a backup
 
-`aavanam-server` keeps all its data in one PostgreSQL database. It keeps no store data in a file.
+`aavanam-server` keeps all its data in one PostgreSQL database. It keeps no store data in a file. An application can also have user stores in a database: see "User stores".
 
 | Data | Tables |
 |---|---|
@@ -117,6 +117,23 @@ The check of the restored database gives exit status 0 and this report:
 ```
 
 The test also compares the full content of the restored store with the store of the backup, and they are equal. Then the test changes the bytes of one payload in the restored database, with no store operation. The check gives exit status 1, and the report has one item with `"problem": "payload_mismatch"`. In the example, the operator then restores the dump of the week before.
+
+## User stores
+
+An application can keep user stores (document 28, #322) in a PostgreSQL database with the Go package `backend/userpg`. Their tables are in the schema `aavanam_user`: `stores`, `revisions`, `requests`, `erases` and `schema_migrations`. A dump of the full database contains them. They can also have a database of their own. Then a knowledge store and the user stores can have different backups.
+
+An erase removes the content of a key from the live rows (USR-ERS-3). It does not reach these copies (USR-ERS-9), and the operator has the duty to limit their age:
+
+- **Each earlier backup, each archive of the write-ahead log and each replica that is late.** They keep the content for as long as they exist. Set a maximum age that agrees with the deletion policy of the application.
+- **Storage that PostgreSQL did not use again.** An erase makes new row versions. The old versions stay in the files of the tables until a vacuum removes them, and their bytes can stay until PostgreSQL uses the space again. `VACUUM FULL` writes the tables again with no old version, and it stops each access to them while it runs. The deleted files can still be on the disk. Encryption of the disk is the protection for these bytes.
+
+After a restore of a database that has user stores, do these steps before an application uses it:
+
+1. Stop each process that has a grant of the earlier database. The restored rows can have the same grant (USR-WRT-5).
+2. Do each erase again that occurred after the backup. The restored database does not have it. Thus keep the erase entries outside the database: read them with `user_erases` after each erase, or at a fixed interval.
+3. Make each cache of the applications empty. A restore of the database does not change the `generation` of a store, so an application cannot find the restore from `generation`, and `sequence` goes back.
+
+A backup file of one user store, with a new generation and an erase list at the restore, is not available yet (#321). `aavanam-check` does not read user stores.
 
 ## Limits
 
