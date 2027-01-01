@@ -1,5 +1,6 @@
 // Command aavanam-device is the conformance driver of the device store. It connects the Python vector
-// runner to a device store and its local output store over the line protocol of package conformance.
+// runner to a device store and its local output store over the line protocol of package conformance. With the
+// user store profile, it has one user store and no other store (package userstore).
 // The two stores are the SQLite files of document 21 (package device). A reset deletes the files and
 // makes new ones.
 package main
@@ -120,7 +121,7 @@ func main() {
 		*dir = temp
 	}
 	f := &files{dir: *dir}
-	s := &conformance.Core{
+	s := newDriver(*dir, &conformance.Core{
 		Open: f.open,
 		Stored: func(path string) (map[string]conformance.Backing, error) {
 			return f.stored(path, device.Open)
@@ -128,7 +129,7 @@ func main() {
 		StoredReadOnly: func(path string) (map[string]conformance.Backing, error) {
 			return f.stored(path, device.OpenReadOnly)
 		},
-	}
+	})
 	if err := s.Reset(); err != nil {
 		fmt.Fprintln(os.Stderr, "aavanam-device:", err)
 		os.Exit(2)

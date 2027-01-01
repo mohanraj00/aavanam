@@ -42,6 +42,10 @@ export class WasmConnection extends Connection {
   }
 }
 
+// node:sqlite binds the empty array of `TextEncoder` as NULL, because that array has no memory. An array from the
+// constructor stays an empty BLOB, as with the WebAssembly build.
+const bound = (params) => params.map((p) => (p instanceof Uint8Array && p.length === 0 ? new Uint8Array(0) : p));
+
 // A connection of node:sqlite, for the unit tests in Node.js only.
 export class NodeConnection extends Connection {
   constructor(handle) {
@@ -64,15 +68,15 @@ export class NodeConnection extends Connection {
   }
 
   run(sql, params = []) {
-    this.prepared(sql).run(...params);
+    this.prepared(sql).run(...bound(params));
   }
 
   all(sql, params = []) {
-    return this.prepared(sql).all(...params);
+    return this.prepared(sql).all(...bound(params));
   }
 
   get(sql, params = []) {
-    return this.prepared(sql).get(...params) ?? null;
+    return this.prepared(sql).get(...bound(params)) ?? null;
   }
 
   close() {

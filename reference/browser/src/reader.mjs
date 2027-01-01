@@ -34,9 +34,10 @@ export class Reader {
     });
   }
 
+  // `key` is for a sealed form of a user store (#367). This version refuses each key.
   // Open a named store. `profiles` are the profiles that it declares (LYR-PRF-1, SGN-PRF-1).
-  open(name, { profiles = [] } = {}) {
-    return this.send('open', name, { profiles });
+  open(name, { profiles = [], key } = {}) {
+    return this.send('open', name, { profiles, key });
   }
 
   // One operation. `request` is a JSON value, a JSON text, or the bytes of a raw bundle for `import`.
