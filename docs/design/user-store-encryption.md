@@ -88,11 +88,13 @@ No link of a row with content changes after the write, so a seal is made one tim
 
 A nonce is random, so a rollback, a restore or a stop of the process cannot set it back. The limit for a random nonce of 96 bits is 2^32 seals with one key (the documentation of `cipher.NewGCMWithRandomNonce` in Go, and NIST SP 800-38D). At 10,000 seals each day, this is more than 1,000 years. The store keeps the count in the transaction of the write. An older copy of the file has an older count, and a transaction that did not commit is not in the count.
 
+At the limit, an intent and a commit give `seal_limit`. An erase is a commit, and its receipt needs a seal, so an erase also fails at the limit. Reads, `user_ack` and the operations of the writer role continue. The application then exports the store and restores it into a new store, which has a new `DK`.
+
 ## The erase
 
 `secure_delete` clears the pages of the database file. It does not clear the write-ahead log. In a test with 50 values, the plain form still had each value in the log after the erase, and a checkpoint with `TRUNCATE` removed them. The sealed form has no plain value there, but a holder of the key can open an old sealed value. Thus USR-SEA-7 applies to the two forms.
 
-An open reader can stop the checkpoint. The process can also stop after the commit and before the checkpoint. The proposal: the transaction of the erase writes the mark `cleanup`. The store removes the mark after the checkpoint. Each open for writes and each later commit tries the checkpoint again while the mark is there. How the result shows the mark is open question 1.
+An open reader can stop the checkpoint. The process can also stop after the commit and before the checkpoint. Thus the transaction of the erase writes a mark with its `sequence`. After a complete checkpoint with `TRUNCATE`, the store removes the mark only if it still has the value from before the checkpoint. Thus the cleanup of one erase cannot remove the mark of a later erase. While the mark is there, `cleanup` is `pending`, and each open for writes and each later commit with status `ok` tries the checkpoint again. An application can send the same commit again to start a new try.
 
 ## The key of the application
 
@@ -159,7 +161,9 @@ No application should keep real data of a user in a user store before step 3 is 
 9. Can an error, a log or a temporary file have content or a key?
 10. Does one key of the application for more than one store cause a problem?
 
-## Open questions
+## Accepted decisions
 
-1. How does a result show that the cleanup of USR-SEA-7 is not complete? The proposal is an envelope field `cleanup` with the values `complete` and `pending`, in `user_commit` and `user_info`. A change of the status of a committed erase would be wrong, because the commit is complete.
-2. What does the store give at the limit of USR-SEA-4? The proposal is a new reason `seal_limit` with the status `failed`, and no change of the store.
+The owner accepted these two points on 2027-01-01. They were the open questions of the first version of this note.
+
+1. The envelope field `cleanup` shows if the cleanup of USR-SEA-7 is `complete` or `pending`. A change of the status of a committed erase would be wrong, because the commit is complete.
+2. At the limit of USR-SEA-4, the reason is `seal_limit` with the status `failed`, and the store does not change. The reason table of document 28 gets this code in step 3 of the order of the work, together with the reference, because a test compares the two tables.
