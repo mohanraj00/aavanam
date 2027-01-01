@@ -109,13 +109,18 @@ func queryItem(c *ops.Call, rc *ops.ReadContext, ref string, about map[string][]
 	}
 	// QRY-DAT-6: the ranges of the rows that match `where`. A missing value stops before a value type.
 	missing, wrong := 0, 0
+	clauses := filter.PrepareRanges(ranges.Arr)
 	for _, n := range rows {
-		for _, clause := range ranges.Arr {
-			for _, name := range []string{"lower", "upper"} {
-				cell := table.Cell(n, str(clause, name))
-				if cell.Kind == jsontext.Null {
+		for _, clause := range clauses {
+			lower, upper := table.Cell(n, clause.Lower), table.Cell(n, clause.Upper)
+			_, _, lowerOK, upperOK := clause.Bounds(lower, upper)
+			for _, side := range []struct {
+				cell jsontext.Value
+				ok   bool
+			}{{lower, lowerOK}, {upper, upperOK}} {
+				if side.cell.Kind == jsontext.Null {
 					missing++
-				} else if _, ok := filter.Bound(str(clause, "type"), name, cell); !ok {
+				} else if !side.ok {
 					wrong++
 				}
 			}
@@ -143,11 +148,11 @@ func queryItem(c *ops.Call, rc *ops.ReadContext, ref string, about map[string][]
 	skip := offset
 	for _, n := range rows {
 		match := true
-		for _, clause := range ranges.Arr {
-			kind := str(clause, "type")
-			lower, _ := filter.Bound(kind, "lower", table.Cell(n, str(clause, "lower")))
-			upper, _ := filter.Bound(kind, "upper", table.Cell(n, str(clause, "upper")))
-			match = match && filter.RangeMatches(clause, lower, upper)
+		for _, clause := range clauses {
+			lower, upper, _, _ := clause.Bounds(table.Cell(n, clause.Lower), table.Cell(n, clause.Upper))
+			if match = clause.Matches(lower, upper); !match {
+				break
+			}
 		}
 		if !match {
 			continue

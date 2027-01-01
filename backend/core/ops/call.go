@@ -394,6 +394,37 @@ func (rc *ReadContext) HasEach(refs []string) map[string]bool {
 	return out
 }
 
+// SourcesOf returns, for each reference of the list, the objects of one kind that are members of the read context, as
+// Has decides, and whose `refs` have the reference. With a storage that has KindSourceReader, the work does not
+// increase with the sources outside the context that the operation would only discard.
+func (rc *ReadContext) SourcesOf(kind string, refs []string) map[string][]string {
+	var out map[string][]string
+	keep := func(string) bool { return true }
+	if reader, ok := rc.call.S.(KindSourceReader); ok {
+		out = reader.MemberSourcesOf(rc.ID, kind, refs)
+		if rc.Layer != "" {
+			excluded := rc.Excluded()
+			keep = func(ref string) bool { _, has := excluded[ref]; return !has }
+		}
+	} else {
+		out = rc.call.SourcesOf(kind, refs)
+		var all []string
+		for _, sources := range out {
+			all = append(all, sources...)
+		}
+		members := rc.HasEach(all)
+		keep = func(ref string) bool { return members[ref] }
+	}
+	for ref, sources := range out {
+		if sources = slices.DeleteFunc(sources, func(source string) bool { return !keep(source) }); len(sources) > 0 {
+			out[ref] = sources
+		} else {
+			delete(out, ref)
+		}
+	}
+	return out
+}
+
 // SourcesOf returns, for each reference of the list, the objects of one kind whose `refs` have the reference.
 // A storage with SelectiveReader gives them in one read.
 func (c *Call) SourcesOf(kind string, refs []string) map[string][]string {

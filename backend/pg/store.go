@@ -452,6 +452,22 @@ func (v view) MemberSources(context string, refs []string) map[string][]string {
 		[]byte(context), keys(refs))
 }
 
+// MemberSourcesOf gives the sources of one kind in the content of a read context, in one statement
+// (ops.KindSourceReader). It reads each edge one time, then the closures, and the kinds of the members only.
+// OFFSET 0 keeps this order, for the reason that MembersOf gives.
+func (v view) MemberSourcesOf(context, kind string, refs []string) map[string][]string {
+	if len(refs) == 0 {
+		return map[string][]string{}
+	}
+	return v.sourcePairs(`SELECT m.dst, m.src FROM (
+			SELECT e.dst, e.src FROM contexts x CROSS JOIN LATERAL (
+				SELECT dst, src FROM edges WHERE dst = ANY($2::bytea[]) OFFSET 0) AS e
+			WHERE x.id = $1 AND (x.gone IS NULL OR e.src <> ALL(x.gone)) AND EXISTS (
+				SELECT 1 FROM closures c WHERE c.root = ANY(x.roots) AND c.member = e.src OFFSET 0) OFFSET 0) AS m
+		WHERE EXISTS (SELECT 1 FROM objects o WHERE o.ref = m.src AND o.kind = $3 OFFSET 0)
+		ORDER BY m.dst, m.src`, []byte(context), keys(refs), kind)
+}
+
 func (v view) RemovalSources(context string, refs []string) map[string][]string {
 	if len(refs) == 0 {
 		return nil
