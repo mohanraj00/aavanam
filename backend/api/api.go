@@ -23,6 +23,7 @@ import (
 	"github.com/mohanraj00/aavanam/backend/core/jsontext"
 	"github.com/mohanraj00/aavanam/backend/core/kinds"
 	"github.com/mohanraj00/aavanam/backend/core/ops"
+	"github.com/mohanraj00/aavanam/backend/diagnostics"
 	"github.com/mohanraj00/aavanam/backend/internal/budget"
 )
 
@@ -46,7 +47,7 @@ const (
 
 // Config is the configuration of one listener.
 type Config struct {
-	// Store returns the store of a call.
+	// Store returns the store of a call. The observer of the store also gets an event for each request.
 	Store func() *ops.Store
 	// MaxBodyBytes is the limit of the size of a request body (NET-LIM-1). Zero is DefaultMaxBodyBytes.
 	MaxBodyBytes int64
@@ -96,11 +97,12 @@ func refuse(w http.ResponseWriter, status int, allow string) {
 	http.Error(w, http.StatusText(status), status)
 }
 
-func send(w http.ResponseWriter, body []byte) {
+func send(w http.ResponseWriter, body []byte) error {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write(body)
+	_, err := w.Write(body)
+	return err
 }
 
 // operationOf returns the operation name of a path `/v1/op/<operation>`: one path segment of UTF-8 text.
@@ -123,7 +125,7 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			refuse(w, http.StatusMethodNotAllowed, http.MethodGet)
 			return
 		}
-		send(w, h.about())
+		_ = send(w, h.about())
 		return
 	}
 	name, isCall := operationOf(r.URL)
@@ -136,55 +138,94 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	store := h.Store()
+	attempt := store.Observer.Start(diagnostics.RequestLayer, name)
+	outcome := diagnostics.NewOutcome(diagnostics.Failed, "storage_error") // a panic of the handler
+	defer func() { attempt.End(outcome) }()
+	outcome = h.serve(w, r, store, name)
+}
+
+// stopped returns the outcome of a request that got no result: the client stopped it, or a limit refused it.
+func stopped(r *http.Request, code string) diagnostics.Outcome {
+	if r.Context().Err() != nil {
+		return diagnostics.NewOutcome(diagnostics.Cancelled, diagnostics.CodeCancelled)
+	}
+	return diagnostics.NewOutcome(diagnostics.Refused, code)
+}
+
+// serve gives the response of one request for an operation, and returns its diagnostic outcome.
+func (h *handler) serve(w http.ResponseWriter, r *http.Request, store *ops.Store, name string) diagnostics.Outcome {
+	read := h.readCalls != nil
 	if !store.Supports(name) {
 		// NET-SCP-2: the envelope of STS-MAL-5. The server does not check the body. An operation of a
 		// profile that the store declares has a row with more than `unsupported` (IDX-PRF-4), so
 		// NET-SCP-1 or NET-SCP-3 applies to it.
 		result := store.Call(r.Context(), jsontext.S(name), nil)
-		h.sendResult(w, store, name, nil, result)
-		return
+		return h.sendResult(w, r, store, name, nil, result)
 	}
 	if read && !ops.InReadBinding(name) { // NET-SCP-3: the server does not run the operation
 		refuse(w, http.StatusNotFound, "")
-		return
+		return diagnostics.NewOutcome(diagnostics.Refused, diagnostics.CodeNotInBinding)
 	}
 	if r.ContentLength > h.MaxBodyBytes { // NET-LIM-1
 		refuse(w, http.StatusRequestEntityTooLarge, "")
-		return
+		return diagnostics.NewOutcome(diagnostics.Refused, diagnostics.CodeRequestTooLarge)
 	}
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, h.MaxBodyBytes))
 	if err != nil {
 		var tooLarge *http.MaxBytesError
 		if errors.As(err, &tooLarge) {
 			refuse(w, http.StatusRequestEntityTooLarge, "")
-		} else {
-			refuse(w, http.StatusBadRequest, "") // the client did not send the body that it declared
+			return stopped(r, diagnostics.CodeRequestTooLarge)
 		}
-		return
+		refuse(w, http.StatusBadRequest, "") // the client did not send the body that it declared
+		return stopped(r, diagnostics.CodeRequestIncomplete)
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), h.Deadline)
 	defer cancel()
 	if !read || !store.Handles(name) {
-		h.sendResult(w, store, name, body, store.Call(ctx, jsontext.S(name), body))
-		return
+		return h.sendResult(w, r, store, name, body, store.Call(ctx, jsontext.S(name), body))
 	}
 	if h.MaxResultBytes > 0 {
 		ctx = budget.With(ctx, h.MaxResultBytes)
 	}
-	result, complete := h.callRead(ctx, store, name, body)
-	if complete {
-		h.sendResult(w, store, name, body, result)
-	} else if r.Context().Err() == nil {
-		send(w, store.Stopped(name, body, "deadline_exceeded").JSON())
+	result, complete, wait := h.callRead(ctx, store, name, body)
+	var outcome diagnostics.Outcome
+	switch {
+	case complete:
+		outcome = h.sendResult(w, r, store, name, body, result)
+	case r.Context().Err() == nil:
+		outcome = sendEnvelope(w, r, body, store.Stopped(name, body, "deadline_exceeded"))
+	default:
+		outcome = stopped(r, "")
+		outcome.RequestBytes = int64(len(body))
 	}
+	outcome.QueueWait = wait
+	return outcome
 }
 
-func (h *handler) sendResult(w http.ResponseWriter, store *ops.Store, name string, request []byte, result envelope.Envelope) {
+// sendEnvelope sends a result. A response that the client did not take is a cancelled request.
+func sendEnvelope(w http.ResponseWriter, r *http.Request, request []byte, result envelope.Envelope) diagnostics.Outcome {
+	return sendBody(w, r, request, result, result.JSON())
+}
+
+func sendBody(w http.ResponseWriter, r *http.Request, request []byte, result envelope.Envelope, body []byte) diagnostics.Outcome {
+	outcome := diagnostics.OutcomeOf(r.Context(), result)
+	if send(w, body) != nil {
+		outcome.Result, outcome.Code = diagnostics.Cancelled, diagnostics.CodeCancelled
+	}
+	if request != nil { // nil is a body that the handler did not read
+		outcome.RequestBytes = int64(len(request))
+	}
+	outcome.ResultBytes = int64(len(body))
+	return outcome
+}
+
+func (h *handler) sendResult(w http.ResponseWriter, r *http.Request, store *ops.Store, name string, request []byte, result envelope.Envelope) diagnostics.Outcome {
 	body := result.JSON()
 	if h.readCalls != nil && h.MaxResultBytes > 0 && int64(len(body)) > h.MaxResultBytes && !resultLimitExempt(name, result) {
-		body = store.Stopped(name, request, "incomplete_result").JSON()
+		return sendEnvelope(w, r, request, store.Stopped(name, request, "incomplete_result"))
 	}
-	send(w, body)
+	return sendBody(w, r, request, result, body)
 }
 
 // resultLimitExempt applies NET-LIM-4.
@@ -201,13 +242,15 @@ func resultLimitExempt(name string, result envelope.Envelope) bool {
 	return false
 }
 
-func (h *handler) callRead(ctx context.Context, store *ops.Store, name string, body []byte) (envelope.Envelope, bool) {
+func (h *handler) callRead(ctx context.Context, store *ops.Store, name string, body []byte) (result envelope.Envelope, complete bool, wait time.Duration) {
+	start := time.Now()
 	// NET-LIM-2: the wait for a place counts in the deadline.
 	select {
 	case h.readCalls <- struct{}{}:
 	case <-ctx.Done():
-		return envelope.Envelope{}, false
+		return envelope.Envelope{}, false, time.Since(start)
 	}
+	wait = time.Since(start)
 	// NET-LIM-2: the response has the complete result or `deadline_exceeded`, never a part of the items.
 	// An operation of the binding writes no content, so a call that the deadline stopped changes none.
 	done := make(chan envelope.Envelope, 1)
@@ -221,9 +264,9 @@ func (h *handler) callRead(ctx context.Context, store *ops.Store, name string, b
 	}()
 	select {
 	case result := <-done:
-		return result, true
+		return result, true, wait
 	case <-ctx.Done():
-		return envelope.Envelope{}, false
+		return envelope.Envelope{}, false, wait
 	}
 }
 

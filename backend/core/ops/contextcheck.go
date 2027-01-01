@@ -4,6 +4,7 @@ import (
 	"github.com/mohanraj00/aavanam/backend/core/check"
 	"github.com/mohanraj00/aavanam/backend/core/envelope"
 	"github.com/mohanraj00/aavanam/backend/core/jsontext"
+	"github.com/mohanraj00/aavanam/backend/diagnostics"
 )
 
 // listings has the listing operations: the store checks the stored descriptors of a read context before the
@@ -54,7 +55,7 @@ func (rc *ReadContext) StillOpen() { rc.call.openRecord(rc.ID) }
 // store is open (CTX-CHK-3, CTX-CHK-5). If the check fails, it stops the call with `descriptor_mismatch`. Calls
 // that need the check at the same time wait for one check, each one with its own deadline.
 func (rc *ReadContext) Check() {
-	c, s := rc.call, rc.call.Store
+	s := rc.call.Store
 	for {
 		s.checksMu.Lock()
 		current, found := s.checks[rc.ID]
@@ -66,11 +67,7 @@ func (rc *ReadContext) Check() {
 		if !found {
 			rc.runCheck(current)
 		}
-		select {
-		case <-current.done:
-		case <-c.Ctx.Done():
-			Raise(c.Ctx.Err())
-		}
+		rc.await(current)
 		if !current.completed {
 			continue // the call that made the check stopped, so this call makes it
 		}
@@ -78,6 +75,18 @@ func (rc *ReadContext) Check() {
 			Fail(mismatch)
 		}
 		return
+	}
+}
+
+// await waits for the end of a check. The wait for the check of a different call is a lock wait of this call.
+func (rc *ReadContext) await(current *contextCheck) {
+	c := rc.call
+	work := diagnostics.WorkOf(c.Ctx)
+	defer work.LockWait(work.Now())
+	select {
+	case <-current.done:
+	case <-c.Ctx.Done():
+		Raise(c.Ctx.Err())
 	}
 }
 

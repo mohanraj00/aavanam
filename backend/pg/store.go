@@ -16,6 +16,7 @@ import (
 
 	"github.com/mohanraj00/aavanam/backend/core/jsontext"
 	"github.com/mohanraj00/aavanam/backend/core/ops"
+	"github.com/mohanraj00/aavanam/backend/diagnostics"
 )
 
 // Store is one writer store in PostgreSQL.
@@ -71,7 +72,10 @@ func (s *Store) Close() { s.pool.Close() }
 
 // Session returns the store for one call. The context gives the deadline of each statement.
 func (s *Store) Session(ctx context.Context) ops.Session {
-	return session{view{ctx, s.pool, time.Duration(s.life.Load())}, s.pool, &seen{}}
+	work := diagnostics.WorkOf(ctx)
+	work.MeasuresLock()
+	work.MeasuresDependency()
+	return session{view{ctx, s.pool, time.Duration(s.life.Load()), work}, s.pool, &seen{}}
 }
 
 // seen is the removal epoch that a session read at the start of its call, if it read one.
@@ -133,10 +137,12 @@ type view struct {
 	ctx  context.Context
 	q    querier
 	life time.Duration // the life of a read context, or 0 for no end
+	work *diagnostics.Work
 }
 
 // row scans one row. It returns false if the query gives no row.
 func (v view) row(dest []any, sql string, args ...any) bool {
+	defer v.work.Dependency(v.work.Now())
 	err := v.q.QueryRow(v.ctx, sql, args...).Scan(dest...)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false
@@ -155,6 +161,7 @@ func (v view) exists(sql string, args ...any) bool {
 
 // each runs a query and calls scan for each row.
 func (v view) each(scan func(rows pgx.Rows) error, sql string, args ...any) {
+	defer v.work.Dependency(v.work.Now())
 	rows, err := v.q.Query(v.ctx, sql, args...)
 	if err != nil {
 		ops.Raise(err)
@@ -185,6 +192,7 @@ func (v view) refs(sql string, args ...any) []string {
 }
 
 func (v view) exec(sql string, args ...any) {
+	defer v.work.Dependency(v.work.Now())
 	if _, err := v.q.Exec(v.ctx, sql, args...); err != nil {
 		ops.Raise(err)
 	}
@@ -770,12 +778,23 @@ func (s session) RemovalEpoch() int64 {
 // rollbackTime is the time that the rollback of a failed update can use.
 const rollbackTime = 5 * time.Second
 
+// lock runs a statement that can wait for a different update. The time of the statement is a lock wait, and it has
+// one round trip to the database.
+func (t tx) lock(sql string, args ...any) {
+	defer t.work.LockWait(t.work.Now())
+	if _, err := t.q.Exec(t.ctx, sql, args...); err != nil {
+		ops.Raise(err)
+	}
+}
+
 // Update runs fn in one transaction. The transaction commits when fn returns. If fn panics, or the commit
 // fails, the transaction does not commit (STS-MAL-2).
 func (s session) Update(fn func(tx ops.Tx)) {
 	// The level is explicit: the default of the database can be different, and a transaction at a higher level
 	// does not see the heads that changed while it waited for a lock.
+	start := s.work.Now()
 	t, err := s.pool.BeginTx(s.ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
+	s.work.Dependency(start)
 	if err != nil {
 		ops.Raise(err)
 	}
@@ -784,13 +803,17 @@ func (s session) Update(fn func(tx ops.Tx)) {
 		if !committed { // the context of the call can be at its deadline, so the rollback has its own
 			ctx, cancel := context.WithTimeout(context.WithoutCancel(s.ctx), rollbackTime)
 			defer cancel()
+			defer s.work.Dependency(s.work.Now())
 			_ = t.Rollback(ctx)
 		}
 	}()
-	work := tx{view{s.ctx, t, s.life}, &tokenBatch{}, &gate{seen: *s.seen}}
+	work := tx{view{s.ctx, t, s.life, s.work}, &tokenBatch{}, &gate{seen: *s.seen}}
 	fn(work)
 	work.flushTokens()
-	if err := t.Commit(s.ctx); err != nil {
+	start = s.work.Now()
+	err = t.Commit(s.ctx)
+	s.work.Dependency(start)
+	if err != nil {
 		ops.Raise(err)
 	}
 	committed = true
@@ -824,6 +847,7 @@ func (t tx) enter() {
 		return
 	}
 	t.gate.held = true
+	defer t.work.LockWait(t.work.Now())
 	batch := &pgx.Batch{}
 	batch.Queue(`SELECT pg_advisory_xact_lock_shared($1)`, int64(removalLock))
 	batch.Queue(`SELECT epoch FROM removal_epoch`)
@@ -848,7 +872,7 @@ func (t tx) enter() {
 // transaction (ops.RemovalGate). It waits for each update that wrote, until it ends.
 func (t tx) LockRemoval() {
 	t.gate.held = true
-	t.exec(`SELECT pg_advisory_xact_lock($1)`, int64(removalLock))
+	t.lock(`SELECT pg_advisory_xact_lock($1)`, int64(removalLock))
 	t.exec(`SELECT set_config('aavanam.removal', 'on', true)`)
 }
 
@@ -859,8 +883,8 @@ func (t tx) LockCollections(collections []string) {
 	names := append([]string(nil), collections...)
 	sort.Strings(names) // one order for each update, so two updates cannot wait for each other
 	for _, c := range names {
-		t.exec(`INSERT INTO collection_locks (collection) VALUES ($1) ON CONFLICT DO NOTHING`, []byte(c))
-		t.exec(`SELECT 1 FROM collection_locks WHERE sha256(collection) = sha256($1) AND collection = $1 FOR UPDATE`, []byte(c))
+		t.lock(`INSERT INTO collection_locks (collection) VALUES ($1) ON CONFLICT DO NOTHING`, []byte(c))
+		t.lock(`SELECT 1 FROM collection_locks WHERE sha256(collection) = sha256($1) AND collection = $1 FOR UPDATE`, []byte(c))
 	}
 }
 
@@ -875,14 +899,14 @@ func (t tx) LockDigests(digests []string) {
 		keys[i] = int64(binary.BigEndian.Uint64(must(digest)[:8]))
 	}
 	// The lock function runs after ORDER BY, so the locks follow the digest order.
-	t.exec(`SELECT pg_advisory_xact_lock(id) FROM unnest($1::bigint[]) WITH ORDINALITY AS keys(id, ord) ORDER BY ord`, keys)
+	t.lock(`SELECT pg_advisory_xact_lock(id) FROM unnest($1::bigint[]) WITH ORDINALITY AS keys(id, ord) ORDER BY ord`, keys)
 }
 
 // LockProducer takes the lock of one producer name: an advisory lock on the first 8 bytes of the SHA-256
 // digest of the name. Two names with one key only wait for each other.
 func (t tx) LockProducer(producer string) {
 	sum := sha256.Sum256([]byte(producer))
-	t.exec(`SELECT pg_advisory_xact_lock($1, $2)`, int32(binary.BigEndian.Uint32(sum[:4])), int32(binary.BigEndian.Uint32(sum[4:8])))
+	t.lock(`SELECT pg_advisory_xact_lock($1, $2)`, int32(binary.BigEndian.Uint32(sum[:4])), int32(binary.BigEndian.Uint32(sum[4:8])))
 }
 
 func (t tx) PutObject(o ops.Object) {

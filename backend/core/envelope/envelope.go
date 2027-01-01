@@ -24,6 +24,19 @@ func StatusOf(code string) string {
 	panic("envelope: the reason table has no code " + code)
 }
 
+// Known tells if the code is in the reason table or in the reason table of a profile.
+func Known(code string) bool {
+	if _, ok := reasonStatus[code]; ok {
+		return true
+	}
+	for _, reasons := range profileReasons {
+		if _, ok := reasons[code]; ok {
+			return true
+		}
+	}
+	return false
+}
+
 // Reason is one reason of an envelope or of an item (STS-RSN-1).
 type Reason struct {
 	Code         string

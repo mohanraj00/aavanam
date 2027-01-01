@@ -329,8 +329,9 @@ The Go tools read a tag `v1.X.Y` as a promise of compatibility for each exported
 | `backend/core/user`, `reference/userstore` | Experimental | The user store profile (document 28) and its SQLite file |
 | `backend/core/memstore`, `backend/core/storagetest` | Experimental | A storage and a test suite for tests |
 | `backend/client` | Experimental | The Go client of the network read binding (#330). It checks each descriptor and each payload against its digest |
+| `backend/diagnostics` | Experimental | The optional diagnostic events of a store (#347). [design/diagnostics.md](design/diagnostics.md) gives the schema |
 | `backend/conformance` | Experimental | The line protocol between the runner and a driver |
-| `backend/bench/measure`, `backend/bench/suite`, `backend/bench/synth` | Experimental | The budget bench |
+| `backend/bench/measure`, `backend/bench/suite`, `backend/bench/synth`, `backend/bench/observer` | Experimental | The budget bench, and the bench of the diagnostic observer |
 
 Release 1.3.0 adds the optional interfaces `ops.ContextSourceReader` and `ops.SelectiveReader` of a storage. `ops.Reader` does not change. A storage without them gives the same results with more reads.
 
@@ -342,9 +343,9 @@ An application that embeds the store uses only stable packages: `api.Registry` g
 
 `backend/core/ops` also exports helpers that the operations of the core use, for example `Fail` and `IsRef`. The Go promise applies to them too, so a 1.x release keeps them.
 
-The experimental packages above are exported only because the module `reference` imports them. A package in an `internal` folder of the module `backend` cannot have an importer in a different module. Thus these 8 packages cannot move to an `internal` folder while `reference` imports them. Each one has a package comment that states this.
+The experimental packages above are exported only because the module `reference` imports them. A package in an `internal` folder of the module `backend` cannot have an importer in a different module. Thus these 9 packages cannot move to an `internal` folder while `reference` imports them. Each one has a package comment that states this.
 
-An experimental package in a module with a `v1` tag is in conflict with the Go promise. A 1.x minor release can change such a package, and CHANGELOG.md names each change. Do not import an experimental package from a different module. Only the module `reference` of this project imports them.
+An experimental package in a module with a `v1` tag is in conflict with the Go promise. A 1.x minor release can change such a package, and CHANGELOG.md names each change. Do not import an experimental package from a different module. Only the module `reference` of this project imports them. `backend/client` and `backend/diagnostics` are for applications, and the same change rule applies to them. The field `ops.Store.Observer` and the option `--diagnostics` of `aavanam-server` are experimental, as `backend/diagnostics` is. A store with no observer does not depend on them.
 
 These packages are not importable from a different module, so the Go promise does not apply to them:
 
