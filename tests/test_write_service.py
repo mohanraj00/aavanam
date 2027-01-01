@@ -740,6 +740,48 @@ class LimitTest(unittest.TestCase):
         self.assertTrue(read_reply(connection.sock)[0].startswith(b'HTTP/1.1 429'))
         self.assertTrue(all(r['status'] == 'ok' for r in self.stop()))  # no refusal has a record
 
+    def test_a_refusal_before_the_body_reaches_a_client_that_sends_its_body_late(self):
+        sockets = self.start({'catalog-loader': ['sample-catalog']}, '--idle-timeout', '2')
+        body = b'{"descriptors": []}'
+        exact, over = str(len(body)), str(load_service().MAX_BODY + 1)
+        cases = [  # the method, the path, the headers, the status, the reason, and true if the service drops the body
+            ('POST', '/bad', {'Content-Length': exact}, 404, 'unknown_path', True),
+            ('GET', '/v1/op/put', {'Content-Length': exact}, 405, 'method_not_allowed', True),
+            ('POST', '/v1/op/put', {'Content-Length': exact, 'Transfer-Encoding': 'chunked'}, 411,
+             'length_required', True),
+            ('POST', '/v1/op/put', {'Transfer-Encoding': 'chunked'}, 411, 'length_required', False),
+            ('POST', '/v1/op/put', {'Content-Length': over}, 413, 'body_too_large', False)]
+        for method, path, headers, status, reason, drops in cases:
+            with self.subTest(reason=reason, headers=headers):
+                connection = load_service().UnixHTTPConnection(sockets['catalog-loader'], timeout=10)
+                self.addCleanup(connection.close)
+                connection.putrequest(method, path)
+                for name, value in headers.items():
+                    connection.putheader(name, value)
+                connection.endheaders()
+                self.assertTrue(select.select([connection.sock], [], [], 10)[0])  # the refusal does not wait
+                time.sleep(0.3)  # a service that closes at once has closed the connection now
+                if drops:
+                    connection.send(body)
+                else:
+                    with self.assertRaises(BrokenPipeError):
+                        connection.send(body)
+                head, reply = read_reply(connection.sock)
+                self.assertTrue(head.startswith(b'HTTP/1.1 %d ' % status), head)
+                self.assertEqual(json.loads(reply)['refused'], reason)
+                self.assertEqual(closed_read(connection.sock), b'')
+        with socket.socket(socket.AF_UNIX) as client:  # the service does not wait for a second body after a full body
+            client.settimeout(10)
+            client.connect(sockets['catalog-loader'])
+            began = time.monotonic()
+            client.sendall(b'POST /v1/op/put HTTP/1.1\r\nHost: s\r\nConnection: close\r\nContent-Length: '
+                           + exact.encode() + b'\r\n\r\n' + body)
+            self.assertTrue(read_reply(client)[0].startswith(b'HTTP/1.1 200 '))
+            self.assertEqual(closed_read(client), b'')
+            self.assertLess(time.monotonic() - began, 1.5)
+        self.assertEqual([r.get('refused', r.get('status')) for r in self.stop()],
+                         [case[4] for case in cases] + ['ok'])  # one record for each call
+
     def test_the_body_of_a_refused_call_does_not_run_as_a_request(self):
         sockets = self.start({'catalog-loader': ['sample-catalog']}, '--idle-timeout', '1')
         inner = b'{"descriptors": []}'

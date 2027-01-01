@@ -536,10 +536,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.send_error(503, 'the service stops')  # no record: the service did not call the store
             self.discard_body()
             return
+        self.body_read = False
         try:
             handle()
         finally:
             self.server.jobs.end()
+        if not self.body_read:  # after end(), so that a stop does not wait for a body that has no use
+            self.discard_body()
 
     def discard_body(self) -> None:
         """Read the body of a refused call and drop it, before the connection closes. A client can send the head and
@@ -578,7 +581,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 body = self.rfile.read(int(length))
             except TimeoutError:
                 raise Refused('request_timeout', 408) from None
-            self.close_connection = close
+            self.close_connection, self.body_read = close, True
             record['request_sha256'] = hashlib.sha256(body).hexdigest()
             if operation not in self.server.rule.operations:
                 raise Refused('operation_not_permitted')
