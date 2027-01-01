@@ -16,6 +16,32 @@ Between the two examinations, three changes merged that touch these paths: the c
 | Hashed-terms sets and matches | `Buckets` keeps distinct folded terms and their bucket set. `unitBuckets` keeps the union of bucket sets of the walked objects. `search.terms` keeps the matching scores and absent units. The existing `search.top` bounds the kept candidates for a requested page, so that part of the original case now has a bound. | Vary 100, 1,000 and 10,000 text items, the distinct terms per text, and the fraction of items with score above zero. Compare windows with limits 1 and 100, a large offset and no limit. Generate the expected scores and order separately from the implementation. Include an absent text in a closure. Count term sets, union entries, kept scores, allocated bytes and time. |
 | Repeated comparison forms of a filter | `backend/internal/filter/filter.go`, `Prepare`, already makes each request equality and membership canonical form one time. `Prepared.Applied` still parses range bounds for the type checks and again for the matches. `RangeMatches` parses the request values for each candidate. The remaining work of this case is the range path. | Hold one filter fixed, with date and decimal clauses, and vary 100 to 100,000 candidate units. Include nulls, wrong types, lower and upper no-bound values and conflicts. Verify every match, failure reason and page. Measure typed comparisons, `big.Rat` allocations, CPU and p95. |
 
+### Results of 2027-01-01, filters
+
+The measures ran in one process with no other load, on a container with 4 CPUs, with PostgreSQL 17.12 on the same container. The fixtures are synthetic. The times compare the two versions of the code. They give no general threshold.
+
+**Overlays of a subject from the full store: fixed for PostgreSQL.** Only a `semantic_search` with a filter reads the overlays of a list of subjects. `list_items` reads the members of the context, and its time did not increase. The context has 10 units and 3 overlays. The other overlays have the same 10 subjects and are not in the context. Each value is from 40 calls after a first call.
+
+| Overlays outside the context | Before: p50, p95, allocated bytes | After: p50, p95, allocated bytes |
+|---|---|---|
+| 0 | 1.0 ms, 2.1 ms, 71 KiB | 1.2 ms, 2.1 ms, 69 KiB |
+| 100 | 2.6 ms, 3.5 ms, 182 KiB | 1.6 ms, 2.8 ms, 69 KiB |
+| 1,000 | 11.4 ms, 12.8 ms, 1.2 MiB | 5.6 ms, 6.6 ms, 69 KiB |
+| 10,000 | 91.5 ms, 110.0 ms, 11.2 MiB | 34.7 ms, 48.6 ms, 69 KiB |
+
+- The storage now selects the overlays of the context in one statement (`ops.KindSourceReader`), so the call gets no reference from outside the context. The statement still examines each edge to a subject, so the time still increases.
+- The storage in memory and the device store keep the earlier path. In memory, 10,000 overlays give 8.6 ms. The device store has no measure. This case stays open for it.
+
+**Repeated comparison forms of a filter: fixed.** A range clause made the forms of its request values again for each candidate, and the forms of the bounds of the candidate two times. The request values now have one preparation, and a filter makes each bound one time. `query_data` uses the same preparation. The table gives the time of the filter step for 10,000 units.
+
+| Clauses | Before: time, allocations | After: time, allocations |
+|---|---|---|
+| no range | 7 ms, 50,000 | 8 ms, 50,000 |
+| 1 decimal; 8 decimal | 73 ms, 610,000; 471 ms, 4,180,000 | 45 ms, 310,000; 212 ms, 1,780,000 |
+| 1 date; 8 date | 53 ms, 230,000; 271 ms, 1,070,000 | 30 ms, 150,000; 102 ms, 430,000 |
+
+The other cases of this group have no measure yet.
+
 Use one PR for each related part. The first measure for each case uses the same released store code with the existing checks enabled. Do not reuse a context or descriptor cache across cells that declare a first read.
 
 ## Storage reads
@@ -33,6 +59,26 @@ Use one PR for each related part. The first measure for each case uses the same 
 | Parse, summary and JSON encoding after a deadline | `backend/api/api.go`, `ServeHTTP`, reads the request body, then makes the operation deadline. `backend/core/ops/store.go`, `once`, parses the request. `backend/core/envelope/envelope.go`, `Summary` and `JSON`, build the result and serialize the canonical form with no context argument. The handler can time out while the worker still has its read place. The result byte budget and existing inner-loop stop checks stay in use. | Use bounded synthetic requests and many result items, from 1 KiB to the declared request/result limits. Interrupt before parse completion, during summary and during encoding. Record the response, actual worker-end time, occupied read places, CPU and allocations. A timeout or incomplete read must keep its typed outcome, with no value from the stopped operation (NET-LIM-2, NET-LIM-3). |
 | Memory store lock after the call ends | `backend/core/memstore/memstore.go`, `Store.Session`, discards its context. `session.read` and `session.Update` use an RWMutex. A call that waits for a lock does not check the context at the lock. #348 has a separate change for the time of an update; it does not change this wait. | Deliberately hold one update, issue a read with a short deadline, and release the lock at a fixed later point. Count the deadline outcome, wait, time to worker completion and concurrent places held. Run a positive read with the same timeout after immediate release. Verify the state and the result after the wait. |
 
+### Results of 2027-01-01
+
+**Memory store lock after the call ends: fixed.** The examination found a fault. A write on the storage in memory that waited for the lock until its deadline passed still changed the store. PostgreSQL stops such a write. A call now checks its context after the wait for the lock, and an update checks it again before the commit. The stopped write changes nothing, and the next write is complete. The tests in `backend/core/memstore/deadline_test.go` hold the lock for a fixed time and check the outcome and the state. They failed before the fix.
+
+**Parse, summary and JSON encoding after a deadline: measured in part, no change, open.** The table gives the median of 7 runs of each step alone, in one process with no other load, on a container with 4 CPUs. The bodies are synthetic and have 16 MiB, the default limit of a read request (`DefaultMaxBodyBytes`).
+
+| Step | Input | Time |
+|---|---|---|
+| Parse | one string; many references; many escapes | 75 ms; 92 ms; 192 ms |
+| Parse | empty arrays; distinct keys; small objects | 773 ms; 1.07 s; 1.16 s |
+| Parse | arrays at the largest depth; numbers | 1.88 s; 2.37 s |
+| `Summary` | 1,000; 100,000; 1,000,000 items | 17 µs; 4.5 ms; 59 ms |
+| `JSON` | 1,000 items; 13 MiB; 135 MiB | 3 ms; 234 ms; 2.57 s |
+
+- The body limit bounds the parse. In these inputs, a worker can keep its read place for 2.4 seconds more than the deadline because of the parse.
+- `--max-result-bytes` has no default limit. The encoding has a bound only if the operator sets this limit.
+- The parse of the body with the largest depth allocated 4.5 GiB in total, and of the empty arrays 2.4 GiB. These values are the sum of the allocations, not the peak of the memory. A limit of the depth needs a change of the specification.
+
+The occupied read places, the peak memory and many requests at the same time are not measured. This case stays open for them.
+
 ## Writes
 
 | Case from #309 | Path and present work | Fixture and measure |
@@ -44,4 +90,4 @@ Use one PR for each related part. The first measure for each case uses the same 
 
 Before a run, keep the seed, fixture digest and independent expected keys, values and outcomes with the exact implementation SHA, storage versions, machine, limits and the requested operation shape. Reuse the format and the rate measurement of #348 where they apply. The evidence gives the attempt count, deadline, refused, cancelled and incorrect counts, duration, p50/p95/p99, bytes, allocation or retained memory, lock wait when measured and storage round trips. A first measurement with a small sample does not give a general timing threshold.
 
-Each case is open until it has a measure and a fix, or a measured reason that no change is necessary. No optimization has started from this inventory. #349 and the publication change of #348 started from their own issues. The #348 baseline and a comparison on the current release precede a performance change. Keep the fixture run and the integrated run as distinct records.
+Each case is open until it has a measure and a fix, or a measured reason that no change is necessary. The correction of the memory store deadline is a fix of a fault, not an optimization. The two changes of the filters are the first optimizations from this inventory. #349 and the publication change of #348 started from their own issues. The #348 baseline and a comparison on the current release precede a performance change. Keep the fixture run and the integrated run as distinct records.
