@@ -167,16 +167,15 @@ func (rc *ReadContext) agrees() bool {
 		if err := c.Ctx.Err(); err != nil {
 			Raise(err)
 		}
-		part := members[start:min(start+checkBatch, len(members))]
-		c.Preload(part)
-		for _, ref := range part {
-			desc, ok := c.Descriptor(ref)
-			if !ok {
-				return false
-			}
+		complete := true
+		c.EachDescriptor(members[start:min(start+checkBatch, len(members))], func(_ string, desc jsontext.Value, ok bool) {
+			complete = complete && ok
 			for _, r := range check.References(desc) {
 				note(r.Ref)
 			}
+		})
+		if !complete {
+			return false
 		}
 	}
 	if len(outside) == 0 {

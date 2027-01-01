@@ -337,6 +337,15 @@ type KindSourceReader interface {
 	MemberSourcesOf(context, kind string, refs []string) map[string][]string
 }
 
+// RemovedReader is an optional part of a Reader: questions about the list of RemovedRefs without the full list. The list
+// grows with each removal. Without this part, an operation reads the full list.
+type RemovedReader interface {
+	// RemovedOf returns each reference of the list that RemovedRefs has.
+	RemovedOf(refs []string) map[string]bool
+	// HasRemoved tells if RemovedRefs has a reference.
+	HasRemoved() bool
+}
+
 // TargetReader is an optional part of a Reader: the `refs` of a list of objects in one read. Without it, an
 // operation makes one read for each object.
 type TargetReader interface {

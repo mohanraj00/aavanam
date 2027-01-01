@@ -587,16 +587,20 @@ func (s *Store) marked(c *Call, e envelope.Envelope) (out envelope.Envelope) {
 	candidate := func(r envelope.Reason) bool {
 		return (r.Code == "unknown_ref" || r.Code == "not_in_context") && len(r.Refs) > 0
 	}
-	found := false
+	var refs []string
 	for _, r := range e.Reasons {
-		found = found || candidate(r)
+		if candidate(r) {
+			refs = append(refs, r.Refs...)
+		}
 	}
 	for _, i := range e.Items {
 		for _, r := range i.Reasons {
-			found = found || candidate(r)
+			if candidate(r) {
+				refs = append(refs, r.Refs...)
+			}
 		}
 	}
-	if !found {
+	if len(refs) == 0 {
 		return e
 	}
 	defer func() {
@@ -610,7 +614,7 @@ func (s *Store) marked(c *Call, e envelope.Envelope) (out envelope.Envelope) {
 			panic(p)
 		}
 	}()
-	removed := c.Removed()
+	removed := c.RemovedOf(refs)
 	if len(removed) == 0 {
 		return e
 	}
@@ -627,7 +631,7 @@ func (s *Store) marked(c *Call, e envelope.Envelope) (out envelope.Envelope) {
 			}
 			all := true
 			for _, ref := range r.Refs {
-				if _, gone := removed[ref]; !gone {
+				if !removed[ref] {
 					all = false
 					break
 				}

@@ -230,18 +230,14 @@ func SearchText(c *ops.Call) envelope.Envelope {
 	found := rc.Memo("text", func() (any, int) {
 		out := textMembers{}
 		seen := map[string]bool{}
-		c.Preload(members)
-		for _, ref := range members {
-			desc, ok := c.Descriptor(ref)
+		c.EachDescriptor(members, func(ref string, desc jsontext.Value, ok bool) {
 			if !ok {
-				continue
+				return
 			}
-			payload, ok := textPayload(desc)
-			if !ok {
-				continue
+			if payload, ok := textPayload(desc); ok {
+				out.add(candidate{ref: ref, digest: payload.Digest, size: payload.Size}, seen)
 			}
-			out.add(candidate{ref: ref, digest: payload.Digest, size: payload.Size}, seen)
-		}
+		})
 		return out, 2 * len(out.candidates)
 	}).(textMembers)
 	candidates, refs, digests := found.candidates, found.refs, found.digests

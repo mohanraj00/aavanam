@@ -86,7 +86,7 @@ func (b Batch) Check(c *ops.Call, values []jsontext.Value, texts bool) []Checked
 		out[n].Desc, out[n].Ref = desc, canon.Revision(desc)
 		batch[out[n].Ref] = desc
 	}
-	env := b.env(batch, b.Data, c.Descriptor, c.S.Blob)
+	env := b.env(batch, b.Data, c.Descriptor, keptBlobs(c.S.Blob))
 	for n := range out {
 		if out[n].Refused != nil {
 			continue
@@ -112,6 +112,26 @@ func (b Batch) Check(c *ops.Call, values []jsontext.Value, texts bool) []Checked
 		}
 	}
 	return out
+}
+
+// keptBlobs returns a read of payload bytes that keeps the bytes for the next checks of the batch. More than one check
+// of a descriptor can need the same bytes, and more than one descriptor can name them. It keeps at most
+// check.MaxVectorsBytes, the size of the largest payload that two checks of one descriptor read.
+func keptBlobs(read func(string) ([]byte, bool)) func(string) ([]byte, bool) {
+	kept, size := map[string][]byte{}, 0
+	return func(digest string) ([]byte, bool) {
+		if data, ok := kept[digest]; ok {
+			return data, true
+		}
+		data, ok := read(digest)
+		if ok && len(data) <= check.MaxVectorsBytes {
+			if size += len(data); size > check.MaxVectorsBytes {
+				kept, size = map[string][]byte{}, len(data)
+			}
+			kept[digest] = data
+		}
+		return data, ok
+	}
 }
 
 // env returns the view of the batch and the store for the checks. `bytes` has the bytes of the batch.

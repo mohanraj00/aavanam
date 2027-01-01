@@ -64,8 +64,7 @@ type keyed struct {
 func itemKeys(c *ops.Call, refs []string) []keyed {
 	at := map[[3]string]int{}
 	var out []keyed
-	for _, ref := range refs { // ascending
-		desc, _ := c.Descriptor(ref)
+	c.EachDescriptor(refs, func(ref string, desc jsontext.Value, _ bool) { // ascending
 		lid, ok := desc.Get("logical_id")
 		key := itemKey{kind: check.Kind(desc), noID: !ok, id: lid.Str, logical: lid}
 		if !ok {
@@ -79,7 +78,7 @@ func itemKeys(c *ops.Call, refs []string) []keyed {
 			out = append(out, keyed{key: key})
 		}
 		out[n].refs = append(out[n].refs, ref)
-	}
+	})
 	sort.Slice(out, func(i, j int) bool { return out[i].key.less(out[j].key) })
 	return out
 }
