@@ -1,0 +1,9 @@
+{"erases":1,"format":"aavanam-user-backup-body/v1","generation":{"id":"new","number":2},"last_number":2,"requests":3,"revisions":4,"sequence":7,"store_id":"store-a"}
+{"key":"home-branch","revision":1,"state":"erased"}
+{"key":"home-branch","revision":2,"state":"erased"}
+{"key":"summary","revision":1,"state":"erased"}
+{"key":"summary","revision":2,"state":"erased"}
+{"number":1,"request":"req-1","state":"erased"}
+{"number":null,"request":"req-2","state":"erased"}
+{"intent":{"affects":["reminder"],"input":"d2Vla2x5","sources":[],"type":"sample/request/v1"},"number":2,"receipt":null,"request":"req-4","state":"open"}
+{"generation":{"id":"g1","number":1},"key":"home-branch","revision":2,"sequence":6}
