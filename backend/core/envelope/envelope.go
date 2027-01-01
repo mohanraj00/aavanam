@@ -11,7 +11,7 @@ import (
 var Order = []string{"failed", "unsupported", "incompatible", "ambiguous", "unresolved", "not_found"}
 
 // StatusOf returns the status of a reason code in the reason table, or in the reason table of a profile
-// (STS-RSN-3, LYR-PRF-3, IDX-PRF-3). A code that is not in a table is a defect of the caller, so it panics.
+// (STS-RSN-3, LYR-PRF-3, IDX-PRF-3, USR-PRF-2). A code that is not in a table is a defect of the caller, so it panics.
 func StatusOf(code string) string {
 	if status, ok := reasonStatus[code]; ok {
 		return status
@@ -22,6 +22,19 @@ func StatusOf(code string) string {
 		}
 	}
 	panic("envelope: the reason table has no code " + code)
+}
+
+// Known tells if the code is in the reason table or in the reason table of a profile.
+func Known(code string) bool {
+	if _, ok := reasonStatus[code]; ok {
+		return true
+	}
+	for _, reasons := range profileReasons {
+		if _, ok := reasons[code]; ok {
+			return true
+		}
+	}
+	return false
 }
 
 // Reason is one reason of an envelope or of an item (STS-RSN-1).
@@ -81,6 +94,7 @@ func (i Item) Value() jsontext.Value {
 type Envelope struct {
 	Status    string
 	Reasons   []Reason
+	Profile   string         // the operation profile. An empty string is the base profile
 	Operation jsontext.Value // the operation name, or null if the call gave no name
 	Context   jsontext.Value // the identity of the read context, or null
 	HasItems  bool           // an envelope of STS-MAL-5 has no item list
@@ -107,9 +121,13 @@ func (e Envelope) WithContext(context string) Envelope {
 
 // Value returns the JSON value of the envelope.
 func (e Envelope) Value() jsontext.Value {
+	profile := e.Profile
+	if profile == "" {
+		profile = kinds.BaseProfile
+	}
 	members := []jsontext.Member{
 		jsontext.M("status", jsontext.S(e.Status)), jsontext.M("reasons", reasonValues(e.Reasons)),
-		jsontext.M("operation", e.Operation), jsontext.M("operation_profile", jsontext.S(kinds.BaseProfile)),
+		jsontext.M("operation", e.Operation), jsontext.M("operation_profile", jsontext.S(profile)),
 		jsontext.M("context", e.Context),
 	}
 	members = append(members, e.Fields...)

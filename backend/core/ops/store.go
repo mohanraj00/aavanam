@@ -21,6 +21,7 @@ import (
 	"github.com/mohanraj00/aavanam/backend/core/envelope"
 	"github.com/mohanraj00/aavanam/backend/core/jsontext"
 	"github.com/mohanraj00/aavanam/backend/core/kinds"
+	"github.com/mohanraj00/aavanam/backend/diagnostics"
 )
 
 // Role is the role of a store (BUN-IMP-5).
@@ -191,6 +192,9 @@ type Store struct {
 	// parsed descriptor cache. Zero selects DefaultDescriptorCacheBytes. A
 	// negative value disables the cache. Set it before the first call.
 	DescriptorCacheBytes int64
+	// Observer gets a diagnostic event for each call. Nil is no diagnostics. Set it before the first call. The
+	// local output store of a device store has its own field. The observer does not change a result.
+	Observer *diagnostics.Observer
 
 	registry *Registry
 	called   atomic.Bool // a gate or a section is declared before the first call (PUB-GAT-1, PUB-SEC-1)
@@ -458,7 +462,26 @@ func (s *Store) ImportRaw(ctx context.Context, raw io.Reader) envelope.Envelope 
 	return s.run(ctx, jsontext.S("import"), nil, raw)
 }
 
-func (s *Store) run(ctx context.Context, operation jsontext.Value, request []byte, raw io.Reader) (out envelope.Envelope) {
+// run is the dispatch of one call, with the diagnostic event of the call.
+func (s *Store) run(ctx context.Context, operation jsontext.Value, request []byte, raw io.Reader) envelope.Envelope {
+	if s.Observer == nil {
+		return s.dispatch(ctx, operation, request, raw)
+	}
+	name, _ := operation.Text()
+	attempt := s.Observer.Start(diagnostics.OperationLayer, name)
+	outcome := diagnostics.NewOutcome(diagnostics.Failed, "storage_error") // a panic of Debug
+	defer func() { attempt.End(outcome) }()
+	work := &diagnostics.Work{}
+	out := s.dispatch(diagnostics.WithWork(ctx, work), operation, request, raw)
+	outcome = diagnostics.OutcomeOf(ctx, out)
+	if raw == nil {
+		outcome.RequestBytes = int64(len(request))
+	}
+	work.Measure(&outcome)
+	return out
+}
+
+func (s *Store) dispatch(ctx context.Context, operation jsontext.Value, request []byte, raw io.Reader) (out envelope.Envelope) {
 	name, isName := operation.Text()
 	if !isName {
 		return envelope.New(jsontext.Value{}, "unsupported", envelope.R("unsupported_operation"))

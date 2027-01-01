@@ -101,9 +101,9 @@ func TestJoinedAndFailure(t *testing.T) {
 	StatusOf("no_such_code")
 }
 
-// The reason codes of each profile are the reason table of its document (LYR-PRF-3, IDX-PRF-3).
+// The reason codes of each profile are the reason table of its document (LYR-PRF-3, IDX-PRF-3, USR-PRF-2).
 func TestProfileReasonTablesAgreeWithTheirDocuments(t *testing.T) {
-	documents := map[string]string{kinds.LayerProfile: "23", kinds.IndexProfile: "24", kinds.SignedProfile: "26"}
+	documents := map[string]string{kinds.LayerProfile: "23", kinds.IndexProfile: "24", kinds.SignedProfile: "26", kinds.UserProfile: "28"}
 	if len(profileReasons) != len(documents) {
 		t.Errorf("the profiles with reasons are %v", profileReasons)
 	}

@@ -135,7 +135,7 @@ Version 1.4.0 is the current version. Version 1.0.0 is the first stable release.
 | Fact | Value |
 |---|---|
 | Contract clauses | 746, in 28 documents under `docs/contracts/`. Twenty-seven clauses are withdrawn |
-| Conformance vectors | 1346. The reference implementation passes all of them. The 124 vectors of the user store profile have no Go implementation yet (#318) |
+| Conformance vectors | 1346. The reference implementation passes all of them. The device module and the browser module also pass the 124 vectors of the user store profile. The backend does not have this profile yet (#322) |
 | Null implementation | Passes 1 vector and fails 1345. The runner exits with 1 |
 | End-to-end acceptance | 9 vectors. Four consumers on two neutral collections, through an export, a device import and a read on the device, plus 1 composed context |
 | Reference implementation | Python over SQLite. The standard library only |

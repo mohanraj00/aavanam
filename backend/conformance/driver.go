@@ -142,7 +142,7 @@ type answer struct {
 	Heads    json.RawMessage `json:"heads"`
 }
 
-var stores = map[string]bool{"writer": true, "device": true, "output": true}
+var stores = map[string]bool{"writer": true, "device": true, "output": true, "user": true}
 
 // Serve runs the protocol until the input ends. A failure of one command gives an "error" line, and the
 // loop continues. Serve returns an error only if it cannot read or write a line.

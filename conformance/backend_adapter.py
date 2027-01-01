@@ -48,6 +48,9 @@ WRITES = frozenset({'put', 'create_snapshot', 'create_candidate', 'publish', 'im
 # listener gives HTTP 404 for such an operation (NET-SCP-3), so the call goes over the line protocol. The read
 # binding has `semantic_search` for a store that declares its profile.
 PROFILE_OPERATIONS = {'aavanam/signed-bundle/v1': frozenset({'declare_statement_root', 'rotate_statement_keys'})}
+# A store declares this profile in place of the base profile. The driver of the device store then has one user store with
+# the name `user` and no other store (USR-PRF-1). The writer driver has no user store yet (pending-go.txt).
+USER_PROFILE = 'aavanam/user-store/v1'
 DRIVERS = {'conform': ('backend', './cmd/aavanam-conform', 'AAVANAM_CONFORM_BIN'),
            'device': ('reference', './cmd/aavanam-device', 'AAVANAM_DEVICE_BIN')}
 HTTP_TIMEOUT = 120  # seconds, for one call of the read binding
@@ -201,7 +204,7 @@ class BackendAdapter:
                 files = Path(self.folder) / 'device'
                 files.mkdir()
                 device = Driver(command('device', self.folder) + ['--dir', str(files)])
-                self.drivers['device'] = self.drivers['output'] = device
+                self.drivers['device'] = self.drivers['output'] = self.drivers['user'] = device
             self.open_local()
         except BaseException:
             self.close()
@@ -264,6 +267,11 @@ class BackendAdapter:
         """Make each store declare the profiles (LYR-PRF-1, IDX-PRF-1). The runner calls it after `reset`, so
         each store is empty. A driver makes new stores for the command `declare`."""
         self.profiles = tuple(profiles)
+        if USER_PROFILE in self.profiles:
+            if 'user' not in self.drivers:
+                raise DriverError('the writer store of this run has no user store')
+            self.drivers['user'].request({'cmd': 'declare', 'profiles': list(profiles)})
+            return
         for driver in self.processes():
             driver.request({'cmd': 'declare', 'profiles': list(profiles)})
         self.open_local()
