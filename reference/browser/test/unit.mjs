@@ -19,7 +19,8 @@ import { Unchecked, validPublicKey, verify } from '../src/ed25519.mjs';
 import { isPublicKey, signaturePasses } from '../src/signed.mjs';
 import { Pending } from '../src/common.mjs';
 import { NodeConnection } from '../src/db.mjs';
-import { Store } from '../src/index.mjs';
+import { Store, UserStore } from '../src/index.mjs';
+import { USER_REASONS } from '../src/user.mjs';
 import { indexText } from '../src/reads.mjs';
 import { stepPayloads } from '../src/store.mjs';
 import { rawForm } from '../src/imports.mjs';
@@ -748,6 +749,65 @@ const layeredTermsResult = termSearch(layeredTerms.context, laterTermsIndex, 'be
 check('a text that only a replaced unit reaches supplies no terms in the layer',
   gives(layeredTermsResult, 'ok') && pairs(layeredTermsResult) === JSON.stringify([['link', 1]]));
 termsStore.close();
+
+// The user store (document 28): the file form, the clock, a fault and a key with a NUL character.
+const userTable = JSON.parse(execFileSync('python3', ['-B', '-c',
+  `import json, sys; sys.path[:0] = [${JSON.stringify(path.join(ROOT, 'tools'))}]; import check_spec as c
+print(json.dumps({r[0]: r[1] for _, r in c.profile_rows(c.PROFILE_REASONS, 3) if r[0] in ${JSON.stringify(Object.keys(USER_REASONS))}}))`], { encoding: 'utf8' }));
+check('the reason table of the user store profile', canonical(userTable) === canonical(USER_REASONS));
+const userFile = new NodeConnection(new DatabaseSync(':memory:'));
+let userNow = 1e12;
+const users = new UserStore(userFile, { clock: () => userNow });
+const encode = (s) => Buffer.from(s).toString('base64');
+const userCode = (result) => result.reasons.length ? result.reasons.map((r) => r.code).join() : result.status;
+const userCommit = (grant, request, writes = [], erases = []) => users.call('user_commit', { grant, request, intent: 'none', type: 't',
+  decision: '', sources: [], writes: writes.map(([key, expected, value]) => ({ key, expected, type: 't', value: encode(value), sources: [] })),
+  erases: erases.map(([key, expected]) => ({ key, expected })) });
+const life = () => users.call('user_acquire', { life: 60 }).grant;
+let held = life();
+const nulKeys = ['a', 'a\0', 'a\0b', 'b', '\uffee', '\u{1f600}'];
+check('a commit of a user store', userCode(userCommit(held, 'r1', nulKeys.map((k) => [k, 0, '']).reverse())) === 'ok');
+const keysOf = (request) => JSON.stringify(users.call('user_list', request).items.map((i) => i.key));
+check('the keys are in the order of their bytes', keysOf({}) === JSON.stringify(nulKeys));
+check('a prefix with a NUL character', keysOf({ prefix: 'a\0' }) === JSON.stringify(nulKeys.slice(1, 3)));
+check('an empty value stays', users.call('user_get', { reads: [{ key: 'a' }] }).items[0].value === '');
+check('a base64 text that is not canonical', userCode(users.call('user_intent', { request: 'i', type: 't', input: 'QR==', affects: [], sources: [] })) === 'field_type');
+userNow += 59999;
+check('the life has its last millisecond', userCode(userCommit(held, 'r2')) === 'ok');
+userNow += 1;
+check('the life ends at its last second', userCode(userCommit(held, 'r3')) === 'writer_lost');
+userNow -= 60000;
+check('a clock that goes back does not give the role back', userCode(userCommit(held, 'r3')) === 'writer_lost');
+held = life();
+userNow -= 1e9;
+check('a clock that goes back does not take the role', userCode(users.call('user_acquire', { life: 60 })) === 'writer_busy');
+userNow += 61000;
+check('the life started again', userCode(userCommit(held, 'r3')) === 'writer_lost');
+const beforeFault = users.fingerprint();
+held = life();
+const putRequest = users.putRequest;
+users.putRequest = () => { throw new Error('a planted fault'); };
+const faulty = userCommit(held, 'r4', [['new', 0, 'x']], [['a', 1]]);
+check('a fault in a commit changes nothing', userCode(faulty) === 'storage_error' && faulty.store_id === null && faulty.sequence === null
+  && users.fingerprint() === beforeFault);
+users.putRequest = putRequest;
+check('the store is usable after a fault', userCode(userCommit(held, 'r4', [['new', 0, 'x']], [['a', 1]])) === 'ok');
+const refusedOpen = (open) => {
+  try {
+    open();
+    return false;
+  } catch {
+    return true;
+  }
+};
+check('a user store does not open as a device store', refusedOpen(() => new Store(userFile)));
+check('a key gives a refusal', refusedOpen(() => new UserStore(userFile, { key: new Uint8Array(32) })));
+check('the same file opens again', new UserStore(userFile).fingerprint() === users.fingerprint());
+const deviceFile = new NodeConnection(new DatabaseSync(':memory:'));
+new Store(deviceFile); // it makes the tables of a device store
+check('a device store does not open as a user store', refusedOpen(() => new UserStore(deviceFile)));
+userFile.close();
+deviceFile.close();
 
 console.log(`${checks - failed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

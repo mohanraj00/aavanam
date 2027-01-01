@@ -16,6 +16,10 @@ const (
 	FilterMetadataProfile = "aavanam/filter-metadata/v1"
 )
 
+// UserProfile is the profile of a user store (document 28). A user store declares it in place of the base profile
+// (USR-PRF-1), so a store of the base profile cannot declare it, and DeclaredProfiles refuses it.
+const UserProfile = "aavanam/user-store/v1"
+
 // The methods that each store with the retrieval index profile supports (IDX-MTH-6).
 const (
 	HashedTerms     = "aavanam/hashed-terms/v1"

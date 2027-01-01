@@ -168,14 +168,27 @@ class UserStore:
             raise
 
     @staticmethod
-    def examine(path: str) -> None:
-        db = sqlite3.connect(pathlib.Path(path).resolve().as_uri() + '?mode=ro', uri=True, timeout=60)
+    def form(uri: str) -> int:
+        db = sqlite3.connect(uri, uri=True, timeout=60)
         try:
-            found = db.execute('PRAGMA user_version').fetchone()[0]
-        except sqlite3.DatabaseError as e:
-            raise WrongStore('the file is not a SQLite file that this process can read') from e
+            return db.execute('PRAGMA user_version').fetchone()[0]
         finally:
             db.close()
+
+    @staticmethod
+    def examine(path: str) -> None:
+        uri = pathlib.Path(path).resolve().as_uri() + '?mode=ro'
+        try:
+            try:
+                found = UserStore.form(uri)
+            except sqlite3.OperationalError as e:
+                if e.sqlite_errorcode != sqlite3.SQLITE_READONLY_ROLLBACK:
+                    raise
+                # A process stopped in a transaction, and a read-only connection cannot apply its journal. This reads the
+                # form as it is in the file. The open for a write then applies the journal (USR-CMT-8).
+                found = UserStore.form(uri + '&immutable=1')
+        except sqlite3.DatabaseError as e:
+            raise WrongStore('the file is not a SQLite file that this process can read') from e
         if found != FORM:
             raise WrongStore(f'the file has the form version {found}, not {FORM}')
 

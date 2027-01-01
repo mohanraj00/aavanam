@@ -6,6 +6,7 @@ export const BASE_PROFILE = 'aavanam/base/v1';
 export const LAYER_PROFILE = 'aavanam/layer/v1';
 export const INDEX_PROFILE = 'aavanam/semantic-index/v1';
 export const SIGNED_PROFILE = 'aavanam/signed-bundle/v1';
+export const USER_PROFILE = 'aavanam/user-store/v1'; // in place of the base profile, so PROFILES does not have it (USR-PRF-1)
 // The profiles that a store can declare (LYR-PRF-1, IDX-PRF-1, SGN-PRF-1)
 export const PROFILES = [LAYER_PROFILE, INDEX_PROFILE, SIGNED_PROFILE];
 export const HASHED_TERMS = 'aavanam/hashed-terms/v1';
