@@ -245,6 +245,7 @@ func removalKeepsRefs(t *testing.T, s Backing, writer bool) {
 		if len(r.Removals()) != 0 || r.HasRemoval(refSet) || len(r.RemovedRefs()) != 0 {
 			t.Error("a store that is not a writer store has a removal record (REL-RMV-1)")
 		}
+		removedOf(t, r)
 		return
 	}
 	if got := r.Removals(); !reflect.DeepEqual(got, []ops.RemovalRecord{record}) {
@@ -253,6 +254,7 @@ func removalKeepsRefs(t *testing.T, s Backing, writer bool) {
 	if !r.HasRemoval(refSet) || r.HasRemoval(refArt) || !reflect.DeepEqual(r.RemovedRefs(), []string{refSet}) {
 		t.Errorf("the removed objects: %v", r.RemovedRefs())
 	}
+	removedOf(t, r, refSet)
 	// REL-RMV-8: a removed object is not a member, and an object that a root reaches only through it is one.
 	update(s, func(tx ops.Tx) { tx.PutContext("after", ops.ContextRecord{Roots: []string{refSnap}}) })
 	members := []string{refArt, refUnit, refSnap}
@@ -274,6 +276,7 @@ func removalKeepsRefs(t *testing.T, s Backing, writer bool) {
 	if !r.HasRemoval(refSet) || len(r.RemovedRefs()) != 0 || !reflect.DeepEqual(r.Removals(), []ops.RemovalRecord{record}) {
 		t.Errorf("the removal record after the second write: %v", r.RemovedRefs())
 	}
+	removedOf(t, r)
 	if got := r.Members("after"); !reflect.DeepEqual(got, members) || r.IsMember("after", refSet) {
 		t.Errorf("a second write changed the content of an open context (CTX-OPN-2): %v", got)
 	}
@@ -457,5 +460,30 @@ func removalIsAtomic(t *testing.T, s Backing) {
 	}
 	if indexed && !index.TextIndexed(digestP) {
 		t.Error("an update that did not commit removed a text index row")
+	}
+}
+
+// removedOf checks ops.RemovedReader, if the storage has it: `want` is the list of the removed objects.
+func removedOf(t *testing.T, r ops.Reader, want ...string) {
+	t.Helper()
+	reader, ok := r.(ops.RemovedReader)
+	if !ok {
+		return
+	}
+	expected := map[string]bool{}
+	for _, ref := range want {
+		expected[ref] = true
+	}
+	if got := reader.RemovedOf([]string{refArt, refSet, refUnit, refSet}); !reflect.DeepEqual(got, expected) {
+		t.Errorf("RemovedOf: got %v, want %v", got, expected)
+	}
+	if got := reader.RemovedOf([]string{refArt}); len(got) != 0 {
+		t.Errorf("RemovedOf for an object of the store: %v", got)
+	}
+	if got := reader.RemovedOf(nil); len(got) != 0 {
+		t.Errorf("RemovedOf for no reference: %v", got)
+	}
+	if got := reader.HasRemoved(); got != (len(want) > 0) {
+		t.Errorf("HasRemoved: %v", got)
 	}
 }

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"math/rand/v2"
+	"runtime"
 	"slices"
 	"sort"
 	"strings"
@@ -432,6 +433,187 @@ func TestHashedTermsReadsInLists(t *testing.T) {
 	}
 }
 
+// A second search in a context reads no text if the first search had each text (IDX-DEF-5). If a text was absent, the
+// next search reads the texts again, so it gives the score of a text that the store has now (IDX-SRC-4, BUN-IMP-12).
+func TestHashedTermsKeepsNoAbsentText(t *testing.T) {
+	b := newBench(t)
+	set := b.put(nil, object{"kind": "binding-set"})[0]
+	var units, digests []string
+	for n, data := range []string{"maps", "maps atlases", "rivers"} {
+		digest := jsontext.Digest([]byte(data))
+		note := b.put([][]byte{[]byte(data)}, object{"kind": "artifact", "artifact_type": "note",
+			"payload": object{"digest": digest, "media_type": "text/plain", "size": len(data)}})[0]
+		units = append(units, b.put(nil, object{"kind": "knowledge-unit", "logical_id": fmt.Sprintf("unit-%d", n), "binding_set": set, "narratives": []string{note}})[0])
+		digests = append(digests, digest)
+	}
+	sorted := slices.Clone(units)
+	slices.Sort(sorted)
+	snapshot := b.put(nil, object{"kind": "snapshot", "collection": "c", "units": sorted})[0]
+	index := func(dimensions int) string {
+		return b.put(nil, object{"kind": "retrieval-index", "snapshot": snapshot, "method": kinds.HashedTerms, "parameters": object{"dimensions": dimensions}})[0]
+	}
+	large, one := index(65536), index(1)
+	storage := listed{b.metered.Storage, b.hidden, new(int), new(int)}
+	registry := ops.NewRegistry()
+	Register(registry)
+	b.store = ops.New(ops.Writer, storage, registry)
+	b.store.Profiles = kinds.Profiles{kinds.IndexProfile: true}
+	opened := b.context(large, one)
+	search := func(index, query string) string {
+		var out []string
+		for _, i := range b.call("semantic_search", object{"context": opened, "index": index, "query": query}).Items {
+			if len(i.Reasons) > 0 {
+				out = append(out, fmt.Sprintf("%s %d", i.Reasons[0].Code, slices.Index(units, i.Reasons[0].Refs[0])))
+				continue
+			}
+			ref, score := "", 0.0
+			for _, f := range i.Fields {
+				switch f.Key {
+				case "ref":
+					ref = f.Val.Str
+				case "score":
+					score = f.Val.Num
+				}
+			}
+			out = append(out, fmt.Sprintf("%d=%v", slices.Index(units, ref), score))
+		}
+		return strings.Join(out, " ")
+	}
+	expect := func(index, query, want string) {
+		t.Helper()
+		if got := search(index, query); got != want {
+			t.Errorf("the search for %q: got %q, want %q", query, got, want)
+		}
+	}
+	b.hidden[digests[1]] = true
+	expect(large, "maps atlases", "0=1 payload_missing 1")
+	expect(large, "rivers", "2=1 payload_missing 1")
+	delete(b.hidden, digests[1])
+	expect(large, "maps atlases", "1=2 0=1")
+	*storage.single, *storage.lists = 0, 0
+	expect(large, "rivers", "2=1")
+	expect(large, "maps atlases", "1=2 0=1")
+	if *storage.single+*storage.lists != 0 {
+		t.Errorf("a later search made %d reads of texts", *storage.single+*storage.lists)
+	}
+	expect(one, "forests", "0=1 1=1 2=1") // each term has the one bucket of this index (IDX-MTH-4)
+	expect(large, "forests", "")
+}
+
+// Units that share one large text share its bucket set. A search does not make a list of each unit for each bucket if the
+// store cannot keep that list. The scores stay the same (IDX-MTH-5, IDX-DEF-5).
+func TestHashedTermsWithASharedLargeText(t *testing.T) {
+	const count = 1100
+	b := newBench(t)
+	var data []byte
+	for n := range 8000 {
+		data = fmt.Appendf(data, "w%d ", n)
+	}
+	listBytes := uint64(4 * count * len(Buckets(data, 65536)))
+	if listBytes/16 <= ops.MemoLimit {
+		t.Fatalf("the list of %d bytes is not larger than the limit", listBytes)
+	}
+	set := b.put(nil, object{"kind": "binding-set"})[0]
+	text := func(data []byte) string {
+		return b.put([][]byte{data}, object{"kind": "artifact", "artifact_type": "note",
+			"payload": object{"digest": jsontext.Digest(data), "media_type": "text/plain", "size": len(data)}})[0]
+	}
+	shared, other := text(data), text([]byte("w1"))
+	var units []string
+	for n := range count {
+		note := shared
+		if n == 0 {
+			note = other
+		}
+		units = append(units, b.put(nil, object{"kind": "knowledge-unit", "logical_id": fmt.Sprintf("unit-%04d", n), "binding_set": set, "narratives": []string{note}})[0])
+	}
+	slices.Sort(units)
+	snapshot := b.put(nil, object{"kind": "snapshot", "collection": "c", "units": units})[0]
+	index := b.put(nil, object{"kind": "retrieval-index", "snapshot": snapshot, "method": kinds.HashedTerms, "parameters": object{"dimensions": 65536}})[0]
+	opened := b.context(index)
+	for range 2 {
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+		out := b.call("semantic_search", object{"context": opened, "index": index, "query": "w1 w2"})
+		runtime.ReadMemStats(&after)
+		if got := after.TotalAlloc - before.TotalAlloc; got >= listBytes {
+			t.Errorf("the search allocated %d bytes, and the list alone has %d", got, listBytes)
+		}
+		if out.Status != "ok" || len(out.Items) != count {
+			t.Fatalf("the search: %s, %d items", out.Status, len(out.Items))
+		}
+		for n, i := range out.Items { // the unit with one of the two terms has the lowest score, so it is the last
+			want := 2.0
+			if n == count-1 {
+				want = 1
+			}
+			for _, f := range i.Fields {
+				if f.Key == "score" && f.Val.Num != want {
+					t.Fatalf("item %d: score %v, want %v", n, f.Val.Num, want)
+				}
+			}
+		}
+	}
+}
+
+// A unit that a layer replaces is not a candidate (IDX-SRC-10), so its absent text gives no item. The position of each
+// other unit stays its position in the list of the index.
+func TestHashedTermsWithALayer(t *testing.T) {
+	b := newBench(t)
+	b.store.Profiles = kinds.Profiles{kinds.IndexProfile: true, kinds.LayerProfile: true}
+	set := b.put(nil, object{"kind": "binding-set"})[0]
+	words := []string{"maps", "atlases", "rivers"}
+	units, notes := map[string]string{}, map[string]string{} // the word of each unit, and the text of each word
+	var sorted []string
+	for _, word := range words {
+		note := b.put([][]byte{[]byte(word)}, object{"kind": "artifact", "artifact_type": "note",
+			"payload": object{"digest": jsontext.Digest([]byte(word)), "media_type": "text/plain", "size": len(word)}})[0]
+		unit := b.put(nil, object{"kind": "knowledge-unit", "logical_id": word, "binding_set": set, "narratives": []string{note}})[0]
+		units[unit], notes[word], sorted = word, note, append(sorted, unit)
+	}
+	slices.Sort(sorted)
+	snapshot := b.put(nil, object{"kind": "snapshot", "collection": "c", "units": sorted})[0]
+	index := b.put(nil, object{"kind": "retrieval-index", "snapshot": snapshot, "method": kinds.HashedTerms, "parameters": object{"dimensions": 65536}})[0]
+	replaced := units[sorted[0]]
+	// The new unit has the same text, so the text stays a member.
+	other := b.put(nil, object{"kind": "knowledge-unit", "logical_id": replaced, "narratives": []string{notes[replaced]},
+		"binding_set": b.put(nil, object{"kind": "binding-set", "parameters": object{"n": 1}})[0]})[0]
+	layer := b.put(nil, object{"kind": "layer", "base": "c", "scope": "north", "units": []string{other}})[0]
+	profiles := b.store.Profiles
+	registry := ops.NewRegistry()
+	Register(registry)
+	b.store = ops.New(ops.Writer, listed{b.metered.Storage, b.hidden, new(int), new(int)}, registry)
+	b.store.Profiles = profiles
+	b.hidden[jsontext.Digest([]byte(replaced))] = true
+	opened := b.call("open_context", object{"roots": []string{snapshot}, "layer": object{"ref": layer, "scope": "north"}, "indexes": []string{index}})
+	if opened.Status != "ok" {
+		t.Fatalf("open_context: %s", opened.JSON())
+	}
+	for range 2 {
+		for _, word := range words {
+			out := b.call("semantic_search", object{"context": opened.Context.Str, "index": index, "query": word})
+			var got, want []string
+			for _, i := range out.Items {
+				if len(i.Reasons) > 0 {
+					got = append(got, i.Reasons[0].Code)
+					continue
+				}
+				for _, f := range i.Fields {
+					if f.Key == "ref" {
+						got = append(got, units[f.Val.Str])
+					}
+				}
+			}
+			if word != replaced {
+				want = []string{word}
+			}
+			if out.Status != "ok" || !slices.Equal(got, want) {
+				t.Errorf("the search for %q: got %s %v, want %v", word, out.Status, got, want)
+			}
+		}
+	}
+}
+
 // counting is a storage that counts the reads of one payload.
 type counting struct {
 	ops.Storage
@@ -474,16 +656,20 @@ func TestSearchStopsAtTheDeadline(t *testing.T) {
 	}
 	for _, c := range []struct {
 		method string
-		count  int // the number of units
-		checks int // the least number of checks of one search
+		count  int  // the number of units
+		checks int  // the least number of checks of one search
+		first  bool // each stop is in the first search of a context
 		want   string
 	}{
 		// Three parts of 254 items, one block of 64 candidates and 3 items. The score of unit n is n/8, so the
 		// units 592 to 599 have the highest score, 74. The order in one score is the logical ID (IDX-SRC-6).
-		{kinds.SuppliedVectors, 600, 70, "unit-592 74, unit-593 74, unit-594 74"},
+		{kinds.SuppliedVectors, 600, 70, false, "unit-592 74, unit-593 74, unit-594 74"},
 		// One check or more for each unit in the list of the members, the walk, the scores and the candidates. Each
-		// unit has the two terms of the query.
-		{kinds.HashedTerms, 5, 20, "unit-000 2, unit-001 2, unit-002 2"},
+		// unit has the two terms of the query. Only the first search of a context reads the texts.
+		{kinds.HashedTerms, 5, 20, true, "unit-000 2, unit-001 2, unit-002 2"},
+		// A later search has one check or more for each of the two terms of the query and for each of the five
+		// candidates, and a check before the sort, the block and the page.
+		{kinds.HashedTerms, 5, 10, false, "unit-000 2, unit-001 2, unit-002 2"},
 	} {
 		const words = "maps atlases" // the buckets 744 and 1643 of 4096 (TestBuckets)
 		note := `{` + base + `,"kind":"artifact","artifact_type":"note","payload":{"digest":"` + jsontext.Digest([]byte(words)) +
@@ -537,18 +723,24 @@ func TestSearchStopsAtTheDeadline(t *testing.T) {
 			t.Fatalf("put: %s", put.JSON())
 		}
 		target := put.Items[len(put.Items)-1].Fields[0].Val.Str // the index
-		opened := call(context.Background(), "open_context", `{"roots":["`+target+`"]}`)
-		if opened.Status != "ok" {
-			t.Fatalf("open_context: %s", opened.JSON())
+		open := func() string {
+			opened := call(context.Background(), "open_context", `{"roots":["`+target+`"]}`)
+			if opened.Status != "ok" {
+				t.Fatalf("open_context: %s", opened.JSON())
+			}
+			// The check of the context (CTX-CHK-3) comes before the first search. This test stops the search itself.
+			if e := call(context.Background(), "coverage", `{"context":"`+opened.Context.Str+`","subject":"`+target+`"}`); e.Status != "ok" {
+				t.Fatalf("coverage: %s", e.JSON())
+			}
+			return `{"context":"` + opened.Context.Str + `","index":"` + target + `","limit":3,` + query + `}`
 		}
-		// The check of the context (CTX-CHK-3) comes before the first search. This test stops the search itself.
-		if e := call(context.Background(), "coverage", `{"context":"`+opened.Context.Str+`","subject":"`+target+`"}`); e.Status != "ok" {
-			t.Fatalf("coverage: %s", e.JSON())
-		}
-		request := `{"context":"` + opened.Context.Str + `","index":"` + target + `","limit":3,` + query + `}`
+		request := open()
 		reads = 0
 		stops := 0
 		for {
+			if c.first {
+				request = open()
+			}
 			ctx := &ending{Context: context.Background(), last: stops + 1}
 			out := call(ctx, "semantic_search", request)
 			if ctx.checks < ctx.last {
@@ -571,6 +763,7 @@ func TestSearchStopsAtTheDeadline(t *testing.T) {
 				t.Fatalf("%s, the search after a stop at check %d: %s", c.method, ctx.last, live.JSON())
 			}
 		}
+		t.Logf("%s, first search %v: %d checks", c.method, c.first, stops)
 		if stops < c.checks {
 			t.Errorf("%s: a search has %d checks, not %d or more", c.method, stops, c.checks)
 		}

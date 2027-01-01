@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"crypto/sha256"
 	"encoding/binary"
+	"fmt"
 	"math"
 	"slices"
 	"sort"
@@ -377,11 +378,85 @@ func (s *search) page(found []scored, skip int64, absent []string) ([]envelope.I
 	return items, bounded
 }
 
-// terms returns the items of a search with the method `aavanam/hashed-terms/v1`. The store keeps no derived data
-// for the method, so each search makes the bucket sets again from the snapshot (IDX-DEF-5).
+// terms returns the items of a search with the method `aavanam/hashed-terms/v1`. The store can keep a list of the
+// items of each bucket in memory. The result does not depend on it (IDX-DEF-5).
 func (s *search) terms() ([]envelope.Item, bool) {
-	dimensions := uint32(s.dimensions)
-	wanted := Buckets([]byte(str(s.c.Request, "query")), dimensions)
+	wanted := Buckets([]byte(str(s.c.Request, "query")), uint32(s.dimensions))
+	list := s.termList()
+	values := make([]int32, len(s.units))
+	for _, bucket := range wanted {
+		checkContext(s.c)
+		for _, position := range list.itemsOf(bucket) {
+			values[position]++
+		}
+	}
+	for _, item := range list.sets {
+		checkContext(s.c)
+		for _, bucket := range wanted {
+			if _, has := item.set[bucket]; has {
+				values[item.position]++
+			}
+		}
+	}
+	var scores []score
+	for n, value := range values {
+		if value > 0 { // IDX-MTH-5: an item with the score 0 does not match
+			scores = append(scores, score{value, int32(n)})
+		}
+	}
+	found, skip := s.top(scores)
+	return s.page(found, skip, list.absent)
+}
+
+// termList has the items of an index for each bucket. The items of `buckets[n]` are `items[ends[n-1]:ends[n]]`, as
+// positions in the list of the items of the index.
+type termList struct {
+	buckets []uint32 // in ascending order
+	ends    []int
+	items   []int32
+	absent  []string  // the items with no score (IDX-SRC-4), in ascending order
+	sets    []itemSet // the set of each item, in place of the lists, if the store cannot keep the lists
+}
+
+// itemSet is the position and the bucket set of an item. Items with the same text can share one set.
+type itemSet struct {
+	position int32
+	set      map[uint32]struct{}
+}
+
+// listCost returns the cost of a list for ReadContext.Memo: a number of references, each with a string header of
+// 16 bytes.
+func listCost(items, buckets int) int {
+	return (4*items + 12*buckets) / 16
+}
+
+func (l *termList) itemsOf(bucket uint32) []int32 {
+	n, found := slices.BinarySearch(l.buckets, bucket)
+	if !found {
+		return nil
+	}
+	start := 0
+	if n > 0 {
+		start = l.ends[n-1]
+	}
+	return l.items[start:l.ends[n]]
+}
+
+// termList returns the list for the members of the read context. The list is a function of the content of the
+// context if the store has the bytes of each text. Only then does the store keep it: an import can add absent bytes
+// while the context is open (BUN-IMP-12). A removal drops it, as for each other value of Memo.
+func (s *search) termList() *termList {
+	name := fmt.Sprintf("terms %d %s", s.dimensions, s.snapshot)
+	return s.rc.Memo(name, func() (any, int) {
+		list := s.makeTermList()
+		if len(list.absent) > 0 || len(list.sets) > 0 {
+			return list, -1 // the store does not keep it
+		}
+		return list, listCost(len(list.items), len(list.buckets))
+	}).(*termList)
+}
+
+func (s *search) makeTermList() *termList {
 	s.c.Preload(ops.Sorted(s.c.Closure(s.snapshot)))
 	members := s.rc.Members()
 	isMember := func(ref string) bool {
@@ -397,27 +472,51 @@ func (s *search) terms() ([]envelope.Item, bool) {
 			positions = append(positions, int32(n))
 		}
 	}
-	var scores []score
-	var absent []string
-	sets := unitBuckets(s.c, units, dimensions, isMember)
-	for n, unit := range units {
+	list := &termList{}
+	sets := unitBuckets(s.c, units, uint32(s.dimensions), isMember)
+	total := 0
+	for _, unit := range units {
 		checkContext(s.c)
 		if !sets[unit].ok {
-			absent = append(absent, unit) // IDX-SRC-4: no score from a part of the texts
+			list.absent = append(list.absent, unit) // IDX-SRC-4: no score from a part of the texts
 			continue
 		}
-		value := int32(0)
-		for _, bucket := range wanted {
-			if _, has := sets[unit].set[bucket]; has {
-				value++
+		total += len(sets[unit].set)
+	}
+	if len(list.absent) > 0 || listCost(total, min(total, s.dimensions)) > ops.MemoLimit {
+		// The store cannot keep the lists, so this search does not make them. Items can share one set, and then the
+		// lists are much larger than the sets.
+		for n, unit := range units {
+			if sets[unit].ok {
+				list.sets = append(list.sets, itemSet{positions[n], sets[unit].set})
 			}
 		}
-		if value > 0 { // IDX-MTH-5: an item with the score 0 does not match
-			scores = append(scores, score{value, positions[n]})
+		return list
+	}
+	next := make([]int, s.dimensions) // the number of the items of each bucket, then the next free place
+	for _, unit := range units {
+		checkContext(s.c)
+		for bucket := range sets[unit].set {
+			next[bucket]++
 		}
 	}
-	found, skip := s.top(scores)
-	return s.page(found, skip, absent) // `units` is in ascending order, and thus also `absent`
+	end := 0
+	for bucket, count := range next {
+		next[bucket] = end
+		if count > 0 {
+			end += count
+			list.buckets, list.ends = append(list.buckets, uint32(bucket)), append(list.ends, end)
+		}
+	}
+	list.items = make([]int32, total)
+	for n, unit := range units {
+		checkContext(s.c)
+		for bucket := range sets[unit].set {
+			list.items[next[bucket]] = positions[n]
+			next[bucket]++
+		}
+	}
+	return list
 }
 
 // dot returns the score of an item: the dot product of the query vector and the vector of the item (IDX-VEC-6).

@@ -40,7 +40,37 @@ The measures ran in one process with no other load, on a container with 4 CPUs, 
 | 1 decimal; 8 decimal | 73 ms, 610,000; 471 ms, 4,180,000 | 45 ms, 310,000; 212 ms, 1,780,000 |
 | 1 date; 8 date | 53 ms, 230,000; 271 ms, 1,070,000 | 30 ms, 150,000; 102 ms, 430,000 |
 
-The other cases of this group have no measure yet.
+### Results of 2027-01-01, retrieval
+
+The conditions are the same as for the filters. Each p50 and p95 is from the calls after a first call in the same context.
+
+**Hashed-terms sets and matches: fixed.** Each search made the bucket set of each text again. Now the store keeps a list of the items of each bucket for the context, in the limit of `ReadContext.Memo`. Each text has words from a vocabulary of 20,000, and one text in ten matches. The request has `limit` 10. Each value is from 10 calls.
+
+| Texts; words for each text | In memory, before: p50, allocated bytes | In memory, after | PostgreSQL, before: p50, allocated bytes | PostgreSQL, after |
+|---|---|---|---|---|
+| 100; 50 | 2.5 ms, 1.2 MiB | 0.03 ms, 13 KiB | 10.1 ms, 1.6 MiB | 1.0 ms, 23 KiB |
+| 1,000; 50 | 34.6 ms, 12.1 MiB | 0.09 ms, 49 KiB | 51.9 ms, 16.8 MiB | 1.9 ms, 143 KiB |
+| 10,000; 50 | 348 ms, 121 MiB | 1.0 ms, 372 KiB | 507 ms, 169 MiB | 7.9 ms, 1.3 MiB |
+| 1,000; 500 | 306 ms, 131 MiB | 0.09 ms, 57 KiB | 317 ms, 139 MiB | 1.6 ms, 176 KiB |
+
+- The first search in a context reads the same texts as before, and then makes the list: 496 ms in memory and 720 ms on PostgreSQL for 10,000 texts of 50 words.
+- The store does not keep the list if a text is absent, or if the list is larger than the limit of 8 MiB. Each search then has the work of a first search. The search decides this before it makes the list, and then reads the scores from the bucket sets.
+
+With units that share one text, in memory, and a query of one term, each value is the time of the first search and the p50 of 11 later searches:
+
+| Units; words of the shared text | Before | After |
+|---|---|---|
+| 1,000; 50 | 4.4 ms, 3.4 ms | 5.9 ms, 1.0 ms |
+| 5,000; 300 | 20 ms, 15 ms | 52 ms, 3.9 ms |
+| 5,000; 8,000 (the list is larger than the limit) | 26 ms, 22 ms | 27 ms, 24 ms |
+
+**Full member list: no change.** Only the first call in a context has this work. With 100 texts and 100, 10,000 and 50,000 unrelated members, the first search takes 6, 39 and 220 ms in memory, and 14, 119 and 609 ms on PostgreSQL. This time includes the check of each member (CTX-CHK-4), which the specification requires. The p50 of a later search did not increase with the number of members.
+
+**One copy of the base closure for each index: no change.** On PostgreSQL, a base of 10,000 units with 0, 1, 4 and 16 indexes gives 10,007, 20,010, 50,019 and 170,055 rows, and 2.0, 3.8, 9.5 and 32.1 MiB. The first open takes 90, 160, 431 and 1,256 ms. A later open with the same roots takes 2 ms. The member list takes 8, 14, 25 and 47 ms, one time for each context. One member check takes less than 0.1 ms in each cell. The cost is thus 1.9 MiB and about 70 ms, one time for each index of a base of this size. The device store has no measure.
+
+**Set of replaced objects: no change.** With 1 to 10,000 replaced units, a check of an index root after the first check takes less than 0.001 ms in memory and less than 0.1 ms on PostgreSQL. The check of the context makes the set before the first search, so this measure does not give the time of the first walk.
+
+**Stale index: no change.** With 1, 10, 100 and 1,000 roots of different collections, the check takes less than 0.35 ms.
 
 Use one PR for each related part. The first measure for each case uses the same released store code with the existing checks enabled. Do not reuse a context or descriptor cache across cells that declare a first read.
 
@@ -51,6 +81,33 @@ Use one PR for each related part. The first measure for each case uses the same 
 | Full list of removed references for a small read | `backend/core/ops/call.go`, `Call.Removed`, reads `RemovedRefs` once for a writer call. `Call.Closure` then subtracts each removed reference. A device store has no removal records. | Keep one root and its closure fixed. Add 0, 100, 1,000 and 10,000 unrelated removed objects on a writer. Verify that the output for the root stays the same. Then remove a member and verify the specified removal result. Count rows and bytes read, set allocations and cold p95 on memory and PostgreSQL. |
 | Descriptor cache limit and the reads after it | #349 closed the original case on `main`: the cache now has a limit of 64 MiB of canonical descriptor bytes (`DefaultDescriptorCacheBytes`) in addition to the limit of 65,536 descriptors, and `Call.Preload` reads parts of 64 references. When the cache is full, `Preload` stops and the cache keeps its present entries. A later `Descriptor` call then reads each descriptor that the cache does not have in its own storage read. | Use contexts whose descriptors are below, near and above the byte limit, with valid extension values of different sizes. Compare cold and warm reads and a removed or changed descriptor. Count the storage reads after the cache is full. Measure raw and parsed bytes, peak memory, allocation and page latency. |
 | One read for each target, text and deferred record | `backend/internal/read/retrieval.go`, `unitBuckets`, invokes `Targets`, `Descriptor` and `Blob` for individual references. `Call.Blob` also calls `HasDeferred`. The caller preloads descriptors up to the cache limit, and storage has batch methods for descriptor texts and payloads. | Use text closures with 1, 10 and 100 targets per unit, with and without shared targets. Compare complete payloads and deferred absent bytes. Verify each score and missing result. Count target, payload and deferred lookups and transferred bytes on PostgreSQL and a device, then compare a first read and a later read. |
+
+### Results of 2027-01-01, storage reads
+
+The conditions are the same as for the filters. The device store has no measure.
+
+**Full list of removed references: fixed for small reads.** `open_context` and each result with the reason `unknown_ref` or `not_in_context` read the full list of removed references. Now they ask the storage only for the references of the result, or if there is a removed object (`ops.RemovedReader`). The context has 10 units and no removed object. Each value is the p50 of 40 calls and the allocated bytes of one call.
+
+| Unrelated removals | In memory, `open_context`: before; after | PostgreSQL, `open_context`: before; after | PostgreSQL, `read` of an unknown reference: before; after |
+|---|---|---|---|
+| 0 | 0.007 ms, 4 KiB; 0.007 ms, 4 KiB | 0.7 ms, 5 KiB; 0.7 ms, 6 KiB | 0.3 ms, 4 KiB; 0.3 ms, 5 KiB |
+| 1,000 | 0.6 ms, 305 KiB; 0.05 ms, 7 KiB | 1.8 ms, 376 KiB; 1.1 ms, 15 KiB | 1.0 ms, 368 KiB; 0.4 ms, 5 KiB |
+| 10,000 | 8.0 ms, 2.4 MiB; 0.3 ms, 7 KiB | 7.7 ms, 3.7 MiB; 0.9 ms, 15 KiB | 6.3 ms, 3.7 MiB; 0.4 ms, 5 KiB |
+
+`Call.Closure` still reads the full list. Exports, locks, publications and the first search of a context use it, and each of them also reads a full closure.
+
+**Descriptor cache limit and the reads after it: fixed for PostgreSQL.** When the cache had no room, each descriptor that it did not have was a separate read. Now an operation that needs each descriptor of a list reads them in parts of 64 (`Call.EachDescriptor`), and it uses the values also if the cache does not keep them. The context has 5,002 descriptors with 8.5 MiB of canonical bytes. The limits are smaller than the default limit of 64 MiB, so that a small context is larger than the cache. The first search includes `open_context` and the check of the context, and it is one run.
+
+| Limit of the cache | `list_items`, p50 of 10 calls: before; after | First `search_text`: before; after |
+|---|---|---|
+| 64 MiB | 8.1 ms; 9.7 ms | 14 ms; 16 ms |
+| 8 MiB | 32 ms; 21 ms | 65 ms; 30 ms |
+| 2 MiB | 322 ms; 88 ms | 641 ms; 176 ms |
+
+- With the limit of 64 MiB, each descriptor is in the cache. Repeated runs of one version gave 7 to 10 ms, so these small differences are not a result.
+- The storage in memory has no read in parts, so its time does not change. The filter still reads the descriptors that the cache does not have one at a time.
+
+**One read for each target, text and deferred record: fixed before this measure.** `unitBuckets` already reads the references, the texts and the deferred records in lists, and `TestHashedTermsReadsInLists` checks that the number of reads does not increase with the units. The first search of a context with 100 units and 1, 10 and 100 texts for each unit takes 11, 21 and 170 ms on PostgreSQL. With texts that all units share, it takes 7, 9 and 26 ms. From the second search, the store can use the list of the buckets.
 
 ## Stop checks
 
@@ -86,8 +143,33 @@ The occupied read places, the peak memory and many requests at the same time are
 | Repeated reads of stored vector bytes | `backend/internal/write/batch.go`, `Batch.Check`, makes separate calls to `Env.Payloads`, `Env.Content` and `Env.Vectors`. The environment looks into the batch first, then the store. `backend/core/check/vectors.go`, `Env.Vectors`, calls `Data` again to check the stored vector form. | Supply a stored vectors payload in 1, 8, 32 and 64 MiB sizes and a matching index descriptor. Count accesses and bytes, digest/form checks, allocations, and put/import latency. Include a wrong vector key, different size and missing payload. Each must retain the reason of its first failing check. |
 | Payload bytes kept before the descriptor checks | `backend/internal/write/put.go` decodes each base64 payload into `Batch.Data` before `Batch.Check`. `backend/internal/transfer/bundle.go`, `Import`, also makes the map for base64 payloads. The raw import path calls `rawParts`, which returns a map of the bytes. | Vary total payload bytes and number of descriptors independently, for valid content and for a descriptor that fails before the payload checks. Record peak heap, resident bytes, allocations, direct request and response bytes, duration and final store fingerprint. The refused batch must leave no new descriptors or payloads. Keep the signed and raw import behavior. |
 
+### Results of 2027-01-01, writes
+
+**Repeated reads of stored vector bytes: fixed.** The checks of a `put` of an index read stored vectors two times from the storage. Now the checks of a batch keep the stored bytes that they read, up to 64 MiB, the limit of one vectors payload. Each value is from 6 calls of `put` with one index descriptor. The store has the vectors before the first call.
+
+| Stored vectors | PostgreSQL, before: p50, allocated bytes | PostgreSQL, after: p50, allocated bytes |
+|---|---|---|
+| 1 MiB | 7.2 ms, 2.4 MiB | 4.0 ms, 1.4 MiB |
+| 8 MiB | 42 ms, 21 MiB | 31 ms, 16 MiB |
+| 32 MiB | 191 ms, 128 MiB | 120 ms, 64 MiB |
+| 64 MiB | 364 ms, 256 MiB | 227 ms, 128 MiB |
+
+The storage in memory gives its bytes with no copy, so its time does not change: 56 ms for 64 MiB. This time is the digest and the form check.
+
+**Payload bytes kept before the descriptor checks: no change.** One `put` on the storage in memory has one payload as base64 text and one descriptor. The refused descriptor has an unknown field.
+
+| Payload; request | Refused: time, peak of the heap above the request | Good: time, peak of the heap above the request |
+|---|---|---|
+| 1 MiB; 1 MiB | 11 ms, 2 MiB | 8 ms, 2 MiB |
+| 16 MiB; 21 MiB | 139 ms, 37 MiB | 145 ms, 53 MiB |
+| 64 MiB; 85 MiB | 615 ms, 149 MiB | 620 ms, 213 MiB |
+
+- The limit of the request body bounds these values. A refused `put` needs less memory than a good one.
+- The implementation checks the form of the payloads before the descriptors. A later decode thus needs one more examination of the same text, and it helps only refused requests.
+- The import of a raw bundle has no measure. This case stays open for it.
+
 ## Record for each group
 
 Before a run, keep the seed, fixture digest and independent expected keys, values and outcomes with the exact implementation SHA, storage versions, machine, limits and the requested operation shape. Reuse the format and the rate measurement of #348 where they apply. The evidence gives the attempt count, deadline, refused, cancelled and incorrect counts, duration, p50/p95/p99, bytes, allocation or retained memory, lock wait when measured and storage round trips. A first measurement with a small sample does not give a general timing threshold.
 
-Each case is open until it has a measure and a fix, or a measured reason that no change is necessary. The correction of the memory store deadline is a fix of a fault, not an optimization. The two changes of the filters are the first optimizations from this inventory. #349 and the publication change of #348 started from their own issues. The #348 baseline and a comparison on the current release precede a performance change. Keep the fixture run and the integrated run as distinct records.
+Each case is open until it has a measure and a fix, or a measured reason that no change is necessary. The correction of the memory store deadline is a fix of a fault, not an optimization. The changes of the filters, of the hashed-terms search, of the storage reads and of the vectors checks are the first optimizations from this inventory. #349 and the publication change of #348 started from their own issues. The #348 baseline and a comparison on the current release precede a performance change. Keep the fixture run and the integrated run as distinct records.

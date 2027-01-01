@@ -147,6 +147,29 @@ func readGroup(t *testing.T, c *checked, refs []string) int64 {
 	return c.counts.descriptors.Load() + c.counts.single.Load() - before
 }
 
+// An operation that needs each descriptor of a large list reads them in parts, also if the cache has no room for them.
+func TestListingsReadInPartsWithAFullCache(t *testing.T) {
+	c := newChecked(t, 200)
+	requests := map[string]object{"list_items": {"context": c.id, "limit": 10}, "search_text": {"context": c.id, "query": "page", "limit": 10}}
+	want := map[string]string{}
+	for operation, request := range requests {
+		want[operation] = string(c.call(operation, request).JSON())
+	}
+	for operation, request := range requests {
+		c.open() // the check of the context (CTX-CHK-3) is a part of this measure
+		c.store.DescriptorCacheBytes = 1024
+		c.counts.single.Store(0)
+		c.counts.descriptors.Store(0)
+		e := c.call(operation, request)
+		if got := string(e.JSON()); got != want[operation] {
+			t.Errorf("%s with a small cache:\n got  %.400s\n want %.400s", operation, got, want[operation])
+		}
+		if single, all := c.counts.single.Load(), c.counts.descriptors.Load(); single > int64(len(e.Items)) || all < 2*200 { // `search_text` reads the descriptor of each item of its result
+			t.Errorf("%s: %d single reads, and %d descriptors in parts", operation, single, all)
+		}
+	}
+}
+
 // A full cache gives the room of descriptors that only an earlier call used to
 // the descriptors of a new call (#357).
 func TestDescriptorCacheReplacesOldDescriptors(t *testing.T) {
