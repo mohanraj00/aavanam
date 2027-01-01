@@ -725,10 +725,10 @@ class LimitTest(unittest.TestCase):
 
         connection = late(len(body))
         connection.send(body)
-        client = connection.sock
-        response = connection.getresponse()
-        self.assertEqual((response.status, json.loads(response.read())['refused']), (429, 'rate_limited'))
-        self.assertEqual(closed_read(client), b'')
+        head, reply = read_reply(connection.sock)
+        self.assertTrue(head.startswith(b'HTTP/1.1 429'), head)
+        self.assertEqual(json.loads(reply)['refused'], 'rate_limited')
+        self.assertEqual(closed_read(connection.sock), b'')
         connection = late(len(body))  # the body does not come: the service waits at most the idle timeout
         began = time.monotonic()
         self.assertTrue(read_reply(connection.sock)[0].startswith(b'HTTP/1.1 429'))
@@ -739,6 +739,45 @@ class LimitTest(unittest.TestCase):
             connection.send(body)
         self.assertTrue(read_reply(connection.sock)[0].startswith(b'HTTP/1.1 429'))
         self.assertTrue(all(r['status'] == 'ok' for r in self.stop()))  # no refusal has a record
+
+    def test_the_body_of_a_refused_call_does_not_run_as_a_request(self):
+        sockets = self.start({'catalog-loader': ['sample-catalog']}, '--idle-timeout', '1')
+        inner = b'{"descriptors": []}'
+        body = b'POST /v1/op/put HTTP/1.1\r\nHost: s\r\nContent-Length: %d\r\n\r\n' % len(inner) + inner
+        exact = b'Content-Length: %d' % len(body)
+        chunked = b'Transfer-Encoding: chunked'
+        over = b'Content-Length: %d' % (load_service().MAX_BODY + 1)
+        late = b'Content-Length: %d' % (len(body) + 1)
+        cases = [  # the request line, the header of the body, the status and the reason
+            (b'POST /bad', exact, 404, 'unknown_path'),
+            (b'POST /v1/op/put', b'X-Length: none', 411, 'length_required'),
+            (b'POST /v1/op/put', b'Content-Length: -1', 411, 'length_required'),
+            (b'POST /v1/op/put', chunked, 411, 'length_required'),
+            (b'POST /v1/op/put', exact + b'\r\n' + chunked, 411, 'length_required'),
+            (b'POST /v1/op/put', over, 413, 'body_too_large'),
+            (b'GET /v1/op/put', exact, 405, 'method_not_allowed'),
+            (b'POST /v1/op/put', late, 408, 'request_timeout')]
+        for line, header, status, reason in cases:
+            with self.subTest(line=line, header=header), socket.socket(socket.AF_UNIX) as client:
+                client.settimeout(10)
+                client.connect(sockets['catalog-loader'])
+                client.sendall(line + b' HTTP/1.1\r\nHost: s\r\n' + header + b'\r\n\r\n' + body)
+                head, reply = read_reply(client)
+                self.assertTrue(head.startswith(b'HTTP/1.1 %d ' % status), head)
+                self.assertEqual(json.loads(reply)['refused'], reason)
+                self.assertEqual(closed_read(client, 4096), b'')  # no second response
+                self.assertIn(b'\r\nConnection: close', head)
+        with socket.socket(socket.AF_UNIX) as client:  # a call with a full body keeps its connection
+            client.settimeout(10)
+            client.connect(sockets['catalog-loader'])
+            for _ in range(2):
+                client.sendall(body)
+                head, _ = read_reply(client)
+                self.assertTrue(head.startswith(b'HTTP/1.1 200 '), head)
+                self.assertNotIn(b'Connection: close', head)
+        records = self.stop()
+        self.assertEqual([r.get('refused', r.get('status')) for r in records],
+                         [reason for *_, reason in cases] + ['ok', 'ok'])  # one record for each call
 
     def test_a_partial_last_line_is_ignored_at_start(self):
         snapshot = 'sha256:' + '1' * 64
