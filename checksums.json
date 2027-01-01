@@ -1657,7 +1657,7 @@
   "docs/contracts/25-migration.md": "b1ccdac6da39c360bc3919f5c935d7f9190caabbd3ddf93e99805ce313e8f3c6",
   "docs/contracts/26-signed-root-statements.md": "5828b0a7c62d9b84fc224ccd91a4625e1e927498d97ebaf90434645ffd7fd38f",
   "docs/contracts/27-filter-metadata.md": "0e965bc0691bdcc2950d67f43d060cf7512befcb27914fc952e190907dee19e4",
-  "docs/contracts/28-user-stores.md": "9e32d5fed38682b5124ec240fb638383b40fc38de8c0fb08b25d4f69f67325b7",
+  "docs/contracts/28-user-stores.md": "aaf166a613bcecc686e9cce6f5b643761be66e7cd28e155764a70ab764c3e476",
   "docs/design/backend.md": "768c4155d4404e63bfde9e4517000659f48dc7245942afac06467827f40f7df1",
   "docs/design/descriptor-cache-bound.md": "1efe14283592d3b40645c17c9282f6f03f851587279674b955cce55bb290d528",
   "docs/design/diagnostics.md": "eb0356d41db309b95b16cc590c8fab42e801e9d067a9e5590c343d1d4b2c62d9",

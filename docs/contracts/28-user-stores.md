@@ -419,7 +419,7 @@ The [design note](../design/user-store-encryption.md) gives the exact bytes, the
 - The store MUST NOT give `complete` because of a cleanup that the operator did.
 - The documentation of the implementation MUST name the exception, the cleanup that the operator must do, and each copy that this cleanup does not reach.
 
-The other rules of USR-SEA-7 apply: the place of the field, the value null, and the status of the commit. The rules of USR-ERS-3 and USR-ERS-6 also apply, so no result of the store has an erased content. A store that opens its database file itself, for example with SQLite, MUST NOT use this exception. A conformance vector that expects `complete` after an erase does not apply to a store with this exception.
+The other rules of USR-SEA-7 apply: the place of the field, the value null, and the status of the commit. The rules of USR-ERS-3 and USR-ERS-6 also apply, so no result of the store has an erased content. A store that opens its database file itself MUST NOT use this exception. A conformance vector that expects `complete` after an erase does not apply to a store with this exception.
 
 ## Limits
 
