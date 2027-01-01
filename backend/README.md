@@ -60,6 +60,10 @@ The limit excludes `open_context`, `close_context`, an `export` with status `ok`
 
 Set a value larger than the largest result that a client needs. Multiply `--max-calls` by the result limit to get a rough guide for the bytes of the responses that the server can hold at one time. This number excludes the working memory of a call. The value 33554432 in the start command is an example. It is not a measured recommendation.
 
+### Diagnostics
+
+With `--diagnostics`, the service writes one JSON line for each request and for each call to the standard error output, and one line with the counts when it stops. A line has names of closed sets, size buckets and times. It has no content of the store, no reference, no query and no context identity. [The design](../docs/design/diagnostics.md) gives the schema. An application that embeds the store sets `ops.Store.Observer`. The option is experimental.
+
 ### Peer user
 
 On Linux, the service reads the user of the process at the other end of each connection on a socket whose mode gives access only to the owner. Each write socket has such a mode, and a read socket has it with the default mode `0600`. The service closes a connection from a different user before it reads a request. This rule also applies to the root user. A client must thus run as the service user. If the mode of the read socket gives access to a group or to other users, the service does not do this check on the read socket.

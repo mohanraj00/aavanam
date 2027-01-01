@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add optional operation diagnostics for the Go backend and the device store (#347). The new experimental Go package `backend/diagnostics` gives an event for each call and for each network request: the operation, the result, the reason code, the time, the lock wait, the dependency time and size buckets. An event has no content of the store or of a request. The new field `ops.Store.Observer` sets the observer of a store, and `aavanam-server --diagnostics` writes the events as JSON lines. It is off by default, and it changes no result. [docs/design/diagnostics.md](docs/design/diagnostics.md) gives the schema.
+
 ## 1.4.0 (2026-12-30)
 
 - Add the operation `read_many` (document 20, CRD-MANY-1 to CRD-MANY-6, #337). It reads up to 1000 members of a read context in one call, and each item has the status and the reasons of `read`. With `descriptors_only`, the items have no payload bytes. The base profile is at minor version 25. The Python reference, the backend, the device store and the browser reader have the operation. The network read binding has it from `api_minor` 4, with its three limits in `/v1/about`.
