@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Fix two races of the write service example. A stop immediately after the `ready` line is now a clean stop. A call that the service refuses with `rate_limited` now gets its response also when the client sends the body after the head: the service drops a body of at most 16 MiB before it closes the connection.
+
 ## 1.4.0 (2026-12-30)
 
 - Add the operation `read_many` (document 20, CRD-MANY-1 to CRD-MANY-6, #337). It reads up to 1000 members of a read context in one call, and each item has the status and the reasons of `read`. With `descriptors_only`, the items have no payload bytes. The base profile is at minor version 25. The Python reference, the backend, the device store and the browser reader have the operation. The network read binding has it from `api_minor` 4, with its three limits in `/v1/about`.

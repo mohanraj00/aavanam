@@ -8,12 +8,14 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import http.client
 import http.server
 import importlib.util
 import json
 import os
 import pathlib
 import re
+import select
 import signal
 import socket
 import socketserver
@@ -692,8 +694,51 @@ class LimitTest(unittest.TestCase):
         catalog = [r for r in records if r['writer'] == 'catalog-loader']
         self.assertEqual(len(catalog), len(permitted) + 1)  # a refusal over the rate has no record
         self.assertEqual(sum(r.get('rate_limited', 0) for r in catalog), len(refused))
-        self.assertEqual(catalog[-1].get('rate_limited'), len(refused))
+        # Each record counts the refusals since the record before it. On a slow machine, the writer gets new calls
+        # during the loop, so more than one record can have a count.
+        counts = [0]
+        for status, _ in replies:
+            if status == 200:
+                counts.append(0)
+            else:
+                counts[-1] += 1
+        self.assertEqual([r.get('rate_limited', 0) for r in catalog], counts)
         self.assertEqual(len([r for r in records if r['writer'] == 'hours-loader']), 20)
+
+    def test_a_refusal_over_the_rate_reaches_a_client_that_sends_its_body_late(self):
+        sockets = self.start({'catalog-loader': {'collections': ['sample-catalog'], 'rate': 1}}, '--idle-timeout', '2')
+        body = b'{"descriptors": []}'
+
+        def late(length: int) -> http.client.HTTPConnection:
+            """Use the calls of the writer, then send only the head of a call and wait for its refusal."""
+            for _ in range(20):
+                if post(sockets['catalog-loader'], 'put', {'descriptors': []})[0] == 429:
+                    break
+            connection = load_service().UnixHTTPConnection(sockets['catalog-loader'], timeout=10)
+            self.addCleanup(connection.close)
+            connection.putrequest('POST', '/v1/op/put')
+            connection.putheader('Content-Length', str(length))
+            connection.endheaders()
+            self.assertTrue(select.select([connection.sock], [], [], 10)[0])  # the refusal does not wait for the body
+            time.sleep(0.3)  # a service that closes at once has closed the connection now
+            return connection
+
+        connection = late(len(body))
+        connection.send(body)
+        client = connection.sock
+        response = connection.getresponse()
+        self.assertEqual((response.status, json.loads(response.read())['refused']), (429, 'rate_limited'))
+        self.assertEqual(closed_read(client), b'')
+        connection = late(len(body))  # the body does not come: the service waits at most the idle timeout
+        began = time.monotonic()
+        self.assertTrue(read_reply(connection.sock)[0].startswith(b'HTTP/1.1 429'))
+        self.assertEqual(closed_read(connection.sock), b'')
+        self.assertLess(time.monotonic() - began, 8)
+        connection = late(load_service().MAX_BODY + 1)  # the service does not read a body over its limit
+        with self.assertRaises(BrokenPipeError):
+            connection.send(body)
+        self.assertTrue(read_reply(connection.sock)[0].startswith(b'HTTP/1.1 429'))
+        self.assertTrue(all(r['status'] == 'ok' for r in self.stop()))  # no refusal has a record
 
     def test_a_partial_last_line_is_ignored_at_start(self):
         snapshot = 'sha256:' + '1' * 64
@@ -773,6 +818,32 @@ class StopTest(unittest.TestCase):
             self.assertEqual([(r['writer'], r['operation'], r['refused']) for r in records],
                              [('catalog-loader', 'put', 'store_unavailable'),
                               ('catalog-loader', 'put', 'removals_unavailable')])
+
+    def test_a_stop_immediately_after_the_ready_line_is_clean(self):
+        # The process sends the signal to itself when the ready line is out, so no later statement of main ran.
+        code = """
+import signal, sys
+sys.path.insert(0, sys.argv.pop(1))
+number = int(sys.argv.pop(1))
+import service
+def ready(*args, **options):
+    print(*args, **options)
+    signal.raise_signal(number)
+service.print = ready
+sys.exit(service.main())
+"""
+        for number in (signal.SIGINT, signal.SIGTERM):
+            with self.subTest(number), tempfile.TemporaryDirectory(prefix='aavanam-ready-') as folder:
+                root = pathlib.Path(folder)
+                (root / 'writers').mkdir()
+                done = subprocess.run(
+                    [sys.executable, '-B', '-c', code, str(EXAMPLE), str(int(number)), '--config',
+                     str(EXAMPLE / 'writers.json'), '--store-socket', str(root / 'write.sock'), '--socket-dir',
+                     str(root / 'writers'), '--jobs', str(root / 'jobs.jsonl')],
+                    capture_output=True, text=True, timeout=30)
+                self.assertEqual((done.returncode, done.stderr), (0, ''))
+                self.assertTrue(json.loads(done.stdout)['ready'])
+                self.assertEqual(list((root / 'writers').iterdir()), [])  # the service removed its sockets
 
     def test_a_stop_waits_for_the_record_of_an_active_call(self):
         with tempfile.TemporaryDirectory(prefix='aavanam-stop-') as folder:

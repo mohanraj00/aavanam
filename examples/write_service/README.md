@@ -86,7 +86,7 @@ A refusal is a JSON object `{"service": "write-service/v1", "refused": <reason>,
 | `descriptor_not_permitted` | 403 | A `put` request has a snapshot or a layer descriptor |
 | `mixed_collections` | 403 | The snapshot and the layer descriptors of the bundle of an `import` name two or more collections |
 | `removed_object` | 403 | A descriptor of a `put` or of the bundle of an `import` has the reference of a removal record of the store |
-| `rate_limited` | 429 | The writer has more calls than its rate (see "The rate of a writer"). The service does not read the body, and it closes the connection |
+| `rate_limited` | 429 | The writer has more calls than its rate (see "The rate of a writer"). The service does not use the body. It sends the response, drops a body of at most 16 MiB, and closes the connection |
 | `peer_not_permitted` | none | The user ID or the group ID of the peer process is not the ID of the writer. The service closes the connection with no response |
 | `unknown_target` | 403 | The snapshot or the candidate of the call is not in the job file |
 | `collection_absent` | 400 | A `create_snapshot` request has no collection name |
