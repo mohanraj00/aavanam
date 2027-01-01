@@ -24,6 +24,15 @@ function bundle(collection, text) {
   };
 }
 
+async function files(dir, prefix = '') {
+  const out = [];
+  for await (const [name, handle] of dir.entries()) {
+    if (handle.kind === 'directory') out.push(...await files(handle, `${prefix}${name}/`));
+    else out.push([prefix + name, handle]);
+  }
+  return out;
+}
+
 async function paths(dir, prefix = '') {
   const out = [];
   for await (const [name, handle] of dir.entries()) {
@@ -81,6 +90,51 @@ export async function storesTest(startReader) {
   const writes = await reader.call('person-a', 'put', '{');
   check('a write gives read_only_store', writes.status === 'unsupported' &&
     writes.reasons[0].code === 'read_only_store', JSON.stringify(writes));
+
+  // A user store (document 28) next to the device store of the same origin.
+  const profiles = ['aavanam/user-store/v1'];
+  let keyed = '';
+  await reader.open('user-a', { profiles, key: new Uint8Array(32) }).catch((e) => { keyed = e.message; });
+  check('a key gives a refusal and no store', keyed.includes('with a key') && !(await reader.list()).includes('user-a'), keyed);
+  await reader.open('user-a', { profiles });
+  const { grant } = await reader.call('user-a', 'user_acquire', { life: 600 });
+  const text = 'a synthetic value that the erase removes';
+  const commit = (request, key, writes, erases) => reader.call('user-a', 'user_commit', { grant: key, request, intent: 'none',
+    type: 'sample/decision/v1', decision: '', sources: [], writes, erases });
+  const entry = (key, value) => ({ key, expected: 0, type: 'sample/text/v1', value: b64(utf8.encode(value)), sources: [] });
+  const keys = ['a', 'a\0', 'a\0b', 'b', '\uffee', '\u{1f600}'];
+  const wrote = await commit('r1', grant, [...keys].reverse().map((k) => entry(k, k === 'b' ? text : '')), []);
+  check('a commit of 6 records', wrote.status === 'ok' && wrote.sequence === 1, JSON.stringify(wrote));
+  await reader.close('user-a');
+  reader.terminate();
+  reader = await startReader();
+  let refused = '';
+  await reader.open('user-a').catch((e) => { refused = e.message; });
+  check('a user store does not open as a device store', refused.includes('different role'), refused);
+  refused = '';
+  await reader.close('person-a').catch(() => {});
+  await reader.open('person-a', { profiles }).catch((e) => { refused = e.message; });
+  check('a device store does not open as a user store', refused.includes('different role'), refused);
+  await reader.open('person-a');
+  const both = await reader.call('person-a', 'user_info', {});
+  check('a device store has no user operation', both.reasons[0].code === 'unsupported_operation', JSON.stringify(both));
+  await reader.open('user-a', { profiles });
+  const listed = await reader.call('user-a', 'user_list', {});
+  check('the records stay after a new Worker, in the order of the bytes', listed.store_id === wrote.store_id
+    && JSON.stringify(listed.items.map((i) => i.key)) === JSON.stringify(keys) && listed.items[3].value === b64(utf8.encode(text)), JSON.stringify(listed));
+  const prefixed = await reader.call('user-a', 'user_list', { prefix: 'a\0' });
+  check('a prefix with a NUL character', JSON.stringify(prefixed.items.map((i) => i.key)) === JSON.stringify(keys.slice(1, 3)), JSON.stringify(prefixed));
+  const erased = await commit('r2', grant, [], [{ key: 'b', expected: 1 }]);
+  check('an erase with the grant from before the close', erased.status === 'ok', JSON.stringify(erased));
+  await reader.close('user-a');
+  const holds = [];
+  for (const [path, file] of await files(await navigator.storage.getDirectory())) {
+    if (path.includes('user-a/') && new TextDecoder('latin1').decode(await (await file.getFile()).arrayBuffer()).includes(text)) holds.push(path);
+  }
+  check('no file of the user store has the erased value', holds.length === 0, holds.join(', '));
+  await reader.remove('user-a');
+  check('one store after the removal of the user store', JSON.stringify(await reader.list()) === '["person-a"]');
+
   await reader.remove('person-a');
   reader.terminate();
   return checks;

@@ -2,11 +2,13 @@
 // Each message is {id, method, args}; each reply is {id, result} or {id, error}.
 
 import * as opfs from './opfs.mjs';
-import { Store } from './index.mjs';
+import { Store, UserStore } from './index.mjs';
 import { FormError, parse } from './jsontext.mjs';
 import { Unparsed } from './common.mjs';
+import { USER_PROFILE } from './kinds.mjs';
+import { checkKey } from './user.mjs';
 
-const stores = new Map(); // name -> Store
+const stores = new Map(); // name -> Store or UserStore
 
 function store(name) {
   const s = stores.get(name);
@@ -44,9 +46,13 @@ const methods = {
   },
   async open(name, options = {}) {
     if (stores.has(name)) throw new Error(`the store ${name} is open`);
-    const db = await opfs.open(name);
+    const profiles = options.profiles ?? [];
+    const user = profiles.includes(USER_PROFILE);
+    if (user && profiles.length > 1) throw new Error('a user store declares no other profile (USR-PRF-1)');
+    checkKey(options.key); // for each role: a key never gives a store that is not sealed
+    const db = await opfs.open(name, user ? opfs.USER_FILE : opfs.DEVICE_FILE);
     try {
-      stores.set(name, new Store(db, { profiles: options.profiles ?? [] }));
+      stores.set(name, user ? new UserStore(db) : new Store(db, { profiles }));
     } catch (e) {
       await opfs.close(name, db);
       throw e;

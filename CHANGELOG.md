@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add the experimental user store profile (document 28) to the Go device module and to the browser module (#318). The new package `backend/core/user` has the operations, and the new package `reference/userstore` keeps one user store in one SQLite file: `Create`, `Open` and the methods of `File`. `reference/browser` has the class `UserStore`, and `Reader.open` with the profile `aavanam/user-store/v1` opens a named user store on OPFS. The content is not encrypted: each open has a parameter for a key, and this version refuses each key (#366, #367). The driver `aavanam-device` and the browser driver pass the 124 vectors of `user`. The backend on PostgreSQL and the storage in memory do not have the profile yet (#322). The result envelope of `backend/core/envelope` has the new field `Profile`. No operation and no stored form of a knowledge store changes.
+
 ## 1.4.0 (2026-12-30)
 
 - Add the operation `read_many` (document 20, CRD-MANY-1 to CRD-MANY-6, #337). It reads up to 1000 members of a read context in one call, and each item has the status and the reasons of `read`. With `descriptors_only`, the items have no payload bytes. The base profile is at minor version 25. The Python reference, the backend, the device store and the browser reader have the operation. The network read binding has it from `api_minor` 4, with its three limits in `/v1/about`.
