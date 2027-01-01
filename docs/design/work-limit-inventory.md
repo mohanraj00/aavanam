@@ -157,7 +157,7 @@ The storage in memory gives its bytes with no copy, so its time does not change:
 | 64 MiB; 85 MiB | 615 ms, 149 MiB | 620 ms, 213 MiB |
 
 - The limit of the request body bounds these values. A refused `put` needs less memory than a good one.
-- The payload form is a part of the request form, and the store checks it before the descriptors (STS-MAL-1). A later decode thus needs one more examination of the same text, and it helps only refused requests.
+- The implementation checks the form of the payloads before the descriptors. A later decode thus needs one more examination of the same text, and it helps only refused requests.
 - The import of a raw bundle has no measure. This case stays open for it.
 
 ## Record for each group

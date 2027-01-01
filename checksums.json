@@ -1664,7 +1664,7 @@
   "docs/design/publication-hold.md": "814a1188122690d0bdb4b88f7e6867b455e528ae4de2d95f492bd32e52fc6b30",
   "docs/design/retrieval-index.md": "5a89c3e35248cebfeb5fbcceb688079b582db66facc8f3516bea3f3da1f4550a",
   "docs/design/user-store-encryption.md": "d04b2cc971f99d52889cbbd6bfae1869e504145e9bd9b9fd21f560b672556e64",
-  "docs/design/work-limit-inventory.md": "cc4b9252d39b6c839ea928aee7987e03e66e35cbff6bcdf64f6cc450ecb1ea51",
+  "docs/design/work-limit-inventory.md": "8ebbbf0e4d61081a43cb138becf0975cc068094402c5fa0a20da3061ec663d50",
   "docs/how-to/back-up-and-restore.md": "ed911ff5c11180aae32b574a0fddfba389ff0abf5b0aa89c2644217c3e92f673",
   "docs/how-to/check-a-store.md": "bf3e265c67f9e2f69427f38f15c8d1f12b31bbd435a24c8d5e9f437bf615df85",
   "docs/how-to/read-from-go.md": "a0c740fdaa30a1c358960a24ec6a2bd445ae8dfbcea627d40eb2ce828105abe5",
