@@ -6,7 +6,7 @@ State: normative. Prefix: `USR`. Profile: `aavanam/user-store/v1`.
 
 This document defines the user store profile `aavanam/user-store/v1`. A user store keeps the changed records of one user of an application, for example a preference or a task. It is not a knowledge store (constitution, "The user store"). It has typed records with revisions, requests with an intent and a receipt, one writer at a time, and an erase of one key.
 
-The application owns the meaning of a type, the decision of a change, the access control and the deletion policy. The backup file, the restore, the encryption at rest and the form for a server database are outside this version of the document.
+The application owns the meaning of a type, the decision of a change, the access control and the deletion policy. The backup file, the restore and the form for a server database are outside this version of the document. The topic `SEA` gives the sealed form, which encrypts the content at rest. No implementation has the sealed form yet.
 
 The profile is experimental ([COMPATIBILITY.md](../COMPATIBILITY.md)).
 
@@ -22,6 +22,7 @@ The profile is experimental ([COMPATIBILITY.md](../COMPATIBILITY.md)).
 | `CMT` | The commit of a decision |
 | `ERS` | The erase |
 | `WRT` | The writer role |
+| `SEA` | The sealed form: the encryption of the content at rest |
 
 ## Clauses
 
@@ -311,6 +312,28 @@ Thus an intent for an erase does not have the key in `affects`, and its input co
 A new `user_acquire` with no grant does not take the role from a grant. After the event, the grant does not get the role again. An operation that finds the end of a life records it, also if the operation gives `writer_lost`. Thus a clock that goes back does not give the role back. If an operation of the writer role finds that the store clock is before the start of a life, the life starts again at the present time. Thus a clock that goes back makes a life longer by one `life` at most from this operation.
 
 **USR-WRT-6.** The operations with no grant are `user_info`, `user_intent` without the field `grant`, `user_get`, `user_list`, `user_request`, `user_requests` and `user_erases`. Each of them uses one state of the store, or one transaction for `user_intent`. A holder of the role does not stop them.
+
+### The sealed form
+
+The [design note](../design/user-store-encryption.md) gives the exact bytes, the threats and the reasons.
+
+**USR-SEA-1.** A user store is plain or sealed. The application selects the form when it creates the store, and the form does not change. A sealed store MUST NOT write content in plain form to a file, a log or an error.
+
+**USR-SEA-2.** The content is the type and the value of a revision, the type and the input of an intent, and the type and the decision of a receipt. Keys, request keys, links, states, numbers, counters, the sizes of the content and the times of the files are not sealed. An application MUST NOT put content about a person in a key or in a request key (USR-ERS-9).
+
+**USR-SEA-3.** The application supplies a key of 32 bytes for each open of a sealed store. The store MUST make a new random data key of 32 bytes at the create and at each restore. It MUST keep the data key only in wrapped form, protected by the key of the application. It MUST NOT write the key of the application, or a value from which a person can find one of the two keys without the key of the application.
+
+**USR-SEA-4.** Each seal uses AES-256-GCM with the data key and a new random nonce of 96 bits. One data key MUST NOT make more than 4294967296 seals. The authenticated data binds the format, `store_id`, the identity of the row, the part of the row and the links of the part.
+
+**USR-SEA-5.** An open of a sealed store with no key or with a wrong key, and an open of a plain store with a key, MUST give the typed error `KeyRefused`. The store does not change. An implementation that has only the plain form MUST give the same error for a create with a key. It MUST NOT make a plain store in its place.
+
+**USR-SEA-6.** If the check of a sealed content fails, the operation gives `storage_error` and no byte of the content.
+
+**USR-SEA-7.** After an erase, the store MUST remove the erased bytes, sealed or plain, from its database file and its log files before it reports the erase as complete.
+
+**USR-SEA-8.** The sealed form does not show that a store is the newest copy. It does not find a deleted row, a changed state or a changed counter. An implementation MUST state these limits in its documentation.
+
+**USR-SEA-9.** The store MUST NOT ask for a check of the user, and it MUST NOT receive or store biometric data. After a close, each operation on that open fails until a new open gets the key.
 
 ## Limits
 

@@ -8,6 +8,8 @@ This document defines a storage layout for a device store and its local output s
 
 This document adds no operation, no status and no reason. Documents 11 and 20 give the behavior of a device store. A device store with a different storage does not declare this layout profile, and the base profile still applies to it.
 
+The two files are not encrypted (constitution, "Boundaries"). An application must not put content about a person in the output file. A user store keeps such content ([document 28](28-user-stores.md)).
+
 ## Topics
 
 | Topic | Subject |
