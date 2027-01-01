@@ -129,11 +129,11 @@ func (s *Store) Reset() {
 	s.st = newState()
 }
 
-// Session returns the store for one call. A storage in memory has no deadline.
+// Session returns the store for one call. The context gives the deadline of the call.
 func (s *Store) Session(ctx context.Context) ops.Session {
 	work := diagnostics.WorkOf(ctx)
 	work.MeasuresLock()
-	return session{s, &seen{}, work}
+	return session{s, &seen{}, work, ctx}
 }
 
 // session reads with the read lock of the store. An update has the write lock for all of its work.
@@ -141,15 +141,29 @@ type session struct {
 	s    *Store
 	seen *seen // the removal epoch at the start of the call
 	work *diagnostics.Work
+	ctx  context.Context
 }
 
-// rlock takes the read lock of a store, and measures the wait if the lock is not free.
+// live stops a call whose context ended. A lock has no deadline of its own, so a call can wait for an update until its
+// context is at its end. It must then read and write nothing (STS-MAL-2).
+func (v session) live() {
+	if err := v.ctx.Err(); err != nil {
+		ops.Raise(err)
+	}
+}
+
+// rlock takes the read lock of a store. If the lock is not free, it measures the wait, and the call stops if its context
+// ended in the wait.
 func (v session) rlock(s *Store) {
-	if v.work != nil && !s.mu.TryRLock() {
-		defer v.work.LockWait(v.work.Now())
-		s.mu.RLock()
-	} else if v.work == nil {
-		s.mu.RLock()
+	if s.mu.TryRLock() {
+		return
+	}
+	wait := v.work.Now()
+	s.mu.RLock()
+	v.work.LockWait(wait)
+	if err := v.ctx.Err(); err != nil {
+		s.mu.RUnlock()
+		ops.Raise(err)
 	}
 }
 
@@ -173,6 +187,7 @@ func (v session) Update(fn func(tx ops.Tx)) {
 	v.s.mu.Lock()
 	v.work.LockWait(wait)
 	defer v.s.mu.Unlock()
+	v.live()
 	// The checks of the call read the store before this update had the lock. If an update removed content
 	// after the start of the call, the dispatch runs the call again (REL-RMV-4, LIF-GC-5).
 	if v.seen.known && v.s.removals().Load() != v.seen.epoch {
@@ -189,6 +204,7 @@ func (v session) Update(fn func(tx ops.Tx)) {
 		}
 	}()
 	fn(work)
+	v.live()
 	if st.advance {
 		st.advance = false
 		v.s.removals().Add(1)
@@ -563,7 +579,14 @@ func (v session) read() (view, func()) {
 	if v.s.device != nil {
 		v.rlock(v.s.device)
 	}
+	locked := false
+	defer func() {
+		if !locked && v.s.device != nil { // the second lock stopped the call
+			v.s.device.mu.RUnlock()
+		}
+	}()
 	v.rlock(v.s)
+	locked = true
 	return view{v.s, v.s.st}, func() {
 		v.s.mu.RUnlock()
 		if v.s.device != nil {
