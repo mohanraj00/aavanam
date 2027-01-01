@@ -112,8 +112,11 @@ type Tx interface {
 	// Erases returns the erase entries with a sequence after `after`, in the order of the sequence and the position.
 	Erases(after int64) []Erase
 	// LiveLinks calls `revision` for each live revision and `request` for each request that is not erased, with
-	// their links. It does not give a Value, an Input or a Decision.
+	// their links and the writes of a receipt. It does not give a Value, an Input or a Decision.
 	LiveLinks(revision func(Revision), request func(Request))
+	// Each calls `revision` for each revision, in the order of the UTF-8 bytes of the key and then of the number. Then it
+	// calls `request` for each request, in the order of the UTF-8 bytes of the request key (USR-BAK-2).
+	Each(revision func(Revision), request func(Request))
 
 	SetHead(Head)
 	// PutRevision writes a revision in the place of the revision with the same key and number, if there is one.

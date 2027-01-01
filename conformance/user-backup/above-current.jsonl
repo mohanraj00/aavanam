@@ -1,0 +1,15 @@
+{"erases":5,"format":"aavanam-user-backup-body/v1","generation":{"id":"new","number":4},"last_number":2,"requests":3,"revisions":6,"sequence":9,"store_id":"store-a"}
+{"key":"home-branch","revision":1,"state":"erased"}
+{"key":"home-branch","revision":5,"state":"erased"}
+{"key":"other","revision":3,"state":"erased"}
+{"key":"reminder","revision":1,"state":"erased"}
+{"key":"summary","revision":1,"state":"erased"}
+{"key":"summary","revision":2,"state":"erased"}
+{"number":1,"request":"req-1","state":"erased"}
+{"number":null,"request":"req-2","state":"erased"}
+{"number":2,"request":"req-4","state":"erased"}
+{"generation":{"id":"g1","number":1},"key":"home-branch","revision":2,"sequence":6}
+{"generation":{"id":"g1","number":1},"key":"home-branch","revision":5,"sequence":8}
+{"generation":{"id":"g1","number":1},"key":"other","revision":3,"sequence":8}
+{"generation":{"id":"g2","number":2},"key":"reminder","revision":1,"sequence":8}
+{"generation":{"id":"g3","number":3},"key":"other","revision":2,"sequence":8}

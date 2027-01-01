@@ -2,6 +2,7 @@ package user
 
 import (
 	"bytes"
+	"slices"
 
 	"github.com/mohanraj00/aavanam/backend/core/envelope"
 	"github.com/mohanraj00/aavanam/backend/core/jsontext"
@@ -129,7 +130,13 @@ func sameList(a, b []Change) bool {
 // erase removes the content that the declared links connect to the keys of `erases` (USR-ERS-2 to USR-ERS-5). `named`
 // has each key of the commit.
 func (c *call) erase(own string, receipt Receipt, written, erased []write, named map[string]bool) {
-	selected := c.walk(erased)
+	gone := map[string]bool{}
+	for _, w := range erased {
+		gone[w.key] = true
+	}
+	selected := c.walk(func(r Revision) bool { return gone[r.Key] }, func(r Request) bool {
+		return slices.ContainsFunc(r.Intent.Affects, func(key string) bool { return gone[key] })
+	})
 	used := append([]Source{{Request: own}}, receipt.Sources...)
 	for _, w := range written {
 		for _, s := range w.sources {
@@ -143,6 +150,11 @@ func (c *call) erase(own string, receipt Receipt, written, erased []write, named
 			ops.Fail("source_erased") // USR-ERS-5
 		}
 	}
+	c.remove(selected, named)
+}
+
+// remove removes the selected content (USR-ERS-3). `named` has the keys that get a new revision from the caller.
+func (c *call) remove(selected map[Source]bool, named map[string]bool) {
 	current := map[string]int64{}
 	for s := range selected {
 		if s.Request == "" && !named[s.Key] && c.tx.Current(s.Key) == s.Revision {
@@ -162,12 +174,9 @@ func (c *call) erase(own string, receipt Receipt, written, erased []write, named
 	}
 }
 
-// walk selects the content of USR-ERS-2. A Source names each selected revision and each selected request.
-func (c *call) walk(erased []write) map[Source]bool {
-	keys := map[string]bool{}
-	for _, w := range erased {
-		keys[w.key] = true
-	}
+// walk selects the content of USR-ERS-2. A Source names each selected revision and each selected request. `revision`
+// tells if the walk starts from a live revision, and `request` tells if it starts from a request with an intent.
+func (c *call) walk(revision func(Revision) bool, request func(Request) bool) map[Source]bool {
 	links := map[Source][]Source{} // the content that goes with each content
 	var todo []Source
 	from := func(target Source, list []Source) {
@@ -179,18 +188,15 @@ func (c *call) walk(erased []write) map[Source]bool {
 		at := Source{Key: r.Key, Revision: r.Number}
 		links[at] = append(links[at], Source{Request: r.Request}) // step 3
 		from(at, r.Sources)
-		if keys[r.Key] {
+		if revision(r) {
 			todo = append(todo, at)
 		}
 	}, func(r Request) {
 		at := Source{Request: r.Key}
 		if r.Intent != nil {
 			from(at, r.Intent.Sources)
-			for _, key := range r.Intent.Affects {
-				if keys[key] {
-					todo = append(todo, at)
-					break
-				}
+			if request(r) {
+				todo = append(todo, at)
 			}
 		}
 		if r.Receipt != nil {

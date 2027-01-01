@@ -6,7 +6,7 @@ State: normative. Prefix: `USR`. Profile: `aavanam/user-store/v1`.
 
 This document defines the user store profile `aavanam/user-store/v1`. A user store keeps the changed records of one user of an application, for example a preference or a task. It is not a knowledge store (constitution, "The user store"). It has typed records with revisions, requests with an intent and a receipt, one writer at a time, and an erase of one key.
 
-The application owns the meaning of a type, the decision of a change, the access control and the deletion policy. The backup file, the restore and the form for a server database are outside this version of the document. The topic `SEA` gives the sealed form, which encrypts the content at rest. No implementation has the sealed form yet.
+The application owns the meaning of a type, the decision of a change, the access control and the deletion policy. The topic `BAK` gives the canonical body of a backup and the rules of a restore. The topic `SEA` gives the sealed form, which encrypts the content at rest. No implementation has the sealed form yet. The backup file, its cipher and the form for a server database are outside this version of the document.
 
 The profile is experimental ([COMPATIBILITY.md](../COMPATIBILITY.md)).
 
@@ -22,6 +22,7 @@ The profile is experimental ([COMPATIBILITY.md](../COMPATIBILITY.md)).
 | `CMT` | The commit of a decision |
 | `ERS` | The erase |
 | `WRT` | The writer role |
+| `BAK` | The body of a backup, the erase list and the restore |
 | `SEA` | The sealed form: the encryption of the content at rest |
 
 ## Clauses
@@ -51,6 +52,10 @@ The reason table of the profile:
 | `writer_busy` | `incompatible` | A different grant has the writer role (USR-WRT-2) |
 | `writer_lost` | `incompatible` | The grant of the call does not have the writer role (USR-WRT-3 to USR-WRT-5) |
 | `repeated_key` | `failed` | A commit names one key more than one time in `writes` and `erases` (USR-CMT-3) |
+| `store_not_empty` | `incompatible` | The store of a restore is not a new store (USR-BAK-7) |
+| `store_mismatch` | `incompatible` | The body or an erase entry has the ID of a different store (USR-BAK-7) |
+| `backup_too_large` | `failed` | The body of a backup is larger than the limit (USR-BAK-4) |
+| `backup_invalid` | `failed` | The body of a backup does not agree with its form (USR-BAK-5) |
 
 **USR-PRF-3.** A user store has the operations of the operation table of this clause. The table has the form of the operation table of document 03.
 
@@ -102,9 +107,9 @@ The store does not check the input of such a call. Thus an input that is not val
 
 ### The store identity, the generation and the sequence
 
-**USR-ID-1.** `store_id` is a string that the store makes at random when the application creates it. Two stores do not have the same `store_id`. It does not change.
+**USR-ID-1.** `store_id` is a string that the store makes at random when the application creates it. Two stores do not have the same `store_id`, except a store and its restored copies. Only a restore changes it: the store gets the ID of the backup (USR-BAK-8).
 
-**USR-ID-2.** `generation` is an object with the fields `number` and `id`. A new store has the number 1 and a random `id`. No operation of this version changes the generation. A restore of a backup makes a new generation. The rules of a restore are not a part of this version of the document.
+**USR-ID-2.** `generation` is an object with the fields `number` and `id`. A new store has the number 1 and a random `id`. No operation of this version changes the generation. A restore of a backup makes a new generation (USR-BAK-8).
 
 **USR-ID-3.** `sequence` is an integer. A new store has the sequence 0. Each `user_intent`, `user_commit` and `user_ack` that changes the store increases it by 1. A refusal, a read, an identical retry, `user_acquire` and `user_release` do not change it.
 
@@ -126,7 +131,7 @@ The store does not check the input of such a call. Thus an input that is not val
 
 A revision with the state `erased` has only the fields `key`, `revision` and `state`. The store does not interpret a type or a value.
 
-**USR-REC-2.** The first revision of a key has the number 1. Each new revision has the number of the current revision plus 1. The current revision of a key is the revision with the highest number. A write makes a new revision also if the value is the same. It does not change an earlier revision. An earlier revision stays readable until an erase removes its value.
+**USR-REC-2.** The first revision of a key has the number 1. Each new revision has the number of the current revision plus 1. There is one exception: a restore can make an erased revision with a higher number (USR-BAK-8), and the key then has no revision with the numbers between. The current revision of a key is the revision with the highest number. A write makes a new revision also if the value is the same. It does not change an earlier revision. An earlier revision stays readable until an erase removes its value.
 
 **USR-REC-3.** The request of `user_get` has the field `reads`, a list with one or more objects. Each object has the field `key` and the optional field `revision`, an integer of 1 or more. With no `revision`, the object names the current revision. The operation needs no writer role.
 
@@ -288,9 +293,9 @@ Thus an intent for an erase does not have the key in `affects`, and its input co
 
 **USR-ERS-6.** After an erase, no operation gives an erased content, and no operation gives a substitute for it. A read gives `record_erased` or `request_erased`, or the state `erased`. If an application must calculate a result again and needs an erased content, this shows that the content is not available.
 
-**USR-ERS-7.** Each entry of `erases` of a committed request makes one erase entry with the fields `key`, `revision`, `sequence` and `generation`. `revision` is the number of the new revision. It shows that no revision of the key up to this number has a value. An erase entry has no value and no digest of a value. A later erase does not remove it.
+**USR-ERS-7.** Each entry of `erases` of a committed request makes one erase entry with the fields `key`, `revision`, `sequence` and `generation`. `revision` is the number of the new revision. It shows that no revision of the key up to this number has a value. An erase entry has no value and no digest of a value. A later erase does not remove it, and a restore keeps it. An entry keeps the sequence and the generation of its commit.
 
-**USR-ERS-8.** The request of `user_erases` can have the fields `after`, an integer of 0 or more, and `limit`, an integer of 1 or more. The result has one item for each erase entry, in the ascending order of `sequence` and then of the position in `erases`. With `after`, only an entry with a higher sequence has an item. `limit` has the rule of USR-REC-5, with one addition: the result also has the other entries of its last sequence. If no entry then stays outside the result, the status is `ok`. Thus an application can use the last sequence of a result as the next `after`, and it misses no entry. The operation needs no writer role.
+**USR-ERS-8.** The request of `user_erases` can have the fields `after`, an integer of 0 or more, and `limit`, an integer of 1 or more. The result has one item for each erase entry, in the ascending order of `sequence` and then of the position in `erases`. After a restore, entries of different commits can have the same sequence. USR-BAK-8 then gives their order. With `after`, only an entry with a higher sequence has an item. `limit` has the rule of USR-REC-5, with one addition: the result also has the other entries of its last sequence. If no entry then stays outside the result, the status is `ok`. Thus an application can use the last sequence of a result as the next `after`, and it misses no entry. The operation needs no writer role.
 
 **USR-ERS-9.** A key and a request key stay in the store after an erase. An application MUST NOT put a personal value in a key or in a request key. An erase removes the content from the results of the store. It does not reach a copy outside the store, for example an earlier backup, and it does not reach storage that a database did not use again (constitution, "Revisions and the erase of a user store").
 
@@ -313,6 +318,77 @@ Thus an intent for an erase does not have the key in `affects`, and its input co
 A new `user_acquire` with no grant does not take the role from a grant. After the event, the grant does not get the role again. An operation that finds the end of a life records it, also if the operation gives `writer_lost`. Thus a clock that goes back does not give the role back. If an operation of the writer role finds that the store clock is before the start of a life, the life starts again at the present time. Thus a clock that goes back makes a life longer by one `life` at most from this operation.
 
 **USR-WRT-6.** The operations with no grant are `user_info`, `user_intent` without the field `grant`, `user_get`, `user_list`, `user_request`, `user_requests` and `user_erases`. Each of them uses one state of the store, or one transaction for `user_intent`. A holder of the role does not stop them.
+
+### The backup and the restore
+
+**USR-BAK-1.** The names `user_export` and `user_restore` are reserved for the export and the restore of an encrypted backup file. This version does not have these operations: a user store gives `unsupported_operation` for them (USR-PRF-4). The clauses of this topic give the body of the file, the input of a restore and its effect, so that each implementation has the same rules. An implementation can have them as internal functions. It MUST NOT give a body in plain form to an application, to a file or to a log.
+
+**USR-BAK-2.** The body of a backup is the state of one user store. It has no grant, no time and no key. The body is a list of lines in this order:
+
+1. One head line.
+2. One line for each revision, with the fields of USR-REC-1. The order is the ascending order of the UTF-8 bytes of the key, and then of the number.
+3. One line for each request, with the fields of USR-REQ-5. The order is the ascending order of the UTF-8 bytes of the request key.
+4. One line for each erase entry, with the fields of USR-ERS-7, in the order of `user_erases`.
+
+The head line has these fields:
+
+| Field | Value |
+|---|---|
+| `format` | `aavanam-user-backup-body/v1` |
+| `store_id`, `generation`, `sequence` | The values of the store (USR-ID-1 to USR-ID-3) |
+| `last_number` | The number of the last intent, or 0 (USR-ID-4) |
+| `revisions`, `requests`, `erases` | The number of the lines of each group |
+
+**USR-BAK-3.** Each line is one JSON object in the encoding of RFC 8785, in UTF-8, with one line feed (U+000A) after it. Nothing is before the first line, between the lines or after the last line feed. Bytes are a base64 text (USR-PRF-7). A field with the value null is in the line. The entries of a set are in the ascending order of the bytes of their own encoding. The other lists keep their order. Thus each implementation writes the same bytes for one state. An export reads one state of the store and does not change it.
+
+**USR-BAK-4.** A body has 268435456 bytes (256 MiB) at most. For a larger body, an export and a restore give `backup_too_large`. A store with a larger body has no backup. An application that needs a backup keeps its store below this limit.
+
+**USR-BAK-5.** A restore MUST check the body before it changes the store. If one of these statements is not true, the reason is `backup_invalid`:
+
+1. The bytes have the form of USR-BAK-2 and USR-BAK-3, with the order and the counts. No two lines name the same revision, the same request or the same erase entry.
+2. The number of the generation and the sequence are 9007199254740990 at most.
+3. The numbers of the intents are the integers from 1 to `last_number`, each one time.
+4. The fields of a request agree with its state (USR-REQ-1). A request that is not erased has a number if it has an intent, and null if it has none.
+5. The first revision of a key has the number 1, and each next one has the number of the revision before it plus 1. A revision with a different number is erased, and an erase entry names it.
+6. The request of each live revision is in the body, and it is not `open`.
+7. Each source of a live revision and of a request is in the body and is not erased.
+8. For each key with an erase entry, the body has the revision of the highest entry, and the key has no live revision up to this number. A lower entry can name a number that the key does not have, because a restore can add more than one entry of a key. The sequence of each entry and the number of its generation are not above the values of the head line.
+
+**USR-BAK-6.** A restore has these inputs next to the body. Each one is required. The form of USR-PRF-7 applies, and an absent field gives `field_count`.
+
+| Field | Value |
+|---|---|
+| `expected_store_id` | The ID of the store that the application wants to restore, a string with one or more characters |
+| `erase_list` | A list of erase entries. Each one has the field `store_id` and the fields of USR-ERS-7 |
+| `newest_generation` | The highest number of a generation that the application knows for the store, an integer of 0 or more |
+
+An empty `erase_list` is the statement of the application that no erase occurred after the backup. The value 0 for `newest_generation` is its statement that it knows no number. The store cannot check these two statements. In the list, `revision`, `sequence` and the number of the generation are integers of 1 or more. The sequence, the number of the generation and `newest_generation` are 9007199254740990 at most, so that a higher number is possible.
+
+**USR-BAK-7.** A restore makes these checks in this order, and the first fault gives the one reason. Nothing changes after a fault.
+
+1. The form of the inputs (USR-PRF-7).
+2. The store is new: its sequence is 0 and no grant has the writer role. If not: `store_not_empty`.
+3. The size of the body: `backup_too_large`.
+4. The body: `backup_invalid` (USR-BAK-5).
+5. The `store_id` of the body is `expected_store_id`, and each entry of `erase_list` has the same `store_id`. If not: `store_mismatch`.
+
+**USR-BAK-8.** The restore then does these steps in one transaction. The order of `erase_list` and a repeated entry change nothing in the result.
+
+1. Write the content of the body, with its `store_id` and its `last_number`.
+2. For each key of `erase_list`, find `e`, the highest revision of its entries in the list. If the body has an erase entry of this key with the revision `e` or a higher one, this key needs no more erase. The store made that erase before the backup.
+3. For each other key of `erase_list`, select each live revision of the key up to `e`. Also select each request with the key in `affects`, except a request that wrote a revision of this key above `e`.
+4. Do steps 3 to 5 of USR-ERS-2 from this selection, and then USR-ERS-3.
+5. If the current revision of a key of step 3 is below `e`, the key gets the revision `e` with the state `erased`. Thus the next write gets the number `e` plus 1.
+6. If step 4 selected the current revision of a key and step 5 made no revision of this key, the key gets a new revision with the state `erased`, as USR-ERS-4 says.
+7. Add each entry of `erase_list` that the body does not have with the same `key`, `revision`, `sequence` and `generation`. An added entry comes after the entries of the body with the same sequence. Two added entries with the same sequence have the ascending order of the number of the generation, then of the UTF-8 bytes of its `id`, then of the UTF-8 bytes of the key, and then of the revision.
+8. Make a new generation. Its `id` is new and random. Its number is 1 more than the highest number of the head line, of the entries of `erase_list` and of `newest_generation`.
+9. Set `sequence` to 1 more than the highest sequence of the head line and of the entries of `erase_list`. Thus `user_erases` with an earlier `after` misses no later entry.
+
+A later revision of an erased key stays, if step 4 does not select it through its sources. The store after a restore has no grant.
+
+**USR-BAK-9.** An entry applies from each generation of the store. An earlier restore with an incomplete list can give a store in which a new value has the same revision as a missing entry, or a lower one. A later restore with the entry erases this new value. Thus a value can be lost. The other choice could bring an erased value back. An application prevents this loss with a complete list at each restore.
+
+**USR-BAK-10.** The application keeps the erase entries outside the store. It reads them with `user_erases`, and it keeps the last sequence together with the entries. After a stop between an erase and the save, `user_erases` with this sequence as `after` gives the entry again. If the device is lost before the save, a restore of an older backup can give the erased value back, and no rule of the store can prevent it. An application can thus tell the user that a deletion is complete only after the save.
 
 ### The sealed form
 
