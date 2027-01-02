@@ -190,7 +190,7 @@ class StoreTest(unittest.TestCase):
             db.close()
             store = Store(path)
             table = ['aavanam/data/v1', 'aavanam/export/v1', 'aavanam/lexical/v1', 'aavanam/locks/v1', 'aavanam/text/v1']
-            self.assertEqual(store.context_of({'context': 'ctx:old'})[2], table)  # each capability (CTX-PRJ-1, CTX-PRJ-2)
+            self.assertEqual(store.context_of({'context': 'ctx:old'})[2], table)  # each capability of CTX-PRJ-1, other than that of MIG-VER-6
             store.close()
 
     def test_exported_number_round_trip(self):

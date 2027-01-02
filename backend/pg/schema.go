@@ -229,12 +229,22 @@ CREATE TRIGGER inserts_only BEFORE UPDATE OR DELETE ON conditional_candidates FO
 CREATE TABLE required_heads (collection bytea NOT NULL, name bytea NOT NULL);
 CREATE UNIQUE INDEX required_heads_key ON required_heads ((sha256(collection)), (sha256(name)));
 CREATE TRIGGER inserts_only BEFORE UPDATE OR DELETE ON required_heads FOR EACH STATEMENT EXECUTE FUNCTION aavanam_inserts_only();
+`, `
+-- word_tokens: the set of the word tokens of a text payload under the word rule aavanam/text/v2 (CRD-TXT-13), as
+-- a bit set. Null tells that the two word rules give the same words, so the row of ` + "`text_tokens`" + ` is also the row
+-- of this rule. A digest with no row is not in the index, and a search scans its bytes. The first search of such a
+-- digest with this rule writes the row, so this change reads no payload (MIG-STG-4).
+CREATE TABLE word_tokens (
+    digest bytea PRIMARY KEY CHECK (octet_length(digest) = 32),
+    bits bytea
+);
+ALTER TABLE word_tokens ALTER COLUMN bits SET STORAGE MAIN;
 `}
 
 // tables has each table of the schema that has rows of a store, for the reset of the conformance driver.
 // The one row of `removal_epoch` stays: a reset does not make the epoch go back.
 var tables = []string{"objects", "edges", "payloads", "deferred", "candidates", "heads", "publications", "gates", "sections",
-	"collection_locks", "contexts", "closures", "text_tokens", "table_heads", "table_rows", "producer_objects",
+	"collection_locks", "contexts", "closures", "text_tokens", "word_tokens", "table_heads", "table_rows", "producer_objects",
 	"producer_entries", "producer_removals", "removals", "conditional_candidates", "required_heads"}
 
 // migrationLock is the key of the advisory lock that one migration run has.

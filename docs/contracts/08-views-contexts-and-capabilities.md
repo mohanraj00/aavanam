@@ -75,6 +75,9 @@ A `put`, a `publish`, an `import` (BUN-UPD-3) and a `gc_collect` (LIF-GC-5) do n
 | `aavanam/locks/v1` | `execution_inputs`, `build_inputs` |
 | `aavanam/export/v1` | `export` |
 | `aavanam/text/v1` | `search_text` |
+| `aavanam/text/v2` | `search_text` |
+
+The field `word_rule` of a `search_text` request gives the one capability that the request needs (CRD-TXT-8 step 5). A minor version of the base profile before 27 does not have `aavanam/text/v2`.
 
 **CTX-PRJ-2.** The request of `open_context` can have the field `capabilities`, a set of capability names (KND-SCH-5). If the request has no `capabilities`, the context has each capability of the table. If the request has `capabilities`, the context is a projected context. It has only the capabilities of the request. An empty list gives a projected context with no capability.
 

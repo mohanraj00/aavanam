@@ -167,6 +167,24 @@ Minor version 26 adds the optional request field `expected_heads` of `create_can
 
 CAUTION: Stop each program of an earlier release that writes to the store before you declare required names. Such a program does not know the declaration, so it can publish a candidate without the condition.
 
+### Minor version 27 adds a second word rule of `search_text`
+
+Minor version 27 adds the optional field `word_rule` of `search_text`, the word rule `aavanam/text/v2` and the capability with that name (CRD-TXT-10 to CRD-TXT-13, MIG-VER-6). With this rule, a quote, a dash or a space outside ASCII is a separator, so the query `boat` finds `“boat”`. This is a compatible addition for 1.x. These are the reasons:
+
+- The field is optional. A request without it uses `aavanam/text/v1` and keeps its items. No vector outcome of an earlier release changes.
+- A store of an earlier minor version gives `failed` with `unknown_field` for the field. The network read binding reports support through `profile_minor` in `/v1/about`.
+- A read context that an earlier release opened does not have the new capability. A request with the new rule gives `capability_unavailable` in it. Open a new context. A request of `open_context` with a list in `capabilities` must name `aavanam/text/v2` to use the rule.
+- A context with no list in `capabilities` has one more capability than in an earlier minor version.
+- The descriptors, the payloads, the offsets and the bundle forms do not change. An export and an import are not necessary.
+
+The upgrade of the index occurs by itself:
+
+- PostgreSQL: a schema change adds the empty table `word_tokens`. It reads no payload. The first search with the new rule scans the payloads that the table does not have, and then adds their rows. Thus this first search takes more time. After the schema change, a server of an earlier release does not start on the database.
+- Device store: the first import, or the first search with the new rule on the device store, adds two tables to `device.sqlite`. A search through the local output store, or in read-only mode, adds no rows. It scans each payload of an earlier import that the index does not have (DEV-FTS-8). A reader of an earlier release can read the file, because it does not read the new tables.
+- Browser module: the open adds two tables. An import adds their rows. The search scans each payload of an earlier import.
+
+The rule `aavanam/text/v2` folds only `A` to `Z`, as `aavanam/text/v1`. It does not normalize text, and it does not find the words of continuous text, for example Chinese, Japanese or Thai text (CRD-TXT-11).
+
 ## The bundle forms
 
 Status: stable. Identities: `aavanam-bundle/v1` for the full form and the delta form, and `aavanam-bundle-raw/v1` for the raw form (document 11).
@@ -242,7 +260,7 @@ The evidence:
 - CI runs each vector on the device store of `reference/`, with the vectors of `reference/conformance/passing.txt` (`make check-device`). The vectors of `devices` import bundles into the two files and read them. The vectors `migration/device-delta-import-ok.json` and `migration/device-read-ok.json` open the two files of release 0.6.0 and read them.
 - The vector `migration/device-read-only-refused.json` checks reads and the import refusal in read-only mode on the files of release 0.6.0. The other read-only vectors in `migration` check all other refusals in BUN-RO-3 and the check order in STS-MAL-5. The Go tests of `reference/device` and `reference/internal/devicetest` also check the tables, the column types and the file bytes.
 
-Compatible additions: a later version of the layout can add a table or a `meta` row. The three `meta` rows of the trust state of signed bundles are such an addition (SGN-DEV-1). The tables `requirement_roots` and `required_roots` of the requirement record are another one (SGN-DEV-4). A reader of an earlier version does not read them. A store of the later version opens a file of an earlier version (DEV-MIG-1, DEV-MIG-5). A reader of an earlier version reads a file of a later version, as DEV-LAY-6 states for the table `context_ends`.
+Compatible additions: a later version of the layout can add a table or a `meta` row. The three `meta` rows of the trust state of signed bundles are such an addition (SGN-DEV-1). The tables `requirement_roots` and `required_roots` of the requirement record are another one (SGN-DEV-4). A reader of an earlier version does not read them. A store of the later version opens a file of an earlier version (DEV-MIG-1, DEV-MIG-5). A reader of an earlier version reads a file of a later version, as DEV-LAY-6 states for the table `context_ends`. The tables `word_docs` and `word_index` are also such an addition (DEV-FTS-6 to DEV-FTS-10).
 
 In the device layout, the mode of BUN-RO-1 applies to both files (DEV-RO-1). The caller selects the mode at the open. Existing callers use the usual mode.
 
@@ -374,6 +392,8 @@ Release 1.3.0 adds the optional interfaces `ops.ContextSourceReader` and `ops.Se
 Release 1.4.0 adds the optional interfaces `ops.Conditions` and `ops.ConditionsTx` of a storage, for a candidate with a condition and for required names. `ops.Reader`, `ops.Tx` and `ops.Validator` do not change. A storage without the interfaces gives `unsupported` with `capability_unavailable` for a `create_candidate` with `expected_heads`. `Store.AcceptHeads` registers a validator that knows a condition. `Reader.Candidate` does not give a candidate with a condition.
 
 Release 1.4.0 adds the optional interface `ops.BlobPresence` of a storage, for `read_many`. `ops.Reader` does not change. A storage without it gives the same results, but the store then reads the payload bytes also for a request with `descriptors_only`.
+
+After release 1.4.0, `backend/core/ops` has the optional interface `ops.WordIndex` of a storage, for the word rule `aavanam/text/v2`. `ops.TextIndex` does not change. A storage without the new interface gives the same results, but a search with this rule scans the bytes of each candidate.
 
 An application that embeds the store uses only stable packages: `api.Registry` gives the operations, `pg.Open` gives the storage, and `ops.New` makes the store. `backend/pg` is the only stable storage. `backend/core/memstore` stays experimental.
 

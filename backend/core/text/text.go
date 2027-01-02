@@ -118,15 +118,18 @@ func TokensOf(data []byte) []string {
 	return out
 }
 
-// IsQuery checks a query of CRD-TXT-8: 1 to 1024 Unicode scalar values, with 1 to 32 words.
-func IsQuery(v jsontext.Value) bool {
+// IsQuery checks a query with the word rule `aavanam/text/v1` (CRD-TXT-8, IDX-SRC-8).
+func IsQuery(v jsontext.Value) bool { return isQuery(ops.TextV1, v) }
+
+// isQuery checks a query of CRD-TXT-8: 1 to 1024 Unicode scalar values, with 1 to 32 words of the word rule.
+func isQuery(rule string, v jsontext.Value) bool {
 	if v.Kind != jsontext.String || !utf8.ValidString(v.Str) { // no surrogate code point
 		return false
 	}
 	if n := utf8.RuneCountInString(v.Str); n < 1 || n > 1024 {
 		return false
 	}
-	n := len(Words([]byte(v.Str)))
+	n := len(WordsOf(rule, []byte(v.Str)))
 	return 1 <= n && n <= 32
 }
 
@@ -177,19 +180,35 @@ func Index(tx ops.Tx, desc jsontext.Value, digest string, data []byte) {
 	if !ok {
 		return
 	}
-	// A second PutTextTokens call for one digest has no effect, so the indexer does not read the index first.
+	// A second call of `put` for one digest has no effect, so the indexer does not read the index first.
 	if payload, ok := textPayload(desc); ok && payload.Digest == digest {
-		index.PutTextTokens(digest, TokensOf(data))
+		entryOf(data).put(index, digest)
 	}
+}
+
+// candidatesOf returns the index of a storage for a word rule, if the storage has one (CRD-TXT-13).
+func candidatesOf(s ops.Session, rule string) (func(tokens, digests []string) (candidates, unindexed []string), bool) {
+	if rule == ops.TextV2 {
+		if index, ok := s.(ops.WordIndex); ok {
+			return index.WordCandidates, true
+		}
+		return nil, false
+	}
+	if index, ok := s.(ops.TextIndex); ok {
+		return index.TextCandidates, true
+	}
+	return nil, false
 }
 
 // SearchText is the operation `search_text` of document 20.
 func SearchText(c *ops.Call) envelope.Envelope {
-	c.Strict([]ops.Field{ops.Req("context", ops.IsStr), ops.Req("query", IsQuery), ops.Opt("offset", ops.IsCount(0)),
-		ops.Opt("limit", ops.IsCount(1)), ops.Opt("filter", filter.IsFilter)}, nil, nil) // CRD-TXT-8 steps 1 to 3
+	rule := ruleOf(c.Request) // CRD-TXT-10
+	query := func(v jsontext.Value) bool { return isQuery(rule, v) }
+	c.Strict([]ops.Field{ops.Req("context", ops.IsStr), ops.Req("query", query), ops.Opt("offset", ops.IsCount(0)),
+		ops.Opt("limit", ops.IsCount(1)), ops.Opt("filter", filter.IsFilter), ops.Opt("word_rule", isRule)}, nil, nil) // CRD-TXT-8 steps 1 to 3
 	rc := c.Context() // steps 4 and 5
 	queryValue, _ := c.Request.Get("query")
-	query := Words([]byte(queryValue.Str))
+	queryWords := WordsOf(rule, []byte(queryValue.Str))
 	// CRD-TXT-6 rule 2: the snapshot roots of the context, and the closure of each one. The call reads a
 	// closure only for an item. The closure of the only root of a context is the content of the context,
 	// so each candidate is in it.
@@ -243,10 +262,10 @@ func SearchText(c *ops.Call) envelope.Envelope {
 	candidates, refs, digests := found.candidates, found.refs, found.digests
 	// The index only selects the digests to scan (CRD-TXT-3, DEV-FTS-5). A digest that the index does not
 	// have is scanned, as with no index (DEV-OUT-3).
-	index, indexed := c.S.(ops.TextIndex)
+	index, indexed := candidatesOf(c.S, rule)
 	possible, unindexed := map[string]bool{}, map[string]bool{}
 	if indexed && len(digests) > 0 {
-		can, not := index.TextCandidates(Tokens(query), digests)
+		can, not := index(Tokens(queryWords), digests)
 		for _, digest := range can {
 			possible[digest] = true
 		}
@@ -280,7 +299,7 @@ func SearchText(c *ops.Call) envelope.Envelope {
 			n++
 		}
 		blobs := c.Blobs(group)
-		fill := map[string][]string{}
+		fill := map[string]entry{}
 		for _, x := range read[:n] {
 			data, ok := blobs[x.digest]
 			if ok {
@@ -293,12 +312,12 @@ func SearchText(c *ops.Call) envelope.Envelope {
 			if indexed && !unindexed[x.digest] && !possible[x.digest] {
 				continue // a member with a deferred record whose checks pass, and that the index skips
 			}
-			words := Words(data)
+			words := WordsOf(rule, data)
 			if fillIndex && unindexed[x.digest] && !filled[x.digest] {
-				fill[x.digest], filled[x.digest] = Tokens(words), true
+				fill[x.digest], filled[x.digest] = entryOf(data), true
 			}
 			var in []string
-			for m, match := range Matches(words, query) {
+			for m, match := range Matches(words, queryWords) {
 				if m == 0 {
 					in = inSnapshots(x.ref)
 				}
@@ -454,7 +473,7 @@ func filterTextMatches(c *ops.Call, flt jsontext.Value, matches []textMatch, mem
 // textFillDigests is the largest number of digests in one token fill transaction.
 const textFillDigests = 512
 
-func fillTextTokens(session ops.Session, fill map[string][]string) {
+func fillTextTokens(session ops.Session, fill map[string]entry) {
 	limit := textFillDigests
 	// A test session can use a smaller limit.
 	if test, ok := session.(interface{ TextFillDigestLimit() int }); ok {
@@ -472,7 +491,7 @@ func fillTextTokens(session ops.Session, fill map[string][]string) {
 				// Take the same digest locks as a write before the first token write.
 				tx.LockDigests(chunk)
 				for _, digest := range chunk {
-					w.PutTextTokens(digest, fill[digest])
+					fill[digest].put(w, digest)
 				}
 			}
 		})

@@ -366,7 +366,7 @@ type ContextSourceReader interface {
 }
 
 // TextIndex is an optional part of a Tx and of a Reader: an index of the words of text payloads
-// (CRD-TXT-3). The index gives candidates only. The matches always come from the bytes.
+// (CRD-TXT-3). It uses the words of the rule `aavanam/text/v1`. The index gives candidates only. The matches always come from the bytes.
 //
 // The store has the bytes of each digest that the index has: PutTextTokens comes only with the bytes, and
 // DeleteBlobs removes the tokens of a digest with its bytes.
@@ -380,6 +380,21 @@ type TextIndex interface {
 	TextCandidates(tokens, digests []string) (candidates, unindexed []string)
 	// TextIndexed tells if the index has the tokens of the digest.
 	TextIndexed(digest string) bool
+}
+
+// WordIndex is an optional part of a storage that has a TextIndex: the index for the words of the rule
+// `aavanam/text/v2` (CRD-TXT-13). A storage without it gives the same items, and a search with this rule scans the
+// bytes of each candidate.
+type WordIndex interface {
+	TextIndex
+	// PutWordTokens is PutTextTokens for this rule. If `same` is true, the tokens of PutTextTokens are also the
+	// tokens of this rule, and `tokens` is not used. Then the index has the digest under this rule only if it also
+	// has it under `aavanam/text/v1`.
+	PutWordTokens(digest string, tokens []string, same bool)
+	// WordCandidates is TextCandidates for this rule.
+	WordCandidates(tokens, digests []string) (candidates, unindexed []string)
+	// WordIndexed is TextIndexed for this rule.
+	WordIndexed(digest string) bool
 }
 
 // ImportLog is an optional part of a Tx of a device store: the record of each `ok` import (DEV-UPD-2). The

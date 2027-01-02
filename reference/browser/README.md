@@ -20,7 +20,7 @@ The folder also has a user store of document 28, the profile `aavanam/user-store
 
 The file `passing.txt` names the conformance vectors that the reader passes. The browser job of CI runs them in headless Chrome. Each listed vector has a step on the device store or on the user store.
 
-The vectors `migration/device-read-only-*` and `migration/output-read-only-*` are not in the list. Each one opens a device store from the stored form of an earlier release, the two SQLite files of DEV-LAY-1, in read-only mode (DEV-RO-1). The reader has no such stored form, so its driver gives `restored: false` for `restore`, and the store cannot get to read-only mode.
+The vectors `migration/device-read-only-*` and `migration/output-read-only-*` are not in the list. Each one opens a device store from the stored form of an earlier release, the two SQLite files of DEV-LAY-1, in read-only mode (DEV-RO-1). The reader has no such stored form, so its driver gives `restored: false` for `restore`, and the store cannot get to read-only mode. The vector `migration/device-search-word-rule` is also not in the list, because it needs a read context that the earlier release opened (MIG-VER-6).
 
 The guide [docs/how-to/read-in-a-browser.md](../../docs/how-to/read-in-a-browser.md) gives the procedure. The size and speed note is in [bench/README.md](bench/README.md).
 

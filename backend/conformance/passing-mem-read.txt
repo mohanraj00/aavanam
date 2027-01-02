@@ -1,5 +1,7 @@
 # The conformance vectors that pass on the backend with the storage in memory, for the read operations, the text search and the transfer, one ID for each line.
 # The run `make check-backend-mem` fails if a listed vector fails. It prints each vector that passes and is not in a list.
+# The vector migration/store-search-word-rule is not in the list. It needs a read context that an earlier release opened (MIG-VER-6),
+# and the storage in memory has no stored form of an earlier release.
 acceptance/composed
 acceptance/emitter-handbook
 acceptance/emitter-specification
@@ -435,6 +437,7 @@ migration/device-read-only-open-context-refused
 migration/device-read-only-refused
 migration/device-read-only-role-first-refused
 migration/device-read-only-rotate-statement-keys-refused
+migration/device-search-word-rule
 migration/device-usual-activate-set-ok
 migration/device-usual-build-inputs-ok
 migration/device-usual-close-context-ok
@@ -566,6 +569,22 @@ reads/search-query-type
 reads/search-query-words
 reads/search-raw-bytes-ok
 reads/search-read-ok
+reads/search-rule-apostrophe-ok
+reads/search-rule-bytes-ok
+reads/search-rule-capability-v1
+reads/search-rule-capability-v2
+reads/search-rule-device-ok
+reads/search-rule-filter-ok
+reads/search-rule-letters-ok
+reads/search-rule-list-ok
+reads/search-rule-marks-ok
+reads/search-rule-phrase-ok
+reads/search-rule-query-limit
+reads/search-rule-query-words
+reads/search-rule-quotes-ok
+reads/search-rule-type
+reads/search-rule-unassigned-ok
+reads/search-rule-unknown
 reads/search-serving-evidence
 reads/search-snapshots-ok
 reads/search-unknown-field

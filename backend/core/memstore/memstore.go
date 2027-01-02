@@ -61,6 +61,7 @@ type state struct {
 	trust       map[string]string      // the trust state of a device store, by its part (SGN-KEY-1)
 	requires    map[string]requirement // the requirement record of a device store: the entry of each statement digest (SGN-SET-5)
 	tokens      map[string][]uint64    // derived: the different word tokens of a text digest, in ascending order
+	words       map[string]*[]uint64   // derived: the same for aavanam/text/v2. Nil is a digest with the words of `tokens`
 	tables      map[string]*table      // derived: the columns and the rows of a table digest
 }
 
@@ -78,7 +79,7 @@ func newState() *state {
 		conditional: map[string]ops.ConditionalCandidate{}, required: map[string]map[string]struct{}{},
 		candidates: map[string]ops.Candidate{}, published: map[string]struct{}{}, contexts: map[string]ops.ContextRecord{},
 		members: map[string]map[string]struct{}{}, producer: map[producerKey][]byte{}, removals: map[string][]ops.Removal{},
-		entries: map[logKey][]ops.Entry{}, tokens: map[string][]uint64{}, tables: map[string]*table{}, trust: map[string]string{},
+		entries: map[logKey][]ops.Entry{}, tokens: map[string][]uint64{}, words: map[string]*[]uint64{}, tables: map[string]*table{}, trust: map[string]string{},
 		requires: map[string]requirement{},
 	}
 }
@@ -431,6 +432,7 @@ func (t tx) DeleteBlobs(digests []string) {
 	for _, digest := range digests {
 		remove(t.undo, t.st.blobs, digest)
 		remove(t.undo, t.st.tokens, digest)
+		remove(t.undo, t.st.words, digest)
 		remove(t.undo, t.st.tables, digest)
 	}
 }
@@ -537,12 +539,30 @@ func (t tx) PutTextTokens(digest string, tokens []string) {
 	if t.TextIndexed(digest) {
 		return
 	}
+	change(t.undo, t.st.tokens, digest, tokenSet(tokens))
+}
+
+// PutWordTokens records the different tokens of a digest under `aavanam/text/v2` (ops.WordIndex).
+func (t tx) PutWordTokens(digest string, tokens []string, same bool) {
+	if _, ok := t.wordsOf(digest); ok {
+		return
+	}
+	var set *[]uint64
+	if !same {
+		values := tokenSet(tokens)
+		set = &values
+	}
+	change(t.undo, t.st.words, digest, set)
+}
+
+// tokenSet returns the different values of the tokens, in ascending order.
+func tokenSet(tokens []string) []uint64 {
 	set := make([]uint64, 0, len(tokens))
 	for _, token := range tokens {
 		set = append(set, tokenValue(token))
 	}
 	slices.Sort(set)
-	change(t.undo, t.st.tokens, digest, slices.Clip(slices.Compact(set)))
+	return slices.Clip(slices.Compact(set))
 }
 
 // PutTable records the columns and the rows of a table (ops.RowCache).
@@ -976,12 +996,49 @@ func (v view) tokensOf(digest string) ([]uint64, bool) {
 // TextCandidates gives each indexed digest of the list that has each token (ops.TextIndex). The index
 // keeps no word order, so a digest with the words in a different order is a candidate too.
 func (v view) TextCandidates(tokens, digests []string) (candidates, unindexed []string) {
+	return candidatesIn(v.tokensOf, tokens, digests)
+}
+
+// WordIndexed tells if the store, or its device store, has the tokens of a digest under `aavanam/text/v2`.
+func (v view) WordIndexed(digest string) bool {
+	_, ok := v.wordTokensOf(digest)
+	return ok
+}
+
+// WordCandidates is TextCandidates for `aavanam/text/v2` (ops.WordIndex).
+func (v view) WordCandidates(tokens, digests []string) (candidates, unindexed []string) {
+	return candidatesIn(v.wordTokensOf, tokens, digests)
+}
+
+// wordsOf returns the entry of a digest in `words`.
+func (v view) wordsOf(digest string) (*[]uint64, bool) {
+	if set, ok := v.st.words[digest]; ok {
+		return set, true
+	}
+	if d, ok := v.below(); ok {
+		return d.wordsOf(digest)
+	}
+	return nil, false
+}
+
+func (v view) wordTokensOf(digest string) ([]uint64, bool) {
+	set, ok := v.wordsOf(digest)
+	if ok && set != nil {
+		return *set, true
+	}
+	if !ok {
+		return nil, false
+	}
+	return v.tokensOf(digest)
+}
+
+func candidatesIn(tokensOf func(string) ([]uint64, bool), tokens, digests []string) (candidates, unindexed []string) {
 	want := make([]uint64, len(tokens))
 	for i, token := range tokens {
 		want[i] = tokenValue(token)
 	}
 	for _, digest := range digests {
-		set, ok := v.tokensOf(digest)
+		set, ok := tokensOf(digest)
 		if !ok {
 			unindexed = append(unindexed, digest)
 			continue
@@ -1326,6 +1383,21 @@ func (v session) TextCandidates(tokens, digests []string) (candidates, unindexed
 
 // PutTextTokens has an effect only in an update.
 func (v session) PutTextTokens(string, []string) {}
+
+func (v session) WordIndexed(digest string) bool {
+	r, done := v.read()
+	defer done()
+	return r.WordIndexed(digest)
+}
+
+func (v session) WordCandidates(tokens, digests []string) (candidates, unindexed []string) {
+	r, done := v.read()
+	defer done()
+	return r.WordCandidates(tokens, digests)
+}
+
+// PutWordTokens has an effect only in an update.
+func (v session) PutWordTokens(string, []string, bool) {}
 
 func (v session) TableHead(digest string) ([]string, int, bool) {
 	r, done := v.read()

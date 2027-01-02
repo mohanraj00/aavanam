@@ -63,7 +63,7 @@ func Storage(t *testing.T, open Open) {
 }
 
 // derivedData checks the optional parts of a storage that keep derived data: the text index
-// (ops.TextIndex) and the row cache (ops.RowCache). A storage with no such part passes.
+// (ops.TextIndex and ops.WordIndex) and the row cache (ops.RowCache). A storage with no such part passes.
 func derivedData(t *testing.T, s Backing) {
 	token := func(n int) string { return fmt.Sprintf("t%016x", uint64(n)*0x9e3779b97f4a7c15) }
 	// A column name is a string of a JSON text in UTF-8 (DAT-TBL-1). It can have U+0000.
@@ -73,7 +73,7 @@ func derivedData(t *testing.T, s Backing) {
 		tx.PutBlob(refA, []byte("one two two"))
 		tx.PutBlob(refB, []byte("three"))
 		tx.PutBlob(refC, []byte(""))
-		if index, ok := tx.(ops.TextIndex); ok {
+		if index, ok := tx.(ops.WordIndex); ok {
 			index.PutTextTokens(refA, []string{token(1), token(2), token(2)})
 			index.PutTextTokens(refA, []string{token(9)}) // a second call has no effect
 			index.PutTextTokens(refC, nil)                // bytes with no word
@@ -85,6 +85,13 @@ func derivedData(t *testing.T, s Backing) {
 			if !index.TextIndexed(refA) {
 				t.Error("an update does not read its own tokens")
 			}
+			index.PutWordTokens(refA, nil, true)                 // the words of aavanam/text/v1
+			index.PutWordTokens(refA, []string{token(8)}, false) // a second call has no effect
+			index.PutWordTokens(refB, []string{token(7), token(1)}, false)
+			index.PutWordTokens(refD, nil, true) // the index has no entry for aavanam/text/v1, so it has none here
+			if !index.WordIndexed(refA) || !index.WordIndexed(refB) {
+				t.Error("an update does not read its own word tokens")
+			}
 		}
 		if cache, ok := tx.(ops.RowCache); ok {
 			cache.PutTable(refA, []string{"key", column}, rows)
@@ -93,11 +100,16 @@ func derivedData(t *testing.T, s Backing) {
 		}
 	})
 	r := s.Session(context.Background())
-	if index, ok := r.(ops.TextIndex); ok {
+	if index, ok := r.(ops.WordIndex); ok {
 		all := []string{refA, refB, refC, refD}
+		words := false
 		check := func(name string, tokens, digests, candidates, unindexed []string) {
 			t.Helper()
-			can, not := index.TextCandidates(tokens, digests)
+			candidatesOf := index.TextCandidates
+			if words {
+				candidatesOf = index.WordCandidates
+			}
+			can, not := candidatesOf(tokens, digests)
 			sort.Strings(can)
 			sort.Strings(not)
 			if !reflect.DeepEqual(can, candidates) || !reflect.DeepEqual(not, unindexed) {
@@ -114,6 +126,15 @@ func derivedData(t *testing.T, s Backing) {
 		check("an empty list", []string{token(1)}, nil, nil, nil)
 		if !index.TextIndexed(refA) || !index.TextIndexed(refC) || index.TextIndexed(refD) {
 			t.Error("the indexed digests")
+		}
+		// The index of aavanam/text/v2 (CRD-TXT-13). refC has an entry only for aavanam/text/v1.
+		words = true
+		check("the shared entry", []string{token(2)}, all, []string{refA}, []string{refC, refD})
+		check("the own entry", []string{token(7)}, all, []string{refB}, []string{refC, refD})
+		check("a token of the other rule", []string{token(5099)}, all, nil, []string{refC, refD})
+		check("the word token of the second call", []string{token(8)}, all, nil, []string{refC, refD})
+		if !index.WordIndexed(refA) || !index.WordIndexed(refB) || index.WordIndexed(refC) || index.WordIndexed(refD) {
+			t.Error("the digests in the index of aavanam/text/v2")
 		}
 	}
 	if cache, ok := r.(ops.RowCache); ok {

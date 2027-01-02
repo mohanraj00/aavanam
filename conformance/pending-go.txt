@@ -6,3 +6,7 @@
 # after an erase (USR-SEA-10, #378). Each other Go implementation lists them.
 user/erase-cleanup
 user/erase-cleanup-lost
+
+# This vector does not apply to the backend with the storage in memory. It needs a read context that an earlier release
+# opened (MIG-VER-6), and this storage has no stored form. The backend on PostgreSQL passes it (#327).
+migration/store-search-word-rule
