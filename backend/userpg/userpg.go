@@ -12,7 +12,7 @@
 //
 // An erase removes the content from each row that this package reads (USR-ERS-3). PostgreSQL can keep the earlier bytes of
 // a row in its files until it uses the space again, in its write-ahead log and in each backup. The operator has the duties
-// of docs/how-to/back-up-and-restore.md, section "User stores". This package cannot see the end of this cleanup, so the
+// of docs/how-to/back-up-and-restore.md, section "User stores", and CleanUp does a part of them. This package cannot see the end of this cleanup, so the
 // field `cleanup` stays `pending` after the first erase of a store (USR-SEA-10).
 //
 // A name, a key and each other string of a request is in a `bytea` column, because a PostgreSQL `text` value cannot have
