@@ -463,7 +463,8 @@ class ReadServerTest(unittest.TestCase):
             'snapshot_changes': {'before': snap, 'after': snap}, 'publications': {'collection': name},
             'item_history': {'collection': name, 'logical_id': f'unit:{name}'},
             'export': {**in_context, 'roots': [snap]}, 'query_data': {**in_context, 'resources': [table], 'where': {'day': 'friday'}},
-            'stale_inputs': {**in_context, 'lock': locked['lock']}, 'semantic_search': {},
+            'stale_inputs': {**in_context, 'lock': locked['lock']}, 'stale_inputs_many': {**in_context, 'locks': [locked['lock']]},
+            'semantic_search': {},
         }
         self.assertEqual(set(calls) | {'open_context', 'close_context'}, binding()[1])
         results = {}

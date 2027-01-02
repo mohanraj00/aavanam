@@ -246,9 +246,9 @@ func TestResultLimitDeadline(t *testing.T) {
 
 func TestResultLimitDescriptionAndWrite(t *testing.T) {
 	f := newResultFixture(t, 2, 3)
-	const prefix = `{"api":"aavanam-read/v1","api_minor":4,"deadline_ms":2000,"max_body_bytes":1000,`
+	const prefix = `{"api":"aavanam-read/v1","api_minor":5,"deadline_ms":2000,"max_body_bytes":1000,`
 	suffix := `"operations":["close_context","compare","context_bundle","coverage","evidence","export","get","impact","item_history","list_items",` +
-		`"observations","open_context","publications","query_data","read","read_many","render","search","search_text","semantic_search","snapshot_changes","stale_inputs"],` +
+		`"observations","open_context","publications","query_data","read","read_many","render","search","search_text","semantic_search","snapshot_changes","stale_inputs","stale_inputs_many"],` +
 		fmt.Sprintf(`"profile":"aavanam/base/v1","profile_minor":%d,"read_many_max_descriptor_bytes":16777216,"read_many_max_payload_bytes":16777216,"read_many_max_refs":1000}`, kinds.ProfileMinor)
 	for _, tc := range []struct {
 		limit int64
@@ -465,6 +465,23 @@ func TestResultLimitReadMany(t *testing.T) {
 			if stopped := checkResultLimits(t, f, "read_many", body, full); stopped == 0 {
 				t.Errorf("the store did not stop early for %s", body)
 			}
+		}
+	}
+}
+
+// The count of stale_inputs_many is a lower bound of the result at each limit, also for a repeated lock and for an
+// item that is not `ok` (NET-LIM-3).
+func TestResultLimitStaleInputsMany(t *testing.T) {
+	f := newResultFixture(t, 1, 1)
+	locked := f.store.Call(context.Background(), jsontext.S("build_inputs"), requestJSON(t, fields{"context": f.context,
+		"inputs": []string{f.resource}, "consumer": "example/emitter", "completeness": "aavanam/closure-only/v1"}))
+	lock := text(parse(t, string(locked.JSON())), "lock")
+	absent := jsontext.Digest([]byte("no object"))
+	for _, locks := range [][]string{{lock}, {lock, absent, lock}, {absent, absent}, {lock, f.resource}} {
+		body := requestJSON(t, fields{"context": f.context, "locks": locks})
+		full := f.store.Call(context.Background(), jsontext.S("stale_inputs_many"), body)
+		if stopped := checkResultLimits(t, f, "stale_inputs_many", body, full); stopped == 0 {
+			t.Errorf("the store did not stop early for %s", body)
 		}
 	}
 }

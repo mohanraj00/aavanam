@@ -65,7 +65,7 @@ var stages = map[string]string{
 	"producer_keys": "list", "producer_logs": "list", "producer_removals": "list",
 
 	"read": "read", "get": "read", "query_data": "read", "context_bundle": "read", "evidence": "read", "coverage": "read",
-	"observations": "read", "render": "read", "compare": "read", "impact": "read", "stale_inputs": "read",
+	"observations": "read", "render": "read", "compare": "read", "impact": "read", "stale_inputs": "read", "stale_inputs_many": "read",
 	"active_set": "read", "producer_get": "read", "producer_read": "read",
 
 	"read_many": "read_many",

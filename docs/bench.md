@@ -11,6 +11,7 @@ Each number in this document and in the result files is for the machine of its r
 | `make check-bench` | `S0` on the storage in memory, on PostgreSQL if `AAVANAM_PG_DSN` is set, and on the device store. It checks the budget. CI runs it in the `backend` job |
 | `make bench-s1` | `S1` on PostgreSQL, with one client and with 16 concurrent clients. It needs `AAVANAM_PG_DSN`. CI does not run it |
 | `make bench-s2` | `S2` on PostgreSQL, with 1, 16, 100 and 1 000 concurrent clients. It needs `AAVANAM_PG_DSN`. CI does not run it |
+| `make bench-s3` | `S3` on the storage in memory and on PostgreSQL, with one client. It needs `AAVANAM_PG_DSN`. CI does not run it |
 | `cd backend && go run ./bench -help` | The flags of the backend bench |
 | `cd reference && go run ./bench -help` | The flags of the device bench |
 
@@ -186,6 +187,17 @@ cd backend && go run ./bench -shape S2 -storage mem -seed 1 -overlays 10 \
 ```
 
 The result file gives the machine, seed, actual dimensions and publication counts. The field `full_s2` is false if the dimensions differ from the declared shape. The field `request_digest` gives the digest of the build requests in their order.
+
+## Shape S3
+
+S3 has 10 000 saved plans with one `build-lock` each (#317). The flag `-plans` changes this count. One collection has 40 fee tables. The lock of plan `n` has the tables `n`, `n + 10`, `n + 20` and `n + 30`, modulo 40. The first snapshot has the first revision of each table, and the locks name these revisions. The second snapshot has a new revision of the tables 0 and 1. Thus 2 of each 10 locks have one changed input: 2 000 locks are changed and 8 000 are not changed.
+
+The bench opens a context of the second snapshot and makes two passes over all the locks, over the network read binding on the loopback address, with one client. Each pass starts with a new store object, so it has no descriptor in the cache of the store. The caches of PostgreSQL stay.
+
+- `stale_inputs_many`: 10 requests with 1 000 locks each.
+- `stale_inputs`: 10 000 requests with one lock each.
+
+The bench checks the item of each lock against the definition of the shape. A wrong item stops the bench. The time `<operation>_total` is the sum of the times of the calls of one pass. S3 has no time targets, so the bench refuses `-check`.
 
 ## The CI rule
 
@@ -631,6 +643,17 @@ An earlier job ran `fc62d7b` on a runner with a slower processor (AMD EPYC 7763 
 | `layer/export`, one call | 93.1 ms | 11.1 ms |
 | The build of the full history | 814 s | 746 s |
 | The PostgreSQL relations after the full history, with all indexes | 671 662 080 bytes | 671 670 272 bytes |
+
+## The run of `S3`
+
+The run was on 2027-01-02 (UTC), on the change that adds `stale_inputs_many` (#317). The machine was a cloud container with 4 CPUs (Intel(R) Xeon(R) Processor @ 2.10GHz) and 16 GB of memory. The client, the server and PostgreSQL 17.12 used the same CPUs. The result file is [`docs/bench/317-s3.json`](bench/317-s3.json). This is one run. Each number is for this machine only. A time is in ms.
+
+| Storage | 1 000 locks in one call, p50 / largest | 10 000 locks in 10 calls | One lock in one call, p50 / p95 | 10 000 locks in 10 000 calls |
+|---|---|---|---|---|
+| In memory | 14.8 / 19.2 | 150 | 0.186 / 0.391 | 2 099 |
+| PostgreSQL 17.12 | 30.8 / 40.7 | 317 | 1.98 / 2.71 | 20 574 |
+
+The locks of this shape share 40 tables, and the store reads each shared object one time for a request. Locks that share no input need more reads. The record does not measure such locks, large closures, a layered context or more than one client.
 
 ## Findings of the first run
 

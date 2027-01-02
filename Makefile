@@ -151,6 +151,12 @@ bench-s1:
 	cd backend && go run ./bench -shape S1 -storage pg -clients 16 -calls $(BENCH_CALLS) -max-time $(S1_MAX_TIME) \
 		-out "$(abspath $(BENCH_OUT))"
 
+# The S3 bench on the storage in memory and on PostgreSQL. It needs AAVANAM_PG_DSN and does not run in CI.
+.PHONY: bench-s3
+bench-s3: BENCH_OUT ?= $(or $(TMPDIR),/tmp)/aavanam-bench-s3.json
+bench-s3:
+	cd backend && go run ./bench -shape S3 -storage mem,pg -out "$(abspath $(BENCH_OUT))"
+
 # The S2 bench on PostgreSQL. It needs AAVANAM_PG_DSN and does not run in CI.
 S2_MAX_TIME ?= 120s
 S2_CLIENT_STEPS ?= 1,16,100,1000

@@ -11,7 +11,7 @@ import (
 // first one (CTX-CHK-3). Call.Context makes the check, except for `export`, which has two read contexts.
 var listings = map[string]bool{
 	"query_data": true, "search": true, "context_bundle": true, "evidence": true, "coverage": true, "observations": true,
-	"render": true, "impact": true, "stale_inputs": true, "list_items": true, "search_text": true, "semantic_search": true,
+	"render": true, "impact": true, "stale_inputs": true, "stale_inputs_many": true, "list_items": true, "search_text": true, "semantic_search": true,
 }
 
 // mismatch is the reason of a stored descriptor that does not agree with its reference (CTX-CHK-1).

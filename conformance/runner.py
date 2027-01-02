@@ -940,6 +940,34 @@ def read_many_problems(adapter, operation: str, request: dict, actual: dict, sto
     return problems
 
 
+def stale_many_problems(adapter, operation: str, request: dict, actual: dict, store: str) -> list[str]:
+    """A completed `stale_inputs_many` has one item for each entry of `locks`, in order, with the status, the reasons and
+    the differences that `stale_inputs` gives for the same lock (CHG-BAT-2, CHG-BAT-3)."""
+    items = actual.get('items')
+    if operation != 'stale_inputs_many' or not isinstance(items, list) or not items and actual.get('status') not in ('ok', 'partial'):
+        return []  # the operation did not complete, so it has no items
+    locks = request['locks']
+    if len(items) != len(locks):
+        return [f'stale_inputs_many gave {len(items)} items for {len(locks)} locks (CHG-BAT-2)']
+    single, problems = {}, []
+    more = {'max_refs': request['max_refs']} if 'max_refs' in request else {}
+    def plain(reasons): return [{f: r[f] for f in ('code', 'refs', 'capabilities')} for r in reasons]
+    for n, (lock, found) in enumerate(zip(locks, items)):
+        if lock not in single:
+            try:
+                one = adapter.call('stale_inputs', {'context': request['context'], 'lock': lock, **more}, store=store)
+                want = {'ref': lock, 'status': one['status'], 'reasons': plain(one['reasons'])}
+                if one['status'] == 'ok':
+                    want['closure'] = 'changed' if one['items'] else 'unchanged'
+                    want['differences'] = [{k: v for k, v in i.items() if k not in ('status', 'reasons')} for i in one['items']]
+                single[lock] = want
+            except Exception as e:  # noqa: BLE001  STS-MAL-1: no raw exception crosses the API
+                return [f'stale_inputs of {lock} gave no result: {type(e).__name__}: {e}']
+        if same({**found, 'reasons': plain(found['reasons'])}) != same(single[lock]):
+            problems.append(f'item {n} of stale_inputs_many is not the result of stale_inputs for {lock} (CHG-BAT-2, CHG-BAT-3)')
+    return problems
+
+
 def lock_problems(operation: str, request: dict, expect: dict, actual: dict, view=None) -> list[str]:
     """An ok lock result has the reference of the lock. Any other result has no lock (LCK-EXE-4, LCK-EXE-6, LCK-BLD-3, LCK-BLD-5)."""
     if operation not in LOCK_OPERATIONS or NOT_READ & set(expect['reasons']):
@@ -1233,6 +1261,7 @@ def run_vector(adapter, vid: str, vector: dict) -> list[str]:
                 problems += value_problems(operation, actual)
                 if not problems:
                     problems += read_many_problems(adapter, operation, request, actual, store)
+                    problems += stale_many_problems(adapter, operation, request, actual, store)
                 problems += revision_problems(operation, request, expect, actual)
                 problems += created_problems(operation, request, expect, actual)
                 problems += reserved_problems(operation, expect, actual, profiles)

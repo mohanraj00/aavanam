@@ -265,9 +265,9 @@ func TestDeadline(t *testing.T) {
 func TestAbout(t *testing.T) {
 	s := start(t, nil, api.Config{MaxBodyBytes: 1000, Deadline: 2 * time.Second})
 	status, kind, body := s.do("GET", "/v1/about", nil)
-	want := `{"api":"aavanam-read/v1","api_minor":4,"deadline_ms":2000,"max_body_bytes":1000,` +
+	want := `{"api":"aavanam-read/v1","api_minor":5,"deadline_ms":2000,"max_body_bytes":1000,` +
 		`"operations":["close_context","compare","context_bundle","coverage","evidence","export","get","impact","item_history","list_items",` +
-		`"observations","open_context","publications","query_data","read","read_many","render","search","search_text","snapshot_changes","stale_inputs"],` +
+		`"observations","open_context","publications","query_data","read","read_many","render","search","search_text","snapshot_changes","stale_inputs","stale_inputs_many"],` +
 		`"profile":"aavanam/base/v1","profile_minor":` + strconv.Itoa(kinds.ProfileMinor) + // kinds_test checks the constant against SPEC.md
 		`,"read_many_max_descriptor_bytes":16777216,"read_many_max_payload_bytes":16777216,"read_many_max_refs":1000}`
 	if status != 200 || kind != "application/json" || body != want {
@@ -327,7 +327,7 @@ func TestOperationOfADeclaredProfile(t *testing.T) {
 	}
 	s.store = ops.New(ops.Writer, s.mem, registry())
 	_, _, about := s.do("GET", "/v1/about", nil)
-	if strings.Contains(about, "semantic_search") || !strings.Contains(about, `"api_minor":4`) {
+	if strings.Contains(about, "semantic_search") || !strings.Contains(about, `"api_minor":5`) {
 		t.Errorf("the description of a store with no profile: %s", about)
 	}
 	s.store = ops.New(ops.Writer, s.mem, registry())

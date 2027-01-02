@@ -14,6 +14,7 @@ This document defines comparison of two contexts, change reports scoped to a sel
 | `SEL` | Selector-scoped change reports |
 | `IMP` | Declared and inferred dependents |
 | `STL` | Stale derived inputs |
+| `BAT` | Changed inputs of many locks |
 
 ## Clauses
 
@@ -88,3 +89,29 @@ Each item has status `ok` and the fields `ref`, `kind` and `change`. `ref` is X 
 **CHG-STL-7.** A result with status `ok` and no items states only that the covered closure of the lock is the same in the read context. It does not state that a derived output of the lock is correct or current (CHG-SEL-4, CHG-IMP-5, LCK-CMPL-3). `revised` states only that C has a different revision with the same kind and logical ID. It does not state that one revision is later than the other (IDN-LOG-3). The store does not read or run a payload to make the result, and the store does not change. A device store and a writer store give the same result for the same lock and a read context with the same members (BUN-CLS-3).
 
 **CHG-STL-8.** The count of the result of CHG-STL-6 is the number of its items plus the number of the entries of each `revisions` list. If the count is more than `max_refs` (CHG-STL-1), a declared bound stopped the operation. The operation does not permit `partial`, so the result has status `failed` and reason `incomplete_result`, with no items (STS-ENV-3 rule 3). The store does not give a part of the items, because a part of the list can look like a full list (CHG-STL-7). The default makes sure that each result has a bound, also for a request with no `max_refs`.
+
+### Changed inputs of many locks
+
+**CHG-BAT-1.** The request of `stale_inputs_many` has these fields. The operation is in the base profile from minor version 28.
+
+| Field | Value | Count |
+|---|---|---|
+| `context` | The identity of a read context (CTX-OPN-3) | `1` |
+| `locks` | A list of references. A reference can occur more than one time | `1..n` |
+| `max_refs` | The limit of CHG-STL-8 for each lock, an integer from 1 to 10000. The default is 10000 | `0..1` |
+| `max_total_refs` | The limit of CHG-BAT-4 for the full result, an integer from 1 to 100000. The default is 100000 | `0..1` |
+
+The request has no other field. If a field does not agree with this clause, or if `locks` is an empty list, the result has status `failed` and reason `field_type`, with no items. Then the store checks the read context (CTX-OPN-3, CTX-LIF-2). `stale_inputs_many` is a listing operation (CTX-CHK-3).
+
+**CHG-BAT-2.** If the request passes the checks of CHG-BAT-1 and the limits of CHG-BAT-4, the result has one item for each entry of `locks`, in the order of `locks`. A reference that occurs two times has two items. The field `ref` of an item is the entry. The status and the reasons of each item MUST be the status and the reasons that `stale_inputs` gives for the same `context`, `lock` and `max_refs`. This includes the outcomes of LYR-ISO-5 and LYR-ISO-6, and `failed` with `incomplete_result` for a lock above `max_refs` (CHG-STL-8). Such a lock has an outcome of its item. It does not stop the operation, and STS-ENV-3 rules 2 and 3 do not apply to it. An item that is not `ok` does not change a different item. If `stale_inputs` gives a failure of the operation as a whole for an entry (CTX-CHK-2), `stale_inputs_many` gives this failure, with no items.
+
+**CHG-BAT-3.** An `ok` item also has the fields `closure` and `differences`. `differences` has one entry for each item that `stale_inputs` gives for the lock, in the same order. An entry has the fields `ref`, `kind`, `change` and `revisions` of that item, and no `status` or `reasons`. `closure` is `unchanged` if `differences` is empty, and `changed` if it is not. These values state only what CHG-STL-7 states: `unchanged` does not state that a derived output of the lock is correct or current. An item that is not `ok` has only the fields `ref`, `status` and `reasons`. A consumer MUST NOT treat such an item as `unchanged`.
+
+**CHG-BAT-4.** `stale_inputs_many` has two limits. They are the same for each store.
+
+1. The number of entries of `locks` is 1000 or less. The store checks this limit after the checks of CHG-BAT-1 and before it reads an entry.
+2. The total count is `max_total_refs` or less. The total count is the sum of the counts of CHG-STL-8 of the `ok` items. An entry that occurs two times counts two times. The store makes the items in the order of `locks`, and it checks this limit after each item.
+
+If a request is above a limit, a declared bound stopped the operation. The result has status `failed` and reason `incomplete_result`, with no items (STS-ENV-3 rule 3). The store MUST NOT give a part of the items, and it MUST NOT give `partial` for a limit.
+
+**CHG-BAT-5.** STS-ENV-3 gives the envelope status. If each item is `ok`, the status is `ok`. If one or more items are `ok` and one or more items are not `ok`, the status is `partial` with reason `items_not_ok`. If no item is `ok`, rule 6 gives the status. A consumer with more locks than limit 1, or with a result above limit 2, sends the locks in more than one request. Each request names the same read context. Thus each part has the same comparison, also after a later publication (CTX-VIW-3).

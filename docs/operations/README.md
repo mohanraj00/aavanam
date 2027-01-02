@@ -77,6 +77,7 @@ Each operation page gives the reasons that are specific to it.
 | [`compare`](compare.md) | Compare the selected bytes of two members |
 | [`impact`](impact.md) | List the dependents of changed objects |
 | [`stale_inputs`](stale_inputs.md) | Compare the covered closure of a lock with a context |
+| [`stale_inputs_many`](stale_inputs_many.md) | Compare the covered closures of many locks with one context |
 | [`render`](render.md) | Render a document for people to read |
 
 ## Lock the inputs of a run

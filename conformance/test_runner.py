@@ -38,6 +38,7 @@ class Scripted:
         self.lock_store = lock_store  # the store that keeps a written lock; None follows BUN-IMP-7
         self.validate = None
         self.probe = None  # the lock that the runner reads next with a put (IDN-CAN-3)
+        self.locks = {}  # the same for the last stale_inputs_many (CHG-BAT-2)
         self.many = {}  # the items of the last read_many, which the runner reads next with one read each (CRD-MANY-2)
         self.damaged = []
         self.reset()
@@ -63,6 +64,8 @@ class Scripted:
                     'context': None, 'items': [{'status': 'ok', 'reasons': [], 'ref': lock}]}
         if operation == 'read' and request.get('ref') in self.many:
             return {'status': 'ok', 'items': [self.many.pop(request['ref'])]}
+        if operation == 'stale_inputs' and request.get('lock') in self.locks:
+            return self.locks.pop(request['lock'])
         self.requests.append(request)
         self.stores.append(store)
         if self.change_store:
@@ -72,6 +75,8 @@ class Scripted:
             raise result
         if operation == 'read_many' and result['items']:
             self.many = dict(zip(request['refs'], result['items']))
+        if operation == 'stale_inputs_many' and result['items']:
+            self.locks = {lock: {**i, 'items': i.get('differences', [])} for lock, i in zip(request['locks'], result['items'])}
         if isinstance(result, dict) and isinstance(result.get('lock'), str):
             self.probe = result['lock']
             if self.write_locks:
@@ -801,6 +806,8 @@ def echo(vector: dict) -> list[dict]:
             items.append(item)
         if op == 'read_many' and e['status'] == 'ok' and 'items' not in e:
             items = [{'status': 'ok', 'reasons': [], 'ref': r} for r in request['refs']]  # CRD-MANY-2: one for each entry
+        if op == 'stale_inputs_many' and e['status'] == 'ok' and 'items' not in e:
+            items = [{'status': 'ok', 'reasons': [], 'ref': r, 'closure': 'unchanged', 'differences': []} for r in request['locks']]  # CHG-BAT-2
         if op in runner.CREATE_OPERATIONS and e['status'] == 'ok':
             field, value = runner.created(op, request)
             items[0][field] = value
@@ -938,6 +945,31 @@ class ReadManyTest(unittest.TestCase):
         adapter = Scripted(*echo(vector))
         adapter.damage = None
         self.assertIn('did not damage', runner.run_vector(adapter, vid, vector)[0])
+
+
+class StaleManyTest(unittest.TestCase):
+    """The comparison of stale_inputs_many with stale_inputs (CHG-BAT-2, CHG-BAT-3)."""
+    DIFFERENCE = {'ref': REF_A, 'kind': 'artifact', 'change': 'removed'}
+    SAME = {'status': 'ok', 'reasons': [], 'ref': REF_A, 'closure': 'unchanged', 'differences': []}
+    CHANGED = {**SAME, 'closure': 'changed', 'differences': [DIFFERENCE]}
+
+    def problems(self, items, single, status='ok'):
+        adapter = Scripted(single)
+        return runner.stale_many_problems(adapter, 'stale_inputs_many', {'context': 'ctx', 'locks': [REF_A, REF_A]},
+                                          {'status': status, 'items': items}, 'writer')
+
+    def test_each_item_is_the_result_of_stale_inputs(self):
+        same = {'status': 'ok', 'reasons': [], 'items': []}
+        changed = {**same, 'items': [{'status': 'ok', 'reasons': [], **self.DIFFERENCE}]}
+        unknown = [{'code': 'unknown_ref', 'refs': [REF_A], 'capabilities': []}]
+        absent = {'status': 'not_found', 'reasons': unknown, 'items': []}
+        self.assertEqual(self.problems([self.SAME] * 2, same), [])
+        self.assertEqual(self.problems([self.CHANGED] * 2, changed), [])
+        self.assertEqual(self.problems([{'status': 'not_found', 'reasons': unknown, 'ref': REF_A}] * 2, absent, 'not_found'), [])
+        self.assertEqual(self.problems([], same, 'failed'), [])
+        for items, single in (([], same), ([self.SAME], same), ([self.SAME, self.CHANGED], same), ([self.SAME] * 2, changed),
+                              ([{**self.CHANGED, 'closure': 'unchanged'}] * 2, changed), ([self.SAME] * 2, absent)):
+            self.assertIn('CHG-BAT-2', self.problems(items, single)[0], (items, single))
 
 
 def vector_ref(vector: dict, name: str) -> str:

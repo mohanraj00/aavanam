@@ -189,6 +189,15 @@ The upgrade of the index occurs by itself:
 
 The rule `aavanam/text/v2` folds only `A` to `Z`, as `aavanam/text/v1`. It does not normalize text, and it does not find the words of continuous text, for example Chinese, Japanese or Thai text (CRD-TXT-11).
 
+### Minor version 28 adds the operation `stale_inputs_many`
+
+Minor version 28 adds the operation `stale_inputs_many` (CHG-BAT-1 to CHG-BAT-5). It gives the outcome of `stale_inputs` for each lock of a list. This is a compatible addition for 1.x. These are the reasons:
+
+- It adds one row to the operation table of document 03. It adds no kind, no field of a descriptor and no reason code. The statuses and reasons of the other operations do not change.
+- A store of an earlier minor version gives `unsupported` with `unsupported_operation` for it (STS-MAL-5). The client then sends one `stale_inputs` for each lock.
+- The operation does not change the store. Each stored form and each bundle of an earlier release stays valid, and no vector outcome of an earlier release changes.
+- The network read binding has the operation from `api_minor` 5 (NET-SCP-1). This is a compatible change of `aavanam-read/v1` (NET-VER-2).
+
 ## The bundle forms
 
 Status: stable. Identities: `aavanam-bundle/v1` for the full form and the delta form, and `aavanam-bundle-raw/v1` for the raw form (document 11).

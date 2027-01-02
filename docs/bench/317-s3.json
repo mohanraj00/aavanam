@@ -1,0 +1,93 @@
+{
+  "format": "aavanam-bench/v1",
+  "date": "2027-01-02T14:45:48Z",
+  "note": "Each value is for the machine of this run only. It is not a claim for a different machine.",
+  "machine": {
+    "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+    "cpus": 4,
+    "memory_bytes": 16868573184,
+    "os": "Linux 6.18.44-fc-v5796 amd64",
+    "go": "go1.27.5",
+    "postgresql": "17.12"
+  },
+  "shape": "S3",
+  "calls": 1000,
+  "check_factor": 3,
+  "runs": [
+    {
+      "storage": "mem",
+      "store": {
+        "locks": 10000,
+        "changed_locks": 2000,
+        "tables": 40,
+        "tables_of_each_lock": 4,
+        "revised_tables": 2,
+        "descriptors": 10204,
+        "payload_bytes": 3504,
+        "request_digest": "c7f1c5e6aed8ac9f8ad30d81a0800396871687612fd5654d24225b20e4d8cd10"
+      },
+      "measures": [
+        {
+          "name": "stale_inputs_many",
+          "clients": 1,
+          "count": 10,
+          "p50_ms": 14.779,
+          "p95_ms": 19.181,
+          "max_ms": 19.181
+        },
+        {
+          "name": "stale_inputs",
+          "clients": 1,
+          "count": 10000,
+          "p50_ms": 0.186,
+          "p95_ms": 0.391,
+          "max_ms": 6.743
+        }
+      ],
+      "times_ms": {
+        "build": 395.178,
+        "stale_inputs_many_total": 150.108,
+        "stale_inputs_total": 2099.347
+      }
+    },
+    {
+      "storage": "pg",
+      "store": {
+        "locks": 10000,
+        "changed_locks": 2000,
+        "tables": 40,
+        "tables_of_each_lock": 4,
+        "revised_tables": 2,
+        "descriptors": 10204,
+        "payload_bytes": 3504,
+        "request_digest": "c7f1c5e6aed8ac9f8ad30d81a0800396871687612fd5654d24225b20e4d8cd10"
+      },
+      "measures": [
+        {
+          "name": "stale_inputs_many",
+          "clients": 1,
+          "count": 10,
+          "p50_ms": 30.765,
+          "p95_ms": 40.712,
+          "max_ms": 40.712
+        },
+        {
+          "name": "stale_inputs",
+          "clients": 1,
+          "count": 10000,
+          "p50_ms": 1.982,
+          "p95_ms": 2.709,
+          "max_ms": 8.061
+        }
+      ],
+      "values": {
+        "pg_relations_bytes": 20520960
+      },
+      "times_ms": {
+        "build": 2487.255,
+        "stale_inputs_many_total": 316.86,
+        "stale_inputs_total": 20574.008
+      }
+    }
+  ]
+}

@@ -1,0 +1,271 @@
+{
+  "format": "aavanam-vector/v1",
+  "title": "In a layered context, a lock with a hidden object gives unknown_ref for the lock in its item",
+  "clauses": [
+    "CHG-BAT-2",
+    "LYR-ISO-1",
+    "LYR-ISO-5"
+  ],
+  "provenance": {
+    "type": "spec",
+    "note": "Derived from the cited clauses and the definition of the fixture site-handbook. One lock has a root of the layer of the context, and two locks have a root that only a different layer reaches. The base unit is a counterpart of that root, so only LYR-ISO-5 refuses the lock."
+  },
+  "profile": "aavanam/layer/v1",
+  "fixture": "site-handbook",
+  "pair": "impact/stale-many-layered-ok",
+  "steps": [
+    {
+      "operation": "put",
+      "request": {
+        "descriptors": [
+          {
+            "as": "lk",
+            "value": {
+              "descriptor_profile": "aavanam/base/v1",
+              "kind": "build-lock",
+              "inputs": [
+                {
+                  "$ref": "u-pump-n"
+                }
+              ],
+              "consumer": "sample-index",
+              "completeness": "aavanam/closure-only/v1",
+              "view": [
+                {
+                  "$ref": "base"
+                },
+                {
+                  "$ref": "layer-north"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      }
+    },
+    {
+      "operation": "put",
+      "request": {
+        "descriptors": [
+          {
+            "as": "own",
+            "value": {
+              "descriptor_profile": "aavanam/base/v1",
+              "kind": "build-lock",
+              "inputs": [
+                {
+                  "$ref": "u-fan-s"
+                }
+              ],
+              "consumer": "sample-index",
+              "completeness": "aavanam/closure-only/v1",
+              "view": [
+                {
+                  "$ref": "base"
+                },
+                {
+                  "$ref": "layer-south"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      }
+    },
+    {
+      "operation": "put",
+      "request": {
+        "descriptors": [
+          {
+            "as": "lk2",
+            "value": {
+              "descriptor_profile": "aavanam/base/v1",
+              "kind": "build-lock",
+              "inputs": [
+                {
+                  "$ref": "u-pump-n"
+                }
+              ],
+              "consumer": "sample-plan",
+              "completeness": "aavanam/closure-only/v1",
+              "view": [
+                {
+                  "$ref": "base"
+                },
+                {
+                  "$ref": "layer-north"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      }
+    },
+    {
+      "operation": "open_context",
+      "request": {
+        "roots": [
+          {
+            "$ref": "base"
+          }
+        ],
+        "layer": {
+          "ref": {
+            "$ref": "layer-south"
+          },
+          "scope": "site-south"
+        }
+      },
+      "as_context": "c",
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          },
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      }
+    },
+    {
+      "operation": "stale_inputs_many",
+      "request": {
+        "context": {
+          "$context": "c"
+        },
+        "locks": [
+          {
+            "$ref": "own"
+          },
+          {
+            "$ref": "lk"
+          },
+          {
+            "$ref": "lk2"
+          },
+          {
+            "$ref": "own"
+          }
+        ]
+      },
+      "expect": {
+        "status": "partial",
+        "reasons": [
+          "items_not_ok"
+        ],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "own"
+              },
+              "closure": "unchanged",
+              "differences": []
+            }
+          },
+          {
+            "status": "not_found",
+            "reasons": [
+              "unknown_ref"
+            ],
+            "fields": {
+              "ref": {
+                "$ref": "lk"
+              }
+            },
+            "reason_details": [
+              {
+                "code": "unknown_ref",
+                "refs": [
+                  {
+                    "$ref": "lk"
+                  }
+                ],
+                "capabilities": []
+              }
+            ],
+            "no_other_fields": [
+              "closure",
+              "differences"
+            ]
+          },
+          {
+            "status": "not_found",
+            "reasons": [
+              "unknown_ref"
+            ],
+            "fields": {
+              "ref": {
+                "$ref": "lk2"
+              }
+            },
+            "reason_details": [
+              {
+                "code": "unknown_ref",
+                "refs": [
+                  {
+                    "$ref": "lk2"
+                  }
+                ],
+                "capabilities": []
+              }
+            ],
+            "no_other_fields": [
+              "closure",
+              "differences"
+            ]
+          },
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "own"
+              },
+              "closure": "unchanged",
+              "differences": []
+            }
+          }
+        ],
+        "store_unchanged": true
+      }
+    }
+  ]
+}

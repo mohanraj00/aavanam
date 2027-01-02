@@ -110,7 +110,7 @@ func TestBuckets(t *testing.T) {
 	}
 }
 
-// A cancelled call stops the comparison of `stale_inputs`. The comparison reads only cached descriptors, so
+// A cancelled call stops the comparison of `stale_inputs` and of `stale_inputs_many`. The comparison reads only cached descriptors, so
 // the operation checks the context itself and gives the failure of a storage fault (STS-MAL-1).
 func TestStaleInputsStopsAtTheDeadline(t *testing.T) {
 	r := ops.NewRegistry()
@@ -133,15 +133,17 @@ func TestStaleInputsStopsAtTheDeadline(t *testing.T) {
 	if opened.Status != "ok" {
 		t.Fatalf("open_context: %s", opened.JSON())
 	}
-	request := []byte(`{"context":"` + opened.Context.Str + `","lock":"` + ref(t, lock) + `"}`)
-	if out := store.Call(context.Background(), jsontext.S("stale_inputs"), request); out.Status != "ok" {
-		t.Fatalf("stale_inputs: %s", out.JSON())
-	}
-	past, cancel := context.WithDeadline(context.Background(), time.Unix(0, 0))
-	defer cancel()
-	out := store.Call(past, jsontext.S("stale_inputs"), request)
-	if out.Status != "failed" || len(out.Reasons) != 1 || out.Reasons[0].Code != "deadline_exceeded" {
-		t.Errorf("stale_inputs past the deadline: %s", out.JSON())
+	for operation, field := range map[string]string{"stale_inputs": `"lock":"` + ref(t, lock) + `"`, "stale_inputs_many": `"locks":["` + ref(t, lock) + `"]`} {
+		request := []byte(`{"context":"` + opened.Context.Str + `",` + field + `}`)
+		if out := store.Call(context.Background(), jsontext.S(operation), request); out.Status != "ok" {
+			t.Fatalf("%s: %s", operation, out.JSON())
+		}
+		past, cancel := context.WithDeadline(context.Background(), time.Unix(0, 0))
+		defer cancel()
+		out := store.Call(past, jsontext.S(operation), request)
+		if out.Status != "failed" || len(out.Reasons) != 1 || out.Reasons[0].Code != "deadline_exceeded" {
+			t.Errorf("%s past the deadline: %s", operation, out.JSON())
+		}
 	}
 }
 

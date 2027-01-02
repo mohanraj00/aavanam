@@ -2,7 +2,7 @@
 
 This page describes release 1.1.0. The operation is new in minor version 23 of the base profile. Contract: [document 12](../contracts/12-change-and-impact.md), CHG-STL-1 to CHG-STL-8. For a store with layers, [document 23](../contracts/23-layers.md), LYR-ISO-5 and LYR-ISO-6, also applies. These two clauses are not in a release yet.
 
-Compare the covered closure of a lock with a read context, for example the context of a later snapshot.
+Compare the covered closure of a lock with a read context, for example the context of a later snapshot. For many locks, use [`stale_inputs_many`](stale_inputs_many.md).
 
 ## Request
 
