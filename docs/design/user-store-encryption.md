@@ -2,7 +2,7 @@
 
 Issues: #366 (Go device module), #367 (browser module) and #321 (the backup file). The normative text is the topic `SEA` of [document 28](../contracts/28-user-stores.md). This note gives the exact bytes, the decisions and their reasons. It is not normative.
 
-State: reviewed. The Python reference and the Go device module have the sealed form (#366). The browser module does not have it yet (#367). The cipher of the backup file is a proposal (#321).
+State: reviewed. The Python reference, the Go device module (#366) and the browser module (#367) have the sealed form. The cipher of the backup file is a proposal (#321).
 
 ## Scope
 
@@ -47,6 +47,8 @@ The store seals each content before it gives the content to SQLite. Three other 
 | A VFS that encrypts pages, in Go | `modernc.org/sqlite` 1.64.0 has the package `vfs/xts`. Its documentation says that it does not find a changed file, that it is deterministic and that it refuses the write-ahead log. A VFS with authentication would be new code of this project |
 | A VFS that encrypts pages, in the browser | The VFS calls of the pinned SQLite build are synchronous, and Web Crypto is asynchronous. A cipher in JavaScript or WebAssembly needs the raw bytes of the key |
 | A SQLite build with encryption | It replaces the driver in Go and the pinned official build in the browser |
+
+In the browser, a seal is asynchronous and SQLite is synchronous. Thus the transaction of a call stays open while the call waits for a seal, and the store runs the calls one after the other. The store has the only connection to its file.
 
 A user store has no text index and no search of a value, so SQLite does not need the plain content. The Go standard library and Web Crypto both have AES-256-GCM. Thus there is no new dependency.
 
