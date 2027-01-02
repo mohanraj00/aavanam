@@ -31,9 +31,9 @@ export function keyOf(options) {
 const encoder = new TextEncoder();
 const utf8 = (s) => encoder.encode(s);
 const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
-const random = (size) => crypto.getRandomValues(new Uint8Array(size));
+export const random = (size) => crypto.getRandomValues(new Uint8Array(size));
 
-function joined(parts) {
+export function joined(parts) {
   const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
   let at = 0;
   for (const p of parts) {
@@ -43,7 +43,7 @@ function joined(parts) {
   return out;
 }
 
-function u32(n) {
+export function u32(n) {
   const out = new Uint8Array(4);
   new DataView(out.buffer).setUint32(0, n);
   return out;
@@ -53,7 +53,7 @@ function u32(n) {
 const fields = (...parts) => joined(parts.flatMap((p) => [u32(p.length), p]));
 
 // The entries of a set in the order of their canonical bytes. The order of JavaScript strings is a different order.
-function inOrder(list) {
+export function inOrder(list) {
   return list.map((value) => ({ value, key: utf8(canonical(value)) })).sort((a, b) => {
     const n = Math.min(a.key.length, b.key.length);
     for (let i = 0; i < n; i++) if (a.key[i] !== b.key[i]) return a.key[i] - b.key[i];
@@ -97,7 +97,15 @@ export class Seal {
 
   // Make a new data key for the identity of a new store (USR-SEA-3). `key` is from copyKey, and this removes its bytes.
   static async create(key, storeId, generation) {
-    const outer = await imported(key);
+    return Seal.make(await imported(key), storeId, generation);
+  }
+
+  // The same for the identity of a restore, with the same key of the application.
+  renew(storeId, generation) {
+    return Seal.make(this.outer, storeId, generation);
+  }
+
+  static async make(outer, storeId, generation) {
     const raw = random(KEY_SIZE);
     const wrapped = await encrypt(outer, random(NONCE_SIZE), raw, wrapAad(storeId, generation));
     return { seal: new Seal(outer, await imported(raw), storeId, generation), wrapped };

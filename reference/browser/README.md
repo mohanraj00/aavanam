@@ -84,7 +84,7 @@ await reader.close('user-b'); // each later call on the store fails until an ope
 - The first `open` of a name selects the form, plain or sealed, and the form does not change. Each later `open` of a sealed store needs the key.
 - If the key does not agree with the store, the promise rejects with an error that has the `name` `KeyRefused`, and the store does not change. An option `key` that is not a `Uint8Array` of 32 bytes, for example `undefined`, gives the same error. Thus a key that the application failed to make never gives a plain store.
 - Make the key with a secure random source, or derive it from a strong secret. Use a different key for each store (USR-SEA-3).
-- The store makes its own data key, and keeps it only in a form that the key of the application protects. `changeKey` protects the same data key with a different key. A person who has the earlier key and an earlier copy of the files can still open the content, also content that the store seals later. If a different person can have the earlier key, a change of the key is not sufficient. This version has no public restore into a new store (#321).
+- The store makes its own data key, and keeps it only in a form that the key of the application protects. `changeKey` protects the same data key with a different key. A person who has the earlier key and an earlier copy of the files can still open the content, also content that the store seals later. If a different person can have the earlier key, a change of the key is not sufficient. Then restore a [backup](#the-backup-and-the-move-to-a-different-device) into a new store with a new key.
 - One data key makes at most 4294967296 seals. Then an intent and a commit give `seal_limit`, and reads continue.
 - Close the store when the application locks, for example after a time in the background. A close waits for the calls before it.
 
@@ -108,6 +108,37 @@ A Web Crypto key that is not extractable and that the application keeps in Index
 
 No person with knowledge of cryptography outside this project examined the form yet.
 
+### The backup and the move to a different device
+
+`user_export` gives one encrypted file with the state of a user store, plain or sealed. `user_restore` writes it into a new user store (USR-BAK-1 to USR-BAK-15). The format is the same in each implementation, so a file can move between a browser and the Go device module.
+
+```js
+const out = await reader.call('user-b', 'user_export', { key: backupKey }); // the base64 text of 32 bytes
+// Keep out.items[0].file, and next to it out.store_id, out.generation and out.sequence.
+await reader.open('user-c', { profiles: ['aavanam/user-store/v1'], key: newStoreKey });
+const back = await reader.call('user-c', 'user_restore', {
+  key: backupKey, file: out.items[0].file, expected_store_id: out.store_id,
+  erase_list: [], // each erase after the backup, with the store ID (USR-BAK-6)
+  newest_generation: out.generation.number,
+});
+await reader.call('user-b', 'user_supersede', { store_id: back.store_id, generation: back.generation });
+```
+
+- The key of a backup is not the key of a sealed store (USR-BAK-13). With no key, no person can restore the file.
+- The application keeps the erase entries of `user_erases` outside the store. A restore with an incomplete list can give an erased value back (USR-BAK-10).
+- A restore into a sealed store makes a new data key. The result has the intents that are open.
+- After `user_supersede` with a newer generation, the first store is read only, also after a new `open` (USR-WRT-7). An earlier release of the reader does not open such a store.
+- A wrong key and a changed file give `backup_refused`, and the store does not change.
+- The Worker and the page keep the full file in memory, and the base64 text is larger than the file. Keep the store of a browser much smaller than the limit of 256 MiB (USR-BAK-4), and do a test on the smallest device. These are the measurements of Chromium 159 on one container with Linux and 4 cores, from a sealed store to a different one. There is one run for each row, and the memory is the peak of the renderer process:
+
+| Body | Records | Export | Peak of the export | Restore | Peak of the restore |
+|---|---|---|---|---|---|
+| 25 MB | 16 384, of 1 KiB | 2.3 s | 0.5 GB | 3.0 s | 0.8 GB |
+| 101 MB | 1 152, of 64 KiB | 5.1 s | 1.1 GB | 5.2 s | 1.9 GB |
+| 255 MB | 2 914, of 64 KiB | 12.4 s | 1.6 GB | 13.8 s | 4.3 GB |
+
+The cipher of the file has standard parts, but it is not a standard mode. No person with knowledge of cryptography outside this project examined it. Such a review is necessary before an application uses it for real data.
+
 ## Security
 
 - Each bundle comes from a source that the application does not control. The reader applies each check of the device store before a write. It parses each JSON text with its own parser. Each object that it makes has no prototype, so a key such as `__proto__` is a plain member.
@@ -124,6 +155,8 @@ No person with knowledge of cryptography outside this project examined the form 
 | `src/store.mjs`, `src/imports.mjs`, `src/reads.mjs` | The device store: contexts, import and reads |
 | `src/signed.mjs`, `src/activeset.mjs` | The signed bundle profile (trust state, statement checks) and the active set |
 | `src/user.mjs` | The user store (document 28) |
+| `src/userform.mjs` | The reason codes of a user store and the form of its requests |
+| `src/userbackup.mjs` | The backup file, the erase list and the restore of a user store |
 | `src/userseal.mjs` | The sealed form of a user store: its exact bytes and its cipher |
 | `src/gc.mjs` | `gc_collect` of a device store with no local output store |
 | `src/jsontext.mjs`, `src/sha.mjs`, `src/ed25519.mjs` | JSON form checks and the canonical form, SHA-256, and the Ed25519 check |

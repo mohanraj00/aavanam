@@ -5,22 +5,15 @@
 // transaction stays open while a call waits for a seal, and the next call waits for the end of this transaction. A grant loses the writer role only at its
 // release or at the end of its life: the store does not see the end of a holder (USR-WRT-5).
 
-import { canonical, isObject, parse, validString } from './jsontext.mjs';
-import { Failure, firstStatus, fromB64, item, ok, reason, REASON_STATUS, RESERVED, toB64, Unparsed } from './common.mjs';
-import { has, isInt } from './descriptors.mjs';
+import { canonical, isObject, parse } from './jsontext.mjs';
+import { Failure, firstStatus, fromB64, item, ok, reason, RESERVED, toB64, Unparsed } from './common.mjs';
+import { has } from './descriptors.mjs';
 import { USER_PROFILE } from './kinds.mjs';
-import { OPERATIONS, USER_FORM } from './store.mjs';
+import { OPERATIONS, READ_ONLY_USER_FORM, USER_FORM } from './store.mjs';
+import { BACKUP_LIMIT, exported, restore } from './userbackup.mjs';
+import { anyText, atLeast, below, check, data, Entries, ERASE, GENERATION, oneOf, refuse, sized, SOURCES, STATUS, text, textSet } from './userform.mjs';
 import { copyKey, keyOf, KeyRefused, MOST_SEALS, Seal } from './userseal.mjs';
 
-// The reason table of the profile (USR-PRF-2)
-export const USER_REASONS = {
-  unknown_user_key: 'not_found', unknown_revision: 'not_found', record_erased: 'not_found', unknown_request: 'not_found',
-  request_erased: 'not_found', intent_missing: 'not_found', receipt_missing: 'not_found', source_missing: 'not_found',
-  source_erased: 'incompatible', request_conflict: 'incompatible', revision_moved: 'incompatible', number_moved: 'incompatible',
-  writer_busy: 'incompatible', writer_lost: 'incompatible', repeated_key: 'failed', seal_limit: 'failed',
-  store_not_empty: 'incompatible', store_mismatch: 'incompatible', backup_too_large: 'failed', backup_invalid: 'failed',
-};
-const STATUS = { ...REASON_STATUS, ...USER_REASONS };
 const STATES = ['open', 'committed', 'acknowledged', 'erased'];
 
 // A key, a type and a request key are UTF-8 bytes in a BLOB, because the SQLite build reads a text column only up to
@@ -40,6 +33,11 @@ CREATE TABLE erases (sequence INTEGER NOT NULL, position INTEGER NOT NULL, key B
 
 // The wrapped data key and the number of its seals. Only a sealed store has this table.
 const SEAL_SCHEMA = 'CREATE TABLE seal (one INTEGER PRIMARY KEY CHECK (one = 1), wrapped BLOB NOT NULL, seals INTEGER NOT NULL)';
+
+// The newest generation that a read-only store got (USR-WRT-7). The file of such a store also has a different form version,
+// so an earlier release does not open it.
+const SUPERSEDED_SCHEMA = `CREATE TABLE superseded (one INTEGER PRIMARY KEY CHECK (one = 1), generation INTEGER NOT NULL,
+  generation_id TEXT NOT NULL)`;
 
 // The form of the content. It does not change after the store exists (USR-SEA-1).
 const PLAIN = 'plain';
@@ -63,33 +61,6 @@ function randomId() {
   return [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-function refuse(code) {
-  return new Failure(STATUS[code], [reason(code)]);
-}
-
-// The form of a request (USR-PRF-7)
-
-const text = (v) => typeof v === 'string' && v !== '' && validString(v);
-const anyText = (v) => typeof v === 'string' && validString(v);
-const atLeast = (least) => (v) => isInt(v) && v >= least && v <= Number.MAX_SAFE_INTEGER;
-const oneOf = (...values) => (v) => typeof v === 'string' && values.includes(v);
-const textSet = (least, entry) => (v) => Array.isArray(v) && v.length >= least && v.every(entry) && new Set(v).size === v.length;
-
-function data(v) {
-  const decoded = typeof v === 'string' ? fromB64(v) : null;
-  return decoded !== null && toB64(decoded) === v; // the one canonical encoding
-}
-
-// A list of objects. `form` gives the required and the optional fields of one entry.
-class Entries {
-  constructor(form, { least = 0, set = false } = {}) {
-    this.form = form;
-    this.least = least;
-    this.set = set;
-  }
-}
-
-const SOURCES = new Entries((entry) => [has(entry, 'request') ? { request: text } : { key: text, revision: atLeast(1) }], { set: true });
 const LIMIT = { limit: atLeast(1) };
 const FORMS = {
   user_info: [{}],
@@ -107,26 +78,15 @@ const FORMS = {
   user_request: [{}, { request: text, number: atLeast(1) }],
   user_requests: [{}, { states: textSet(1, oneOf(...STATES)), after: atLeast(0), ...LIMIT }],
   user_erases: [{}, { after: atLeast(0), ...LIMIT }],
+  user_export: [{ key: sized(32) }, { file_id: sized(16) }],
+  user_restore: [{ key: sized(32), file: data, expected_store_id: text, erase_list: new Entries(() => [{ store_id: text, ...ERASE }]),
+    newest_generation: below(0) }],
+  user_supersede: [{ store_id: text, generation: GENERATION }],
 };
-const WRITES = ['user_acquire', 'user_release', 'user_intent', 'user_commit', 'user_ack'];
-const CLEANUP = ['user_info', 'user_commit']; // the operations with the field `cleanup`
-
-function check(value, [required, optional = {}]) {
-  const fields = { ...required, ...optional };
-  if (Object.keys(value).some((k) => !has(fields, k))) throw refuse('unknown_field');
-  if (Object.keys(required).some((k) => !has(value, k))) throw refuse('field_count');
-  const given = Object.entries(fields).filter(([name]) => has(value, name));
-  for (const [name, want] of given) {
-    const got = value[name];
-    const fits = want instanceof Entries ? Array.isArray(got) && got.length >= want.least && got.every(isObject) : want(got);
-    if (!fits) throw refuse('field_type');
-  }
-  for (const [name, want] of given) {
-    if (!(want instanceof Entries)) continue;
-    for (const entry of value[name]) check(entry, want.form(entry));
-    if (want.set && new Set(value[name].map(json)).size < value[name].length) throw refuse('field_type');
-  }
-}
+const WRITES = ['user_acquire', 'user_release', 'user_intent', 'user_commit', 'user_ack', 'user_restore', 'user_supersede'];
+const ENDS_LIFE = ['user_acquire', 'user_release', 'user_commit', 'user_ack']; // and `user_intent` with a grant (USR-WRT-5)
+const NEEDS_NEWEST = ['user_acquire', 'user_intent', 'user_commit', 'user_ack']; // a read-only store refuses them (USR-WRT-7)
+const CLEANUP = ['user_info', 'user_commit', 'user_restore']; // the operations with the field `cleanup`
 
 // The name of a source in the walk of an erase. A revision and a request have different names.
 const nameOf = (s) => has(s, 'request') ? json([s.request]) : json([s.key, s.revision]);
@@ -138,6 +98,7 @@ export class UserStore {
     this.db = db;
     this.clock = clock;
     this.seal = seal;
+    this.mostBody = BACKUP_LIMIT; // only a test changes it
     this.later = 0; // seconds that the conformance clock added
     this.broken = false;
     this.closed = false;
@@ -152,7 +113,7 @@ export class UserStore {
     const key = keyOf(options);
     const [version] = db.get('PRAGMA user_version');
     const empty = version === 0 && !db.get('SELECT 1 FROM sqlite_master LIMIT 1');
-    if (version !== USER_FORM && !empty) throw new Error('the file is not a user store of this form');
+    if (version !== USER_FORM && version !== READ_ONLY_USER_FORM && !empty) throw new Error('the file is not a user store of this form');
     let seal = null;
     if (!empty) {
       const [form, storeId, number, id] = db.get('SELECT content_form, store_id, generation, generation_id FROM store');
@@ -229,9 +190,10 @@ export class UserStore {
 
   // The full logical state, for a test that compares it. The writer role is not a part of it (USR-ID-3).
   fingerprint() {
+    const { supersededBy } = this.readHead();
     const rows = ['SELECT store_id, generation, generation_id, sequence, last_number FROM store', 'SELECT * FROM revisions ORDER BY key, revision',
       'SELECT * FROM requests ORDER BY request', 'SELECT * FROM erases ORDER BY sequence, position'].map((q) => this.db.all(q));
-    return JSON.stringify(rows, (_, v) => v instanceof Uint8Array ? `bytes:${toB64(v)}` : v);
+    return JSON.stringify([...rows, supersededBy], (_, v) => v instanceof Uint8Array ? `bytes:${toB64(v)}` : v);
   }
 
   // The name that the Worker and the conformance driver use for each store.
@@ -249,15 +211,17 @@ export class UserStore {
     if (typeof operation !== 'string' || !has(FORMS, operation)) return this.other(operation);
     let out;
     let facts;
+    const { seal } = this;
     try {
       if (this.broken || this.closed) throw new Error('the connection is not usable');
       this.db.exec(WRITES.includes(operation) ? 'BEGIN IMMEDIATE' : 'BEGIN');
       this.head = this.readHead();
-      if (WRITES.includes(operation) && (operation !== 'user_intent' || isObject(request) && has(request, 'grant'))) this.endLife();
+      if (ENDS_LIFE.includes(operation) || operation === 'user_intent' && isObject(request) && has(request, 'grant')) this.endLife();
       try {
         if (request instanceof Unparsed) throw new Failure(STATUS[request.codes[0]], request.codes.map((c) => reason(c)));
         if (!isObject(request)) throw refuse('field_type');
         check(request, FORMS[operation]);
+        if (this.head.supersededBy && NEEDS_NEWEST.includes(operation)) throw refuse('store_superseded');
         out = await this[operation](request);
       } catch (e) {
         // An operation makes each check before its first write. Thus a refusal writes only the end of a life (USR-WRT-5).
@@ -270,6 +234,7 @@ export class UserStore {
       this.db.exec('COMMIT');
     } catch (e) {
       this.rollback();
+      this.seal = seal; // a restore can make a new one
       if (globalThis.AAVANAM_DEBUG) throw e;
       out = { status: 'failed', reasons: [reason('storage_error')], items: [] };
       facts = { store_id: null, generation: null, sequence: null, ...(CLEANUP.includes(operation) && { cleanup: null }) };
@@ -301,7 +266,9 @@ export class UserStore {
   readHead() {
     const [storeId, number, id, sequence, lastNumber, writer, start, life] = this.db.get(
       'SELECT store_id, generation, generation_id, sequence, last_number, writer, writer_start, writer_life FROM store');
-    return { storeId, generation: { __proto__: null, number, id }, sequence, lastNumber, writer, start, life };
+    const newest = this.db.get('PRAGMA user_version')[0] === READ_ONLY_USER_FORM ? this.db.get('SELECT generation, generation_id FROM superseded') : null;
+    const supersededBy = newest && { __proto__: null, number: newest[0], id: newest[1] };
+    return { storeId, generation: { __proto__: null, number, id }, sequence, lastNumber, writer, start, life, supersededBy };
   }
 
   writeHead() {
@@ -381,7 +348,7 @@ export class UserStore {
   }
 
   user_info() {
-    return { status: 'ok', reasons: [], last_number: this.head.lastNumber, items: [] };
+    return { status: 'ok', reasons: [], last_number: this.head.lastNumber, superseded_by: this.head.supersededBy, items: [] };
   }
 
   static REVISION = 'SELECT key, revision, state, type, value, sources, request FROM revisions';
@@ -476,12 +443,16 @@ export class UserStore {
     return this.page(await this.items(rows, limit, (r) => this.content(r)), limit);
   }
 
+  eraseEntries(after) {
+    return this.db.all('SELECT key, revision, sequence, generation FROM erases WHERE sequence > ? ORDER BY sequence, position', [after])
+      .map(([key, revision, sequence, generation]) => ({ key: str(key), revision, sequence, generation: parse(generation) }));
+  }
+
   user_erases(request) {
-    const rows = this.db.all('SELECT key, revision, sequence, generation FROM erases WHERE sequence > ? ORDER BY sequence, position',
-      [request.after ?? 0]);
+    const rows = this.eraseEntries(request.after ?? 0);
     let limit = request.limit ?? rows.length;
-    while (limit < rows.length && rows[limit][2] === rows[limit - 1][2]) limit++; // the full last sequence (USR-ERS-8)
-    return this.page(rows.map(([key, revision, sequence, generation]) => ok({ key: str(key), revision, sequence, generation: parse(generation) })), limit);
+    while (limit < rows.length && rows[limit].sequence === rows[limit - 1].sequence) limit++; // the full last sequence (USR-ERS-8)
+    return this.page(rows.map(ok), limit);
   }
 
   // The requests
@@ -516,7 +487,7 @@ export class UserStore {
     if (state === 'open') throw refuse('receipt_missing');
     const repeated = state === 'acknowledged';
     if (!repeated) {
-      this.db.run("UPDATE requests SET state = 'acknowledged' WHERE request = ?", [bytes(request.request)]);
+      this.acknowledge(request.request);
       this.head.sequence++;
       this.writeHead();
     }
@@ -557,6 +528,24 @@ export class UserStore {
       [bytes(key), revision, ...columns, json(sources), bytes(request)]);
   }
 
+  // Write a request of a backup.
+  async putRequest({ request, number, state, intent, receipt }) {
+    if (intent) await this.putIntent(request, number, intent);
+    if (receipt) await this.putReceipt(request, number, receipt);
+    if (state === 'erased') this.db.run("INSERT INTO requests (request, number, state) VALUES (?, ?, 'erased')", [bytes(request), number]);
+    else if (state === 'acknowledged') this.acknowledge(request);
+  }
+
+  acknowledge(request) {
+    this.db.run("UPDATE requests SET state = 'acknowledged' WHERE request = ?", [bytes(request)]);
+  }
+
+  // Add an erase entry after the entries with the same sequence.
+  putErase({ key, revision, sequence, generation }) {
+    const [position] = this.db.get('SELECT count(*) FROM erases WHERE sequence = ?', [sequence]);
+    this.db.run('INSERT INTO erases VALUES (?, ?, ?, ?, ?)', [sequence, position, bytes(key), revision, json(generation)]);
+  }
+
   // Remove the content of a request or of a revision, or make a new revision with no content (USR-ERS-3).
   putErased(source) {
     if (has(source, 'request')) {
@@ -566,6 +555,65 @@ export class UserStore {
       this.db.run(`INSERT INTO revisions (key, revision, state) VALUES (?, ?, 'erased') ON CONFLICT (key, revision) DO UPDATE SET
         state = excluded.state, type = NULL, value = NULL, sources = NULL, request = NULL`, [bytes(source.key), source.revision]);
     }
+  }
+
+  // The backup (userbackup.mjs)
+
+  async user_export(request) {
+    return this.done([ok(await exported(this, request))]);
+  }
+
+  async user_restore(request) {
+    await restore(this, request);
+    const open = this.db.all("SELECT request, number FROM requests WHERE state = 'open' ORDER BY number");
+    return this.done(open.map(([key, number]) => ok({ request: str(key), number })));
+  }
+
+  // Each record in the order of a backup (USR-BAK-2). It reads `size` rows at one time, so the memory has few of them.
+  async* everything(size) {
+    let after = [new Uint8Array(0), 0];
+    for (let rows; (rows = this.db.all(`${UserStore.REVISION} WHERE (key, revision) > (?, ?) ORDER BY key, revision LIMIT ?`, [...after, size])).length;) {
+      yield* await Promise.all(rows.map((row) => this.record(row)));
+      after = rows.at(-1).slice(0, 2);
+    }
+    after = new Uint8Array(0);
+    for (let rows; (rows = this.db.all(`${UserStore.REQUEST} WHERE request > ? ORDER BY request LIMIT ?`, [after, size])).length;) {
+      yield* await Promise.all(rows.map((row) => this.content(row)));
+      [after] = rows.at(-1);
+    }
+    yield* this.eraseEntries(0);
+  }
+
+  // Take the identity of a restored store, with a new ID of its generation (USR-BAK-8). A sealed store gets a new data
+  // key for this identity (USR-SEA-3), and `seals` is the number of the seals that the restore makes.
+  async become({ storeId, number, sequence, lastNumber }, seals) {
+    const generation = { __proto__: null, number, id: randomId() };
+    if (this.seal) {
+      const { seal, wrapped } = await this.seal.renew(storeId, generation);
+      this.db.run('UPDATE seal SET wrapped = ?, seals = ?', [wrapped, seals]);
+      this.seal = seal;
+    }
+    Object.assign(this.head, { storeId, generation, sequence, lastNumber });
+    this.db.run('UPDATE store SET store_id = ?, generation = ?, generation_id = ?', [storeId, number, generation.id]);
+    this.writeHead();
+  }
+
+  // Make the store read only if the application knows a newer generation (USR-WRT-7, USR-WRT-8)
+  user_supersede({ store_id: storeId, generation: given }) {
+    const { head } = this;
+    if (storeId !== head.storeId) throw refuse('store_mismatch');
+    const known = head.supersededBy ? [head.generation, head.supersededBy] : [head.generation];
+    if (known.some((g) => g.number === given.number && g.id !== given.id)) throw refuse('generation_conflict');
+    if (known.every((g) => g.number < given.number)) {
+      if (!head.supersededBy) {
+        this.db.run(SUPERSEDED_SCHEMA);
+        this.db.run(`PRAGMA user_version = ${READ_ONLY_USER_FORM}`);
+        this.setWriter(null, null, null);
+      }
+      this.db.run('INSERT OR REPLACE INTO superseded VALUES (1, ?, ?)', [given.number, given.id]);
+      head.supersededBy = given;
+    }
+    return { status: 'ok', reasons: [], superseded_by: head.supersededBy, items: [] };
   }
 
   // The commit
@@ -592,7 +640,7 @@ export class UserStore {
       this.checkSources(w.sources, written, own);
       written.set(w.key, w.expected + 1);
     }
-    const selected = this.walk(new Set(erases.map((e) => e.key)));
+    const selected = this.walk(new Map(erases.map((e) => [e.key, Infinity])));
     if ([{ request: own }, ...sources, ...writes.flatMap((w) => w.sources)].some((s) => selected.has(nameOf(s)))) throw refuse('source_erased'); // USR-ERS-5
     this.countSeals(writes.length + 1);
 
@@ -601,10 +649,10 @@ export class UserStore {
     this.writeHead();
     const { sequence, generation } = this.head;
     for (const w of writes) await this.putRevision(w.key, w.expected + 1, { type: w.type, value: w.value, sources: w.sources, request: own });
-    erases.forEach((e, n) => {
+    for (const e of erases) {
       this.putErased({ key: e.key, revision: e.expected + 1 });
-      this.db.run('INSERT INTO erases VALUES (?, ?, ?, ?, ?)', [sequence, n, bytes(e.key), e.expected + 1, json(generation)]);
-    });
+      this.putErase({ key: e.key, revision: e.expected + 1, sequence, generation });
+    }
     const changed = (list) => list.map((e) => ({ __proto__: null, key: e.key, revision: e.expected + 1 }));
     const done = { __proto__: null, request: own, number: found ? found.number : null, state: 'committed', intent: found ? found.intent : null,
       receipt: { type, decision, sources, writes: changed(writes), erases: changed(erases), sequence, generation } };
@@ -633,8 +681,10 @@ export class UserStore {
   }
 
   // Select the content of USR-ERS-2: a map from the name of each selected revision and request to its source object.
-  walk(keys) {
-    if (keys.size === 0) return new Map();
+  // `last` has the highest revision to erase of each key. A request that wrote a later revision of its key is not a start
+  // of the walk (USR-BAK-8).
+  walk(last) {
+    if (last.size === 0) return new Map();
     const links = new Map(); // name -> the content that goes with it
     const link = (name, target) => {
       if (!links.has(name)) links.set(name, []);
@@ -645,12 +695,14 @@ export class UserStore {
       const at = { key: str(k), revision };
       link(nameOf(at), { request: str(request) }); // step 3
       for (const s of parse(sources)) link(nameOf(s), at);
-      if (keys.has(at.key)) todo.push(at);
+      if (revision <= last.get(at.key)) todo.push(at);
     }
-    for (const [k, affects, ...sources] of this.db.all("SELECT request, affects, intent_sources, sources FROM requests WHERE state <> 'erased'")) {
+    for (const [k, affects, writes, ...sources] of this.db.all("SELECT request, affects, writes, intent_sources, sources FROM requests WHERE state <> 'erased'")) {
       const at = { request: str(k) };
       for (const list of sources) for (const s of list === null ? [] : parse(list)) link(nameOf(s), at);
-      if (affects !== null && parse(affects).some((key) => keys.has(key))) todo.push(at);
+      const written = writes === null ? [] : parse(writes);
+      const starts = (key) => last.has(key) && !written.some((w) => w.key === key && w.revision > last.get(key));
+      if (affects !== null && parse(affects).some(starts)) todo.push(at);
     }
     const selected = new Map();
     while (todo.length) {

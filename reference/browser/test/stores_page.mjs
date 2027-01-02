@@ -42,8 +42,8 @@ async function paths(dir, prefix = '') {
   return out;
 }
 
-// Write one text to a plain store and one text to a sealed store, and later erase the two. test/stores.mjs looks for the
-// texts in each file of the browser profile. Each text is random, so no cache of a script has it.
+// Write one text to a plain store and one text to a sealed store, restore a backup of the sealed store into a second sealed
+// store, and later erase the two texts. test/stores.mjs looks for the texts and for the key of the backup in each file of the browser profile. Each text is random, so no cache of a script has it.
 export async function profileTest(startReader) {
   const reader = await startReader();
   const profiles = ['aavanam/user-store/v1'];
@@ -60,8 +60,13 @@ export async function profileTest(startReader) {
     await reader.open(name, name === 'sealed' ? { profiles, key: crypto.getRandomValues(new Uint8Array(32)) } : { profiles });
     statuses.push(await commit(name, 'r1', [{ key: 'k', expected: 0, type: 't', value: btoa(texts[name]), sources: [] }], []));
   }
+  const key = b64(crypto.getRandomValues(new Uint8Array(32)));
+  const exported = await reader.call('sealed', 'user_export', { key });
+  await reader.open('copy', { profiles, key: crypto.getRandomValues(new Uint8Array(32)) });
+  const restored = await reader.call('copy', 'user_restore', { key, file: exported.items[0].file, expected_store_id: exported.store_id, erase_list: [], newest_generation: 0 });
+  statuses.push(exported.status, restored.status);
   return {
-    texts,
+    texts: { ...texts, key },
     statuses,
     async erase() {
       const out = [];
@@ -221,6 +226,32 @@ export async function storesTest(startReader) {
   await reader.close('user-p');
   await refusals('a plain store refuses a key', [refusal(reader.open('user-p', { profiles, key }))]);
   await reader.remove('user-p');
+
+  // A backup and the move of the writer (USR-BAK-14, USR-WRT-7)
+  const backupKey = b64(crypto.getRandomValues(new Uint8Array(32)));
+  const exported = await sealedCall('user_export', { key: backupKey });
+  check('an export of a sealed store', exported.status === 'ok' && exported.items.length === 1, JSON.stringify(exported.reasons));
+  const inputs = { file: exported.items[0].file, expected_store_id: exported.store_id, erase_list: [], newest_generation: 0 };
+  await reader.open('user-r', { profiles, key });
+  const wrongKey = await reader.call('user-r', 'user_restore', { key: b64(other), ...inputs });
+  check('a restore with a different key gives a refusal', wrongKey.reasons[0]?.code === 'backup_refused', JSON.stringify(wrongKey));
+  const restored = await reader.call('user-r', 'user_restore', { key: backupKey, ...inputs });
+  check('a restore into a new sealed store', restored.status === 'ok' && restored.store_id === exported.store_id
+    && restored.generation.number === exported.generation.number + 1, JSON.stringify(restored));
+  const moved = await sealedCall('user_supersede', { store_id: restored.store_id, generation: restored.generation });
+  check('the first store gets the newer generation', moved.status === 'ok' && moved.superseded_by.id === restored.generation.id, JSON.stringify(moved));
+  const lists = [await sealedCall('user_list', {}), await reader.call('user-r', 'user_list', {})].map((l) => JSON.stringify(l.items));
+  reader.terminate();
+  reader = await startReader();
+  await reader.open('person-a');
+  await reader.open('user-s', { profiles, key: other });
+  await reader.open('user-r', { profiles, key });
+  const again = JSON.stringify((await reader.call('user-r', 'user_list', {})).items);
+  check('the restored store has each record, also in a new Worker', lists[0] === lists[1] && again === lists[0] && lists[0].includes('k2'), again);
+  const superseded = await sealedCall('user_acquire', { life: 60 });
+  check('the first store stays read only in a new Worker', superseded.reasons[0]?.code === 'store_superseded', JSON.stringify(superseded));
+  check('the restored store has a writer', (await reader.call('user-r', 'user_acquire', { life: 60 })).status === 'ok');
+  await reader.remove('user-r');
   await reader.remove('user-s');
   check('one store after the removal of the user store', JSON.stringify(await reader.list()) === '["person-a"]');
 

@@ -1,8 +1,8 @@
 # Design note: the sealed form of a user store
 
-Issues: #366 (Go device module), #367 (browser module) and #321 (the backup file). The normative text is the topics `SEA` and `BAK` of [document 28](../contracts/28-user-stores.md). This note gives the exact bytes, the decisions and their reasons. It is not normative.
+Issues: #366 (Go device module), #367 (browser module), #321 (the backup file) and #389 (the backup file in the browser module). The normative text is the topics `SEA` and `BAK` of [document 28](../contracts/28-user-stores.md). This note gives the exact bytes, the decisions and their reasons. It is not normative.
 
-State: reviewed. The Python reference, the Go device module (#366) and the browser module (#367) have the sealed form. The Python reference, the Go device module and the backend have the backup file (#321). **Warning:** No person with knowledge of cryptography outside this project examined the construction. A review by such a person is necessary before an application uses it for real data.
+State: reviewed. The Python reference, the Go device module (#366) and the browser module (#367) have the sealed form. The Python reference, the Go device module, the backend (#321) and the browser module (#389) have the backup file. **Warning:** No person with knowledge of cryptography outside this project examined the construction. A review by such a person is necessary before an application uses it for real data.
 
 ## Scope
 
@@ -169,7 +169,7 @@ Thus a backup at the limit of USR-BAK-4 is possible on a computer, and a telepho
 1. This review.
 2. The plain form of document 28 in the Go module and the browser module (#318), with one place for all reads and writes of content and with a parameter for the key. A key gives `KeyRefused` until the sealed form exists.
 3. Vectors and fixed test bytes, then the Python reference, the Go module (#366) and the browser module (#367).
-4. The backup file of #321 in the Python reference, the Go device module and the backend. The browser module gets it later.
+4. The backup file of #321 in the Python reference, the Go device module and the backend. Then the browser module (#389).
 
 No application should keep real data of a user in a user store before step 3 is complete.
 
