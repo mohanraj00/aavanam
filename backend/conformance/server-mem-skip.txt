@@ -145,6 +145,7 @@ user/restore-invalid-body
 user/restore-keeps-erase
 user/restore-key-size
 user/restore-later-revision
+user/restore-life
 user/restore-newest-generation
 user/restore-no-erase-list
 user/restore-not-empty

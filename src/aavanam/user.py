@@ -291,7 +291,7 @@ class UserStore:
                 self.db.execute('BEGIN IMMEDIATE' if operation in WRITES else 'BEGIN')
                 try:
                     self.content.sync()
-                    if operation in OF_WRITER or operation == 'user_restore' or operation == 'user_intent' and isinstance(request, dict) and 'grant' in request:
+                    if operation in OF_WRITER or operation == 'user_intent' and isinstance(request, dict) and 'grant' in request:
                         self.end_life()
                     self.db.execute('SAVEPOINT change')
                     out = self.answer(operation, request)

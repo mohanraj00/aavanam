@@ -135,8 +135,8 @@ Version 1.4.0 is the current version. Version 1.0.0 is the first stable release.
 | Fact | Value |
 |---|---|
 | Contract clauses | 765, in 28 documents under `docs/contracts/`. Twenty-seven clauses are withdrawn |
-| Conformance vectors | 1393. The reference implementation passes all of them. The device module and the backend in memory also pass the 171 vectors of the user store profile. The browser module passes 126 of them, because it does not have the operations of a backup and of the writer move (USR-BAK-1). The backend on PostgreSQL passes 169 of them, because the other two do not apply to a store that leaves the cleanup to the operator (USR-SEA-10) |
-| Null implementation | Passes 1 vector and fails 1392. The runner exits with 1 |
+| Conformance vectors | 1394. The reference implementation passes all of them. The device module and the backend in memory also pass the 172 vectors of the user store profile. The browser module passes 126 of them, because it does not have the operations of a backup and of the writer move (USR-BAK-1). The backend on PostgreSQL passes 170 of them, because the other two do not apply to a store that leaves the cleanup to the operator (USR-SEA-10) |
+| Null implementation | Passes 1 vector and fails 1393. The runner exits with 1 |
 | End-to-end acceptance | 9 vectors. Four consumers on two neutral collections, through an export, a device import and a read on the device, plus 1 composed context |
 | Reference implementation | Python over SQLite. The standard library only |
 

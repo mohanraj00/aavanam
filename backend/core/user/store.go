@@ -53,6 +53,9 @@ var writes = map[string]handler{
 	"user_restore": func(c *call) result { return restore(c, bodyLimit) }, "user_supersede": supersede,
 }
 
+// ofWriter has the operations of the writer role. user_intent is one only if it has a grant (USR-WRT-5).
+var ofWriter = []string{"user_acquire", "user_release", "user_commit", "user_ack"}
+
 // RandomID returns 128 random bits, for a store ID, the ID of a generation and a grant (USR-ID-1, USR-ID-2, USR-WRT-1).
 func RandomID() string {
 	b := make([]byte, 16)
@@ -86,7 +89,7 @@ func (s *Store) Call(ctx context.Context, operation jsontext.Value, requestText 
 		}
 		run(ctx, func(tx Tx) {
 			c := &call{tx: tx, head: tx.Head(), request: value}
-			if write && (name != "user_intent" || value.Has("grant")) {
+			if slices.Contains(ofWriter, name) || name == "user_intent" && value.Has("grant") {
 				c.now = s.seconds()
 				c.endLife()
 			}

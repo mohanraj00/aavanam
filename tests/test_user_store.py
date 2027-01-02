@@ -238,6 +238,21 @@ for n in range(10):
         now[0] += 61  # the life started again at the time that the last call found
         self.assertEqual(codes(store.call('user_commit', commit(grant, 'r'))), ['writer_lost'])
 
+    def test_an_other_operation_does_not_change_a_life(self):  # USR-WRT-5, USR-WRT-8, USR-BAK-7
+        store = self.open()
+        base = store.clock()
+        store.clock = lambda: base
+        first = store.call('user_acquire', {'life': 60})
+        renew = {'grant': first['grant'], 'life': 60}
+        restore = {'key': base64.b64encode(bytes(32)).decode(), 'file': '', 'expected_store_id': 's', 'erase_list': [], 'newest_generation': 0}
+        for other, later in ((100, 59), (-100, 118)):  # the renewal at 59 starts the life again
+            store.clock = lambda: base + timedelta(seconds=other)
+            told = store.call('user_supersede', {'store_id': first['store_id'], 'generation': first['generation']})
+            self.assertEqual(told['status'], 'ok')
+            self.assertEqual(codes(store.call('user_restore', restore)), ['store_not_empty'])
+            store.clock = lambda: base + timedelta(seconds=later)
+            self.assertEqual(store.call('user_acquire', renew)['status'], 'ok')
+
     def test_the_life_ends_at_its_last_second(self):  # USR-WRT-5
         store = self.open()
         start = store.clock()
