@@ -210,18 +210,26 @@ func TestBodyLimit(t *testing.T) {
 	}
 }
 
-// NET-LIM-1 and NET-VER-1: with no configured value, the limit is 1 MiB, as docs/COMPATIBILITY.md says, and the
-// description declares it.
+// NET-LIM-1 and NET-VER-1: with no configured value, the limit of the read handler is 1 MiB, as docs/COMPATIBILITY.md
+// says, and the description declares it. The limit of the write handler is 16 MiB.
 func TestDefaultBodyLimit(t *testing.T) {
-	const limit = 1048576
 	s := start(t, nil, api.Config{})
 	if status, _, body := s.do("GET", "/v1/about", nil); status != 200 || !strings.Contains(body, `"max_body_bytes":1048576,`) {
 		t.Errorf("the description: HTTP %d %s", status, body)
 	}
-	for size, want := range map[int]int{limit: 200, limit + 1: 413} {
-		body := `{"collection":"` + strings.Repeat("c", size-len(`{"collection":""}`)) + `"}`
-		if status, _, _ := s.do("POST", "/v1/op/publications", strings.NewReader(body)); status != want {
-			t.Errorf("a body of %d bytes: HTTP %d, want %d", size, status, want)
+	config := api.Config{Store: func() *ops.Store { return s.store }}
+	for _, c := range []struct {
+		name    string
+		handler http.Handler
+		limit   int
+	}{{"read", api.Read(config), 1048576}, {"write", api.Write(config), 16777216}} {
+		for size, want := range map[int]int{c.limit: 200, c.limit + 1: 413} {
+			body := `{"collection":"` + strings.Repeat("c", size-len(`{"collection":""}`)) + `"}`
+			w := httptest.NewRecorder()
+			c.handler.ServeHTTP(w, httptest.NewRequest("POST", "/v1/op/publications", strings.NewReader(body)))
+			if w.Code != want {
+				t.Errorf("a %s body of %d bytes: HTTP %d, want %d", c.name, size, w.Code, want)
+			}
 		}
 	}
 }

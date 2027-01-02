@@ -38,6 +38,8 @@ const (
 	DefaultMaxBodyBytes = 1 << 20
 	DefaultDeadline     = 30 * time.Second
 	DefaultMaxCalls     = 64
+	// A write has the payloads in its body, so its default limit is larger.
+	defaultWriteMaxBodyBytes = 16 << 20
 )
 
 const (
@@ -49,7 +51,8 @@ const (
 type Config struct {
 	// Store returns the store of a call. The observer of the store also gets an event for each request.
 	Store func() *ops.Store
-	// MaxBodyBytes is the limit of the size of a request body (NET-LIM-1). Zero is DefaultMaxBodyBytes.
+	// MaxBodyBytes is the limit of the size of a request body (NET-LIM-1). Zero is DefaultMaxBodyBytes for Read, and
+	// 16 MiB for Write.
 	MaxBodyBytes int64
 	// Deadline is the deadline of one call (NET-LIM-2). Zero is DefaultDeadline.
 	Deadline time.Duration
@@ -59,9 +62,9 @@ type Config struct {
 	MaxResultBytes int64
 }
 
-func (c Config) limits() Config {
+func (c Config) limits(maxBody int64) Config {
 	if c.MaxBodyBytes <= 0 {
-		c.MaxBodyBytes = DefaultMaxBodyBytes
+		c.MaxBodyBytes = maxBody
 	}
 	if c.Deadline <= 0 {
 		c.Deadline = DefaultDeadline
@@ -74,7 +77,7 @@ func (c Config) limits() Config {
 
 // Read returns the handler of the network read binding (NET-TRN-1 to NET-VER-1).
 func Read(config Config) http.Handler {
-	config = config.limits()
+	config = config.limits(DefaultMaxBodyBytes)
 	return &handler{Config: config, readCalls: make(chan struct{}, config.MaxCalls)}
 }
 
@@ -82,7 +85,9 @@ func Read(config Config) http.Handler {
 // and the responses of the read binding, but for `GET /v1/about`. A call runs to its end or to the deadline
 // of its storage statements: the handler never gives `deadline_exceeded` for an update that can still
 // commit (STS-ENV-4).
-func Write(config Config) http.Handler { return &handler{Config: config.limits()} }
+func Write(config Config) http.Handler {
+	return &handler{Config: config.limits(defaultWriteMaxBodyBytes)}
+}
 
 type handler struct {
 	Config
