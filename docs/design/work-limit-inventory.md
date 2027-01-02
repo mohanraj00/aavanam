@@ -120,7 +120,7 @@ The conditions are the same as for the filters. The section "Device store" has t
 
 **Memory store lock after the call ends: fixed.** The examination found a fault. A write on the storage in memory that waited for the lock until its deadline passed still changed the store. PostgreSQL stops such a write. A call now checks its context after the wait for the lock, and an update checks it again before the commit. The stopped write changes nothing, and the next write is complete. The tests in `backend/core/memstore/deadline_test.go` hold the lock for a fixed time and check the outcome and the state. They failed before the fix.
 
-**Parse, summary and JSON encoding after a deadline: measured in part, no change, open.** The table gives the median of 7 runs of each step alone, in one process with no other load, on a container with 4 CPUs. The bodies are synthetic and have 16 MiB, the default limit of a read request (`DefaultMaxBodyBytes`).
+**Parse, summary and JSON encoding after a deadline: measured. The results below give the changes.** The table gives the median of 7 runs of each step alone, in one process with no other load, on a container with 4 CPUs. The bodies are synthetic and have 16 MiB, which was then the default limit of a read request (`DefaultMaxBodyBytes`).
 
 | Step | Input | Time |
 |---|---|---|
@@ -141,7 +141,11 @@ The conditions are the same as for the filters. The section "Device store" has t
 | One string | 122 ms | 141 ms | 236 ms |
 | Small objects | 527 ms | 847 ms | 1,148 ms |
 
-The times have the read of the bodies and the check of their form. A small `read` in this time gets a place or the reason `deadline_exceeded`. After the last worker ended, no place is in use. The peak of the memory of a large request, and the encoding of a large result, stay open.
+The times have the read of the bodies and the check of their form. A small `read` in this time gets a place or the reason `deadline_exceeded`. After the last worker ended, no place is in use.
+
+**Peak of the memory of a large request: fixed by a smaller default limit.** The memory of the parsed request increases with the size of the body. The default limit of a body of the read listener is now 1 MiB (`DefaultMaxBodyBytes`), and it was 16 MiB. An operator can set a larger limit.
+
+**Encoding of a large result: no change.** A server must not declare a limit for the size of a result unless its operator sets it (NET-LIM-3). The operator has `--max-result-bytes` for this.
 
 ## Writes
 

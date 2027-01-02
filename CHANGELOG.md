@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Change the default limit of a request body of the read listener from 16 MiB to 1 MiB (#309). A larger read request gives the HTTP status 413, unless the operator sets `--max-body-bytes`. The limit of the write listener does not change. `docs/COMPATIBILITY.md` gives the effects of an upgrade.
 - Add the rule USR-SEA-10 to document 28 (#378): a user store on a database server can leave the cleanup after an erase to the operator. The field `cleanup` then stays `pending` from the first erase, and the documentation must name the duty. `backend/userpg` uses this exception. Its behavior does not change.
 - Read and write in lists in the device store, and keep a smaller buffer in the import of a raw bundle (#309). The first `open_context` of a large root, the first hashed-terms search and a filtered search take less time on a device. The peak of the memory of a raw import is smaller. No result changes and no file layout changes.
 - Make storage reads and a write of the Go backend shorter (#309). `open_context` and a result with `unknown_ref` no longer read the full list of removed references. A listing reads descriptors in parts also when the descriptor cache is full. A `put` of an index reads stored vectors one time for its checks. No result changes. `backend/core/ops` has the new optional interface `RemovedReader` and the new methods `Call.RemovedOf`, `Call.HasRemoved` and `Call.EachDescriptor`. A storage without the interface gives the same results.
