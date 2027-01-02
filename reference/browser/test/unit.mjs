@@ -21,8 +21,9 @@ import { isPublicKey, signaturePasses } from '../src/signed.mjs';
 import { Pending } from '../src/common.mjs';
 import { NodeConnection } from '../src/db.mjs';
 import { Store, UserStore } from '../src/index.mjs';
-import { USER_REASONS } from '../src/user.mjs';
+import { USER_REASONS } from '../src/userform.mjs';
 import { KeyRefused, Seal, sealAad, wrapAad } from '../src/userseal.mjs';
+import { BACKUP_LIMIT, checked, closeFile, openFile } from '../src/userbackup.mjs';
 import { indexText } from '../src/reads.mjs';
 import { stepPayloads } from '../src/store.mjs';
 import { rawForm } from '../src/imports.mjs';
@@ -1002,6 +1003,212 @@ try {
   await limited.close();
 } finally {
   fs.rmSync(sealFolder, { recursive: true });
+}
+
+// The backup file, the erase list and the restore (USR-BAK-1 to USR-BAK-15), on the fixed files of conformance/user-backup/
+// and with the cases of tests/test_user_backup.py.
+const backupFolder = path.join(ROOT, 'conformance/user-backup');
+const fixedJson = (name) => JSON.parse(fs.readFileSync(path.join(backupFolder, name), 'utf8'));
+const fixedBody = (name) => fs.readFileSync(path.join(backupFolder, name), 'utf8');
+const { exports: exportCases, restores, invalid, refused: refusedInputs } = fixedJson('cases.json');
+const { files: fixedFiles, refused: refusedFiles } = fixedJson('files.json');
+const un64 = (s) => new Uint8Array(Buffer.from(s, 'base64'));
+const to64 = (b) => Buffer.from(b).toString('base64');
+const { key: backupKey, file_id: backupId } = fixedFiles[0];
+const fileOf = async (body) => to64(await closeFile(un64(backupKey), un64(backupId), [new Uint8Array(Buffer.from(body))]));
+const memoryStore = (options) => UserStore.open(new NodeConnection(new DatabaseSync(':memory:')), options);
+const exportedBody = async (store) => Buffer.from(await openFile(un64(backupKey), un64((await store.call('user_export', { key: backupKey })).items[0].file))).toString();
+const given = (c = {}) => ({ expected_store_id: 'store-a', erase_list: c.erase_list ?? [], newest_generation: c.newest_generation ?? 0 });
+const restoreBody = async (store, body, inputs = given()) => store.call('user_restore', { key: backupKey, file: await fileOf(body), ...inputs });
+// The code of a refusal that changed nothing and that gave no item
+const refusedCode = async (store, call) => {
+  const before = store.fingerprint();
+  const result = await call;
+  return store.fingerprint() === before && result.items.length === 0 && !store.db.inTransaction() ? userCode(result) : 'a change';
+};
+for (const form of ['plain', 'sealed']) {
+  const options = form === 'sealed' ? { key: appKey(1) } : {};
+  for (const c of exportCases) {
+    const store = await memoryStore(options);
+    const grant = await writer(store);
+    const steps = [];
+    for (const [operation, request] of c.steps) steps.push(userCode(await store.call(operation, 'grant' in request ? { ...request, grant } : request)));
+    const before = store.fingerprint();
+    const { store_id: id, generation } = await store.call('user_info', {});
+    const body = (await exportedBody(store)).replaceAll(generation.id, 'g1').replaceAll(id, 'store-a');
+    check(`an export, ${form}: ${c.title}`, steps.every((x) => x === 'ok') && body === fixedBody(c.body) && store.fingerprint() === before);
+    check(`an export has no grant, ${form}: ${c.title}`, !body.includes(grant));
+  }
+  for (const c of restores) {
+    const store = await memoryStore(options);
+    const old = (await store.call('user_info', {})).generation.id;
+    const result = await restoreBody(store, fixedBody(c.body), given(c));
+    const body = await exportedBody(store);
+    const { id } = result.generation;
+    check(`a restore, ${form}: ${c.title}`, userCode(result) === 'ok' && result.cleanup === 'complete' && ![old, 'g1'].includes(id)
+      && body.replaceAll(id, 'new') === fixedBody(c.result));
+    if (form === 'sealed') {
+      const contents = fixedBody(c.body).match(/"value":|"input":|"decision":/g) ?? []; // each content of the body has one seal
+      check(`the count of the seals after a restore: ${c.title}`, store.db.get('SELECT seals FROM seal')[0] === contents.length);
+    }
+    const again = await memoryStore(options);
+    const second = await restoreBody(again, body);
+    const tail = (b) => b.slice(b.indexOf('\n'));
+    check(`a second restore loses nothing, ${form}: ${c.title}`, tail(await exportedBody(again)) === tail(body) && second.generation.number === result.generation.number + 1);
+  }
+}
+for (const c of invalid) {
+  let body = fixedBody(c.body);
+  for (let n = 0; n < (c.edit ?? []).length; n += 2) body = body.replace(c.edit[n], () => c.edit[n + 1]);
+  const lines = body.split(/(?<=\n)/);
+  if (c.cut) lines.splice(-c.cut);
+  if (c.swap) [lines[c.swap[0]], lines[c.swap[1]]] = [lines[c.swap[1]], lines[c.swap[0]]];
+  body = lines.join('');
+  const store = await memoryStore();
+  check(`a body with a fault: ${c.title}`, body !== fixedBody(c.body) && await refusedCode(store, restoreBody(store, body)) === 'backup_invalid');
+}
+for (const [title, body] of [['bytes that are not UTF-8', new Uint8Array([255, 10])], ['too many levels', `${'['.repeat(100000)}\n`], ['no line feed', fixedBody('empty.jsonl').trimEnd()]]) {
+  const store = await memoryStore();
+  check(`a body with a fault: ${title}`, await refusedCode(store, restoreBody(store, body)) === 'backup_invalid');
+}
+for (const c of refusedInputs) {
+  const store = await memoryStore();
+  check(`inputs with a fault: ${c.title}`, await refusedCode(store, restoreBody(store, fixedBody('before.jsonl'), c.inputs)) === c.reason);
+}
+for (const c of fixedFiles) {
+  const body = new Uint8Array(Buffer.from(fixedBody(c.body)));
+  check(`the bytes of a file: ${c.title}`, to64(await closeFile(un64(c.key), un64(c.file_id), [body.subarray(0, 9), body.subarray(9)])) === c.file);
+  check(`the body of a file: ${c.title}`, to64(await openFile(un64(c.key), un64(c.file))) === to64(body));
+}
+for (const c of refusedFiles) {
+  const store = await memoryStore({ key: appKey(1) });
+  check(`a file with a fault: ${c.title}`, await refusedCode(store, store.call('user_restore', { key: c.key, file: c.file, ...given() })) === c.reason);
+}
+{ // A change of each byte (USR-BAK-12)
+  const file = un64(fixedFiles.find((c) => c.body === 'empty.jsonl').file);
+  const codes = await Promise.all([...file].map((b, n) => {
+    const changed = file.slice();
+    changed[n] = b ^ 128;
+    return openFile(un64(backupKey), changed).then(() => 'no error', (e) => e.reasons[0].code);
+  }));
+  check('a change of each byte of a file is refused', codes.every((code, n) => code === (n < 22 ? 'unknown_backup_format' : 'backup_refused')));
+}
+{ // The order of the checks and the limit (USR-BAK-4, USR-BAK-7)
+  const body = fixedBody('before.jsonl');
+  const wrong = { ...given(), expected_store_id: 'store-b' };
+  const held = await memoryStore();
+  await writer(held);
+  const used = await memoryStore();
+  await restoreBody(used, body);
+  const readOnly = await memoryStore();
+  const own = await readOnly.call('user_info', {});
+  await readOnly.call('user_supersede', { store_id: own.store_id, generation: { number: 2, id: 'g' } });
+  for (const store of [held, used, readOnly]) {
+    store.mostBody = 1;
+    check('the form is the first check', await refusedCode(store, restoreBody(store, '', {})) === 'field_count');
+    check('a new store is the second check', await refusedCode(store, restoreBody(store, 'xx')) === 'store_not_empty');
+  }
+  const small = await memoryStore();
+  small.mostBody = 1;
+  check('the size is before the body', await refusedCode(small, restoreBody(small, 'xx', wrong)) === 'backup_too_large');
+  check('the format is before the size', await refusedCode(small, small.call('user_restore', { key: backupKey, file: to64(new Uint8Array(200)), ...wrong })) === 'unknown_backup_format');
+  small.mostBody = body.length - 1;
+  check('the body is before the store ID', await refusedCode(small, restoreBody(small, 'xx', wrong)) === 'backup_invalid');
+  check('a body above the limit', await refusedCode(small, restoreBody(small, body)) === 'backup_too_large');
+  small.mostBody = body.length;
+  check('a body at the limit', userCode(await restoreBody(small, body)) === 'ok');
+  small.mostBody = BACKUP_LIMIT;
+  const size = (await exportedBody(small)).length;
+  small.mostBody = size;
+  check('an export at the limit', userCode(await small.call('user_export', { key: backupKey })) === 'ok');
+  small.mostBody = size - 1;
+  check('an export above the limit', await refusedCode(small, small.call('user_export', { key: backupKey })) === 'backup_too_large');
+  check('the limit of a body', BACKUP_LIMIT === 256 * 1024 * 1024);
+}
+{ // A writer at the end of its life does not stop a restore (USR-WRT-5)
+  let now = 1e12;
+  const store = await memoryStore({ clock: () => now });
+  await store.call('user_acquire', { life: 60 });
+  now += 59999;
+  check('a writer stops a restore', userCode(await restoreBody(store, fixedBody('before.jsonl'))) === 'store_not_empty');
+  now += 1;
+  check('a restore after the life of a writer', userCode(await restoreBody(store, fixedBody('before.jsonl'))) === 'ok');
+}
+{ // More records than one read of an export, and the file ID (USR-BAK-3, USR-BAK-14)
+  const store = await memoryStore({ key: appKey(1) });
+  const grant = await writer(store);
+  const names = Array.from({ length: 600 }, (_, n) => `k${n}`);
+  await store.call('user_commit', sealCommit(grant, 'r', names.map((k) => write(k, 0, k))));
+  for (const k of [...names, '\uffee', '\u{1f600}']) await store.call('user_intent', sealIntent(k)); // the last two have a different order in UTF-16
+  const all = checked(new Uint8Array(Buffer.from(await exportedBody(store))));
+  check('an export of many records', all.revisions.length === 600 && all.requests.length === 603 && userCode(await restoreBody(await memoryStore(), await exportedBody(store), { ...given(), expected_store_id: all.head.store_id })) === 'ok');
+  const [one, two] = [await store.call('user_export', { key: backupKey }), await store.call('user_export', { key: backupKey })].map((x) => x.items[0]);
+  const same = (await store.call('user_export', { key: backupKey, file_id: one.file_id })).items[0];
+  check('a random file ID, and equal files for one file ID', one.file_id !== two.file_id && same.file === one.file);
+}
+{ // A fault in a restore into a sealed store: the earlier data key stays
+  const store = await memoryStore({ key: appKey(1) });
+  const before = store.fingerprint();
+  const wrapped = to64(store.db.get('SELECT wrapped FROM seal')[0]);
+  const { putErase } = store;
+  store.putErase = () => { throw new Error('a planted fault'); };
+  const broken = await restoreBody(store, fixedBody('erased.jsonl'));
+  store.putErase = putErase;
+  check('a fault in a restore changes nothing', userCode(broken) === 'storage_error' && broken.cleanup === null && store.fingerprint() === before
+    && to64(store.db.get('SELECT wrapped FROM seal')[0]) === wrapped);
+  check('the sealed store is usable after the fault', userCode(await store.call('user_intent', sealIntent('r'))) === 'ok'
+    && userCode(await store.call('user_request', { request: 'r' })) === 'ok');
+  const again = await UserStore.open(store.db, { key: appKey(1) });
+  check('the content from after the fault has the data key of the file', userCode(await again.call('user_request', { request: 'r' })) === 'ok');
+}
+const moveFolder = fs.mkdtempSync(path.join(os.tmpdir(), 'aavanam-backup-'));
+try { // The files of a sealed store, and the move of the writer (USR-BAK-1, USR-BAK-13, USR-WRT-7)
+  const file = (name) => path.join(moveFolder, name);
+  const open = (name, options) => UserStore.open(new NodeConnection(new DatabaseSync(file(name))), options);
+  const keys = { first: { key: appKey(1) }, second: { key: appKey(2) }, plain: {} };
+  const first = await open('first', keys.first);
+  const oldWrap = first.db.get('SELECT wrapped FROM seal')[0];
+  const restored = await restoreBody(first, fixedBody('before.jsonl'));
+  const moved = (await first.call('user_export', { key: backupKey })).items[0].file;
+  const content = Buffer.concat(fs.readdirSync(moveFolder).map((n) => fs.readFileSync(file(n))));
+  check('the files have no key, no plain content and no earlier data key', userCode(restored) === 'ok'
+    && ![un64(backupKey), 'north', 'weekly', 'sample/text/v1', ...partsOf(oldWrap)].some((x) => content.includes(x)));
+  for (const name of ['second', 'plain']) {
+    const store = await open(name, keys[name]);
+    const result = await store.call('user_restore', { key: backupKey, file: moved, ...given() });
+    check(`a file of a sealed store in the store ${name}`, userCode(result) === 'ok' && result.generation.number === restored.generation.number + 1);
+    await first.call('user_supersede', { store_id: 'store-a', generation: name === 'second' ? result.generation : { number: 9, id: 'g9' } });
+    await store.close();
+  }
+  await first.close();
+  const version = new DatabaseSync(file('first'));
+  check('a read-only store has a different form version', version.prepare('PRAGMA user_version').get().user_version === 28105);
+  version.close();
+  check('a wrong key does not open a read-only store', await refusal(open('first', keys.second)) === 'KeyRefused');
+  const again = await open('first', keys.first);
+  const info = await again.call('user_info', {});
+  check('a read-only store stays read only after an open', info.superseded_by.number === 9 && userCode(await again.call('user_acquire', { life: 60 })) === 'store_superseded');
+  check('a read-only store has its content and an export', (await again.call('user_get', { reads: [{ key: 'home-branch' }] })).items[0].value === 'bm9ydGg='
+    && userCode(await again.call('user_export', { key: backupKey })) === 'ok');
+  check('a read-only store does not open as a device store', await refusedOpen(() => new Store(again.db)));
+  await again.close();
+
+  // The Python reference reads a file of this module, and this module reads a file of the Python reference.
+  const python389 = (script, input) => JSON.parse(execFileSync('python3', ['-B', '-c', `import json, sys
+sys.path[:0] = [${JSON.stringify(path.join(ROOT, 'src'))}]
+from aavanam.user import UserStore
+given = json.load(sys.stdin)
+store = UserStore()
+${script}`], { input: JSON.stringify(input), encoding: 'utf8' }));
+  const there = python389("one = store.call('user_restore', given)\ntwo = store.call('user_export', {'key': given['key']})\nprint(json.dumps([one, two, store.call('user_list', {})]))",
+    { key: backupKey, file: moved, ...given() });
+  const here = await memoryStore({ key: appKey(3) });
+  const back = await here.call('user_restore', { key: backupKey, file: there[1].items[0].file, ...given() });
+  check('the Python reference restores a file of this module', there[0].status === 'ok' && there[0].store_id === 'store-a');
+  check('this module restores a file of the Python reference', userCode(back) === 'ok'
+    && canonical((await here.call('user_list', {})).items) === canonical(there[2].items));
+} finally {
+  fs.rmSync(moveFolder, { recursive: true });
 }
 
 console.log(`${checks - failed} passed, ${failed} failed`);
