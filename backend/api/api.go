@@ -35,7 +35,7 @@ const (
 
 // The limits of a listener with no configured value.
 const (
-	DefaultMaxBodyBytes = 16 << 20
+	DefaultMaxBodyBytes = 1 << 20
 	DefaultDeadline     = 30 * time.Second
 	DefaultMaxCalls     = 64
 )

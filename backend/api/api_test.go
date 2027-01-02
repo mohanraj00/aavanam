@@ -210,6 +210,22 @@ func TestBodyLimit(t *testing.T) {
 	}
 }
 
+// NET-LIM-1 and NET-VER-1: with no configured value, the limit is 1 MiB, as docs/COMPATIBILITY.md says, and the
+// description declares it.
+func TestDefaultBodyLimit(t *testing.T) {
+	const limit = 1048576
+	s := start(t, nil, api.Config{})
+	if status, _, body := s.do("GET", "/v1/about", nil); status != 200 || !strings.Contains(body, `"max_body_bytes":1048576,`) {
+		t.Errorf("the description: HTTP %d %s", status, body)
+	}
+	for size, want := range map[int]int{limit: 200, limit + 1: 413} {
+		body := `{"collection":"` + strings.Repeat("c", size-len(`{"collection":""}`)) + `"}`
+		if status, _, _ := s.do("POST", "/v1/op/publications", strings.NewReader(body)); status != want {
+			t.Errorf("a body of %d bytes: HTTP %d, want %d", size, status, want)
+		}
+	}
+}
+
 // slow is a storage whose calls wait for the end of their context.
 type slow struct{ ops.Storage }
 

@@ -46,6 +46,10 @@ NET-TRN-1 specifies HTTP/1.1 over TCP. NET-TRN-5 sets the default TCP address an
 
 On Linux, the socket mode can prevent other local users from reading the store. Use `0660` to give access to the socket owner and members of its group. Set the group through the service account or the socket directory. Give permitted clients search permission on the directories in the path. Use directory permissions to restrict access on systems that do not check socket modes on connect.
 
+### Body limit
+
+Use `--max-body-bytes` to set the limit of a request body on the read listener. The default is 1048576 bytes (1 MiB). In release 1.4.0 and earlier, it was 16 MiB. A larger body gives the HTTP status 413 and no envelope (NET-LIM-1). `GET /v1/about` gives the value in `max_body_bytes`. Increase it only if your clients send larger requests, because a call can need much more memory than the size of its body. The write listener has a separate limit, `--write-max-body-bytes`.
+
 ### Call limit
 
 Use `--max-calls` to set one limit for all operations on the read listener. The default is 64. After the handler reads the body and checks its size, the call waits if all places are in use. The wait counts in `--deadline`. If the deadline ends during the wait, the call gives `deadline_exceeded` and the operation does not start. A call can still hold its place after it gives `deadline_exceeded`. The place becomes free when the operation ends.

@@ -284,6 +284,15 @@ An operator that sets the limit accepts that a large read can fail. The client c
 
 The Go field `api.Config.MaxResultBytes` is in a stable package. The flag `--max-result-bytes` is experimental.
 
+### The default limit of a request body
+
+After release 1.4.0, the default of `--max-body-bytes`, and of `MaxBodyBytes` in `backend/api`, is 1 MiB. It was 16 MiB. The limit is a setting of the server (NET-LIM-1), so `aavanam-read/v1` does not change. These are the effects:
+
+- A read request with a body of more than 1 MiB gives the HTTP status 413 after an upgrade, if the operator did not set the limit. An operator that needs larger requests sets `--max-body-bytes 16777216`, and then the server has the limit of release 1.4.0.
+- A `read_many` with 1,000 references, its limit (CRD-MANY-4), has a body of less than 100 KiB. A query vector of 4,096 numbers (IDX-SRC-8) has a body of less than 25 KiB in its compact form.
+- A client can read `max_body_bytes` from the description before it sends a large request (NET-VER-1).
+- The limit of the write listener does not change.
+
 ### The limit for concurrent calls
 
 From release 1.3.0, the read handler of `backend/api` limits the calls that run at one time. The default is 64. This limit is a setting of the server, and it is not a part of `aavanam-read/v1`. It adds no status, no reason code and no field of the description, and it does not change `api_minor`. A call above the limit waits, and the wait counts in the deadline of NET-LIM-2. Thus under load, an upgrade can give `deadline_exceeded` for a call that completed before. The operator then sets a larger limit. The Go field `api.Config.MaxCalls` and the constant `api.DefaultMaxCalls` are in a stable package. The flag `--max-calls` is experimental. The Go tests of `backend/api` check the limit.
