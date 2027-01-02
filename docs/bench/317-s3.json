@@ -1,6 +1,6 @@
 {
   "format": "aavanam-bench/v1",
-  "date": "2027-01-02T14:45:48Z",
+  "date": "2027-01-02T18:08:00Z",
   "note": "Each value is for the machine of this run only. It is not a claim for a different machine.",
   "machine": {
     "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz",
@@ -31,23 +31,23 @@
           "name": "stale_inputs_many",
           "clients": 1,
           "count": 10,
-          "p50_ms": 14.779,
-          "p95_ms": 19.181,
-          "max_ms": 19.181
+          "p50_ms": 16.646,
+          "p95_ms": 20.315,
+          "max_ms": 20.315
         },
         {
           "name": "stale_inputs",
           "clients": 1,
           "count": 10000,
-          "p50_ms": 0.186,
-          "p95_ms": 0.391,
-          "max_ms": 6.743
+          "p50_ms": 0.262,
+          "p95_ms": 0.493,
+          "max_ms": 6.742
         }
       ],
       "times_ms": {
-        "build": 395.178,
-        "stale_inputs_many_total": 150.108,
-        "stale_inputs_total": 2099.347
+        "build": 465.093,
+        "stale_inputs_many_total": 165.884,
+        "stale_inputs_total": 2859.982
       }
     },
     {
@@ -67,26 +67,26 @@
           "name": "stale_inputs_many",
           "clients": 1,
           "count": 10,
-          "p50_ms": 30.765,
-          "p95_ms": 40.712,
-          "max_ms": 40.712
+          "p50_ms": 40.429,
+          "p95_ms": 55.466,
+          "max_ms": 55.466
         },
         {
           "name": "stale_inputs",
           "clients": 1,
           "count": 10000,
-          "p50_ms": 1.982,
-          "p95_ms": 2.709,
-          "max_ms": 8.061
+          "p50_ms": 2.318,
+          "p95_ms": 3.456,
+          "max_ms": 24.224
         }
       ],
       "values": {
         "pg_relations_bytes": 20520960
       },
       "times_ms": {
-        "build": 2487.255,
-        "stale_inputs_many_total": 316.86,
-        "stale_inputs_total": 20574.008
+        "build": 2899.237,
+        "stale_inputs_many_total": 423.359,
+        "stale_inputs_total": 24390.014
       }
     }
   ]

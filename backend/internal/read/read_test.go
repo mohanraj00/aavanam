@@ -2,6 +2,8 @@ package read_test
 
 import (
 	"context"
+	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -10,6 +12,7 @@ import (
 	"github.com/mohanraj00/aavanam/backend/core/check"
 	"github.com/mohanraj00/aavanam/backend/core/envelope"
 	"github.com/mohanraj00/aavanam/backend/core/jsontext"
+	"github.com/mohanraj00/aavanam/backend/core/kinds"
 	"github.com/mohanraj00/aavanam/backend/core/memstore"
 	"github.com/mohanraj00/aavanam/backend/core/ops"
 	"github.com/mohanraj00/aavanam/backend/internal/read"
@@ -190,5 +193,79 @@ func TestStaleInputsMaxRefs(t *testing.T) {
 		if out := call(`,"max_refs":` + bad); out.Status != "failed" || len(out.Reasons) != 1 || out.Reasons[0].Code != "field_type" {
 			t.Errorf("max_refs %s: %s", bad, out.JSON())
 		}
+	}
+}
+
+// The locks of one `stale_inputs_many` call have different closures. The call keeps a limited number of references for
+// the later locks, and the limit does not change an item (CHG-BAT-2).
+func TestStaleInputsManyLimitsItsSharedReads(t *testing.T) {
+	// A closure of this test has 2 objects and each unit has 10 locks or less, so one lock adds fewer than 20 references to
+	// the maps with no list.
+	const locks, limit, oneLock = 200, 40, 20
+	r := ops.NewRegistry()
+	read.Register(r)
+	write.Register(r)
+	lists, all := 0, 0
+	var items []envelope.Item
+	shared := limit
+	probe := ops.NewRegistry() // a second view of the same storage, with a handler that gives its memory
+	probe.Handle("stale_inputs_many", func(c *ops.Call) envelope.Envelope {
+		items, lists, all = read.CompareShared(c, shared)
+		return envelope.Envelope{Status: "ok"}
+	})
+	storage := memstore.New()
+	store, probed := ops.New(ops.Writer, storage, r), ops.New(ops.Writer, storage, probe)
+	probed.Profiles = map[string]bool{kinds.BaseProfile: true, kinds.LayerProfile: true} // also the walk of LYR-ISO-5
+	var texts, units, names []string
+	for n := range locks {
+		id := strconv.Itoa(n)
+		bindings := `{` + profile + `,"kind":"binding-set","logical_id":"bindings:` + id + `"}`
+		unit := `{` + profile + `,"kind":"knowledge-unit","logical_id":"unit-` + id + `","binding_set":"` + ref(t, bindings) + `"}`
+		lock := `{` + profile + `,"kind":"build-lock","inputs":["` + ref(t, unit) +
+			`"],"consumer":"sample-index","completeness":"aavanam/closure-only/v1"}`
+		for _, d := range []string{bindings, unit, lock} {
+			texts = append(texts, string(canon.AppendString(nil, d)))
+		}
+		if n%2 == 0 { // the other units are in no snapshot
+			units = append(units, `"`+ref(t, unit)+`"`)
+		} else {
+			for k := range 9 {
+				texts = append(texts, string(canon.AppendString(nil, strings.Replace(lock, "sample-index", "sample-index-"+strconv.Itoa(k), 1))))
+			}
+		}
+		names = append(names, `"`+ref(t, lock)+`"`)
+	}
+	snapshot := `{` + profile + `,"kind":"snapshot","collection":"c","units":[` + strings.Join(units, ",") + `]}`
+	texts = append(texts, string(canon.AppendString(nil, snapshot)))
+	if out := store.Call(context.Background(), jsontext.S("put"), []byte(`{"descriptors":[`+strings.Join(texts, ",")+`]}`)); out.Status != "ok" {
+		t.Fatalf("put: %s", out.JSON())
+	}
+	opened := store.Call(context.Background(), jsontext.S("open_context"), []byte(`{"roots":["`+ref(t, snapshot)+`"]}`))
+	if opened.Status != "ok" {
+		t.Fatalf("open_context: %s", opened.JSON())
+	}
+	run := func(limit int) []envelope.Item {
+		shared = limit
+		request := `{"context":"` + opened.Context.Str + `","locks":[` + strings.Join(append(names, names...), ",") + `]}`
+		if out := probed.Call(context.Background(), jsontext.S("stale_inputs_many"), []byte(request)); out.Status != "ok" {
+			t.Fatalf("stale_inputs_many: %s", out.JSON())
+		}
+		return items
+	}
+	want := run(1 << 30)
+	if lists < 4*limit || all-lists < 4*limit {
+		t.Fatalf("the test keeps only %d and %d references with no limit", lists, all)
+	}
+	for _, small := range []int{0, 1, limit} {
+		got := run(small)
+		if lists > small || all > small+oneLock {
+			t.Errorf("the call keeps %d references in lists and %d in all, and the limit is %d", lists, all, small)
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("the limit %d changes the items", small)
+		}
+	}
+	if want[0].Status != "ok" || want[1].Status != "not_found" {
+		t.Errorf("the first items are %v and %v", want[0].Status, want[1].Status)
 	}
 }

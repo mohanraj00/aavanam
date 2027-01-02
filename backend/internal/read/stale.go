@@ -49,6 +49,9 @@ func isMaxTotalRefs(v jsontext.Value) bool {
 	return ok && n >= 1 && n <= ops.StaleManyMaxTotalRefs
 }
 
+// staleMemoRefs limits the references that the locks of one call keep for the later locks.
+const staleMemoRefs = 1 << 17
+
 // staleManyPart is the number of locks whose descriptors one read gets.
 const staleManyPart = 128
 
@@ -66,7 +69,7 @@ func StaleInputsMany(c *ops.Call) envelope.Envelope {
 		item  envelope.Item
 		count int64
 	}
-	s := &stale{c: c, rc: rc, unreached: map[string]struct{}{}, kept: map[string][]string{}, same: map[string][]string{}}
+	s := newShared(c, rc, staleMemoRefs)
 	done := make(map[string]made, len(locks))
 	items := make([]envelope.Item, 0, len(locks))
 	b := budget.Of(c.Ctx)
@@ -78,7 +81,7 @@ func StaleInputsMany(c *ops.Call) envelope.Envelope {
 		}
 		one, has := done[lock]
 		if !has {
-			out := s.compare(lock, maxRefs)
+			out := s.compareNext(lock, maxRefs)
 			one = made{item: lockItem(lock, out), count: out.count}
 			done[lock] = one
 		}
@@ -243,6 +246,44 @@ type stale struct {
 	// one lock, which reads the covered closure in one read.
 	kept, same map[string][]string
 	clear      map[string]struct{} // the objects of the closures of earlier locks with no hidden object (LYR-ISO-5)
+	// size is the number of references in the four maps, limit is its limit for a call with many locks, and full tells
+	// that `kept` or `same` had no room for a list.
+	size, limit int
+	full        bool
+}
+
+// newShared returns the reads of a call with many locks. The locks share at most `limit` references.
+func newShared(c *ops.Call, rc *ops.ReadContext, limit int) *stale {
+	s := &stale{c: c, rc: rc, limit: limit}
+	s.forget()
+	return s
+}
+
+// forget drops what the earlier locks keep. The store reads it again if a later lock needs it, so no outcome changes.
+func (s *stale) forget() {
+	s.kept, s.same, s.unreached, s.clear = map[string][]string{}, map[string][]string{}, map[string]struct{}{}, nil
+	s.size, s.full = 0, false
+}
+
+// compareNext compares the next lock of a call with many locks. Before a lock, the call keeps `limit` references or
+// less. Thus the memory of a call does not grow with the sum of the closures of its locks.
+func (s *stale) compareNext(lock string, maxRefs int64) comparison {
+	if s.full || s.size > s.limit {
+		s.forget()
+	}
+	return s.compare(lock, maxRefs)
+}
+
+// keep puts a list into `kept` or `same` if the limit has room for it.
+func (s *stale) keep(memo map[string][]string, ref string, out []string) {
+	switch cost := 1 + len(out); {
+	case memo == nil:
+	case s.size+cost > s.limit:
+		s.full = true
+	default:
+		s.size += cost
+		memo[ref] = out
+	}
 }
 
 // targets returns the `refs` of an object (KND-DEP-2).
@@ -253,7 +294,7 @@ func (s *stale) targets(ref string) []string {
 	out, has := s.kept[ref]
 	if !has {
 		out = s.c.S.Targets(ref)
-		s.kept[ref] = out
+		s.keep(s.kept, ref, out)
 	}
 	return out
 }
@@ -308,9 +349,7 @@ func (s *stale) counterparts(ref string) []string {
 	out, has := s.same[ref]
 	if !has {
 		out = s.findCounterparts(ref)
-		if s.same != nil {
-			s.same[ref] = out
-		}
+		s.keep(s.same, ref, out)
 	}
 	return out
 }
@@ -371,6 +410,7 @@ func (s *stale) hides(roots []string) bool {
 			todo = append(todo, s.targets(ref)...)
 		}
 	}
+	s.size += len(seen)
 	if s.clear == nil {
 		s.clear = seen
 	} else {
@@ -433,6 +473,7 @@ func (s *stale) reach(ref string) reach {
 	if other {
 		return reachHidden
 	}
+	s.size += len(seen)
 	for r := range seen {
 		s.unreached[r] = struct{}{}
 	}

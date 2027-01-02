@@ -650,10 +650,10 @@ The run was on 2027-01-02 (UTC), on the change that adds `stale_inputs_many` (#3
 
 | Storage | 1 000 locks in one call, p50 / largest | 10 000 locks in 10 calls | One lock in one call, p50 / p95 | 10 000 locks in 10 000 calls |
 |---|---|---|---|---|
-| In memory | 14.8 / 19.2 | 150 | 0.186 / 0.391 | 2 099 |
-| PostgreSQL 17.12 | 30.8 / 40.7 | 317 | 1.98 / 2.71 | 20 574 |
+| In memory | 16.6 / 20.3 | 166 | 0.262 / 0.493 | 2 860 |
+| PostgreSQL 17.12 | 40.4 / 55.5 | 423 | 2.32 / 3.46 | 24 390 |
 
-The locks of this shape share 40 tables, and the store reads each shared object one time for a request. Locks that share no input need more reads. The record does not measure such locks, large closures, a layered context or more than one client.
+The locks of this shape share 40 tables, and the store reads each shared object one time for a request. The store keeps at most 131 072 references for the later locks of a request, and this shape stays below this limit. Locks that share no input need more reads. The record does not measure such locks, large closures, a layered context or more than one client.
 
 ## Findings of the first run
 
