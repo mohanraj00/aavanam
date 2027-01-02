@@ -18,6 +18,7 @@ const { has } = d;
 
 // The `user_version` of the file of a user store (user.mjs). The file of a device store has 0.
 export const USER_FORM = 28101;
+export const READ_ONLY_USER_FORM = 28105; // a user store that a newer generation made read only (USR-WRT-7)
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS objects (ref TEXT PRIMARY KEY, kind TEXT NOT NULL, descriptor TEXT NOT NULL);
@@ -81,7 +82,7 @@ export class Store {
     if (profiles.includes(SIGNED_PROFILE) && !operations.declare_statement_root) {
       throw new Error('this build of the reader has no signed bundle profile (signed.mjs)');
     }
-    if (db.get('PRAGMA user_version')[0] === USER_FORM) throw new Error('the file is a user store (USR-ISO-3)');
+    if ([USER_FORM, READ_ONLY_USER_FORM].includes(db.get('PRAGMA user_version')[0])) throw new Error('the file is a user store (USR-ISO-3)');
     this.db = db;
     this.profiles = [...profiles];
     this.capabilities = { ...CAPABILITIES };

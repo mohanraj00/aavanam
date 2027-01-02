@@ -287,7 +287,7 @@ Each vector has an `id`, `clauses`, `provenance`, `fact_index`, `fact`, `citatio
 
 ## The fixed bodies of a user store backup
 
-`user-backup/` has the bodies of a backup of a user store, one file for each state, and `cases.json` (USR-BAK-2 to USR-BAK-10). A person can read each body, and its bytes were written from the clauses and not from a run. The runner does not use this folder, because no operation gives or takes a body in plain form. `tests/test_user_backup.py` and the Go tests of `backend/core/user` read the files, so the two implementations agree on the bytes. In a body, `g1` and `store-a` are in the place of the random IDs of a new store, and `new` is in the place of the ID of the new generation. `cases.json` has four groups:
+`user-backup/` has the bodies of a backup of a user store, one file for each state, and `cases.json` (USR-BAK-2 to USR-BAK-10). A person can read each body, and its bytes were written from the clauses and not from a run. The runner does not use this folder, because no operation gives or takes a body in plain form. `tests/test_user_backup.py`, the Go tests of `backend/core/user` and the unit tests of `reference/browser` read the files, so the three implementations agree on the bytes. In a body, `g1` and `store-a` are in the place of the random IDs of a new store, and `new` is in the place of the ID of the new generation. `cases.json` has four groups:
 
 - `exports`: the operations that make a state, and the body of this state. `$grant` is the grant of the writer role.
 - `restores`: a body, the inputs of the restore, and the body of the result. An absent `erase_list` is an empty list here, and an absent `newest_generation` is 0.
