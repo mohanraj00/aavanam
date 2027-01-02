@@ -1,0 +1,206 @@
+{
+  "format": "aavanam-vector/v1",
+  "title": "A lock of an earlier layer of the same scope gives the changes of the later layer",
+  "clauses": [
+    "LYR-ISO-5",
+    "LYR-ISO-6",
+    "CHG-STL-6"
+  ],
+  "provenance": {
+    "type": "spec",
+    "note": "Derived from the cited clauses and the definition of the fixture site-handbook. The two layers have the same base and scope, so the unit of the earlier layer is not a hidden object."
+  },
+  "profile": "aavanam/layer/v1",
+  "fixture": "site-handbook",
+  "steps": [
+    {
+      "operation": "put",
+      "request": {
+        "descriptors": [
+          {
+            "as": "lk",
+            "value": {
+              "descriptor_profile": "aavanam/base/v1",
+              "kind": "build-lock",
+              "inputs": [
+                {
+                  "$ref": "u-pump-n"
+                }
+              ],
+              "consumer": "sample-index",
+              "completeness": "aavanam/closure-only/v1",
+              "view": [
+                {
+                  "$ref": "base"
+                },
+                {
+                  "$ref": "layer-north"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      }
+    },
+    {
+      "operation": "put",
+      "request": {
+        "descriptors": [
+          {
+            "as": "u-pump-n2",
+            "value": {
+              "descriptor_profile": "aavanam/base/v1",
+              "kind": "knowledge-unit",
+              "logical_id": "pump",
+              "binding_set": {
+                "$ref": "b-pump-n"
+              },
+              "narratives": [
+                {
+                  "$ref": "a-seal"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      }
+    },
+    {
+      "operation": "put",
+      "request": {
+        "descriptors": [
+          {
+            "as": "layer-north-2",
+            "value": {
+              "descriptor_profile": "aavanam/base/v1",
+              "kind": "layer",
+              "base": "sample-site-handbook",
+              "scope": "site-north",
+              "units": [
+                {
+                  "$ref": "u-pump-n2"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      }
+    },
+    {
+      "operation": "open_context",
+      "request": {
+        "roots": [
+          {
+            "$ref": "base"
+          }
+        ],
+        "layer": {
+          "ref": {
+            "$ref": "layer-north-2"
+          },
+          "scope": "site-north"
+        }
+      },
+      "as_context": "c",
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          },
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      }
+    },
+    {
+      "operation": "stale_inputs",
+      "request": {
+        "context": {
+          "$context": "c"
+        },
+        "lock": {
+          "$ref": "lk"
+        }
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "a-pump-n"
+              },
+              "kind": "artifact",
+              "change": "removed"
+            }
+          },
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "a-seal"
+              },
+              "kind": "artifact",
+              "change": "added"
+            }
+          },
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "u-pump-n"
+              },
+              "kind": "knowledge-unit",
+              "change": "revised",
+              "revisions": [
+                {
+                  "$ref": "u-pump-n2"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,102 @@
+{
+  "format": "aavanam-vector/v1",
+  "title": "A lock of a layer is current in a context with that layer",
+  "clauses": [
+    "LYR-ISO-5",
+    "CHG-STL-7"
+  ],
+  "provenance": {
+    "type": "spec",
+    "note": "Derived from the cited clauses and the definition of the fixture site-handbook. Each object of the covered closure is a member."
+  },
+  "profile": "aavanam/layer/v1",
+  "fixture": "site-handbook",
+  "steps": [
+    {
+      "operation": "put",
+      "request": {
+        "descriptors": [
+          {
+            "as": "lk",
+            "value": {
+              "descriptor_profile": "aavanam/base/v1",
+              "kind": "build-lock",
+              "inputs": [
+                {
+                  "$ref": "u-fan-s"
+                }
+              ],
+              "consumer": "sample-index",
+              "completeness": "aavanam/closure-only/v1",
+              "view": [
+                {
+                  "$ref": "base"
+                },
+                {
+                  "$ref": "layer-south"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      }
+    },
+    {
+      "operation": "open_context",
+      "request": {
+        "roots": [
+          {
+            "$ref": "base"
+          }
+        ],
+        "layer": {
+          "ref": {
+            "$ref": "layer-south"
+          },
+          "scope": "site-south"
+        }
+      },
+      "as_context": "c",
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          },
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      }
+    },
+    {
+      "operation": "stale_inputs",
+      "request": {
+        "context": {
+          "$context": "c"
+        },
+        "lock": {
+          "$ref": "lk"
+        }
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": []
+      }
+    }
+  ]
+}

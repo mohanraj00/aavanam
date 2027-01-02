@@ -1,0 +1,132 @@
+{
+  "format": "aavanam-vector/v1",
+  "title": "In a context with no layer, a root that no layer reaches keeps not_in_context",
+  "clauses": [
+    "CHG-STL-4",
+    "LYR-ISO-5"
+  ],
+  "provenance": {
+    "type": "spec",
+    "note": "Derived from the cited clauses and the definition of the fixture site-handbook. No layer has the root, so it is not a hidden object."
+  },
+  "profile": "aavanam/layer/v1",
+  "fixture": "site-handbook",
+  "pair": "impact/stale-plain-snapshot-object-ok",
+  "steps": [
+    {
+      "operation": "put",
+      "request": {
+        "descriptors": [
+          {
+            "as": "u-new",
+            "value": {
+              "descriptor_profile": "aavanam/base/v1",
+              "kind": "knowledge-unit",
+              "logical_id": "new-part",
+              "binding_set": {
+                "$ref": "b-seal"
+              },
+              "narratives": [
+                {
+                  "$ref": "a-seal"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      }
+    },
+    {
+      "operation": "put",
+      "request": {
+        "descriptors": [
+          {
+            "as": "lk",
+            "value": {
+              "descriptor_profile": "aavanam/base/v1",
+              "kind": "build-lock",
+              "inputs": [
+                {
+                  "$ref": "u-new"
+                }
+              ],
+              "consumer": "sample-index",
+              "completeness": "aavanam/closure-only/v1"
+            }
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      }
+    },
+    {
+      "operation": "open_context",
+      "request": {
+        "roots": [
+          {
+            "$ref": "base"
+          }
+        ]
+      },
+      "as_context": "c",
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      }
+    },
+    {
+      "operation": "stale_inputs",
+      "request": {
+        "context": {
+          "$context": "c"
+        },
+        "lock": {
+          "$ref": "lk"
+        }
+      },
+      "expect": {
+        "status": "not_found",
+        "reasons": [
+          "not_in_context"
+        ],
+        "items": [],
+        "store_unchanged": true,
+        "reason_details": [
+          {
+            "code": "not_in_context",
+            "refs": [
+              {
+                "$ref": "u-new"
+              }
+            ],
+            "capabilities": []
+          }
+        ]
+      }
+    }
+  ]
+}

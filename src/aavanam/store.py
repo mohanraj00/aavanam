@@ -2643,7 +2643,11 @@ class Store:
                         named.setdefault(k, []).append(member)
             return named.get(key, [])
 
+        if self.hides(roots, members):
+            raise Failure('not_found', [reason('unknown_ref', [lock])])  # LYR-ISO-5
         missing = sorted(r for r in set(roots) if not counterparts(r))
+        if missing and members.view:  # LYR-ISO-5: a layered context gives the result of a hidden object
+            raise Failure('not_found', [reason('unknown_ref', [lock])])
         if missing:
             raise Failure('not_found', [reason('not_in_context', [r]) for r in missing])
         current = {c for r in roots for c in counterparts(r)}  # CHG-STL-5 rule 1
@@ -2685,6 +2689,51 @@ class Store:
         for y in added:
             items[y] = item(ref=y, kind=self.kind(y), change='added')
         return self.result('stale_inputs', [items[r] for r in sorted(items)], context)
+
+    def hides(self, roots: list[str], members: Members) -> bool:
+        """Tell if the closure of the roots has a hidden object (LYR-ISO-5). The walk stops at a member and at an object
+        that a snapshot or a layer of the same readers reaches, because the closure of such an object has no hidden
+        object."""
+        if LAYER_PROFILE not in self.profiles:  # LYR-PRF-1
+            return False
+        layer = self.descriptor(members.view[1]) if members.view else None
+        readers = (layer['base'], layer['scope']) if layer else None
+        todo, seen, unreached = deque(roots), set(roots), set()
+        while todo:
+            ref = todo.popleft()
+            if ref in members:
+                continue
+            reach = self.reach(ref, readers, unreached)
+            if reach == 'hidden':
+                return True
+            if reach is None:
+                fresh = self.targets(ref) - seen
+                seen |= fresh
+                todo.extend(fresh)
+        return False
+
+    def reach(self, ref: str, readers: tuple | None, unreached: set[str]) -> str | None:
+        """Tell which closures have an object that is not a member: 'shown' for a snapshot or a layer with the base and
+        the scope of `readers` (LYR-ISO-6), 'hidden' for only other layers, and None for no snapshot and no layer.
+        `unreached` keeps the objects with the value None for the later walks of the call."""
+        seen, todo, other = {ref}, deque([ref]), False
+        while todo:
+            source = todo.popleft()
+            kind = self.kind(source)
+            if kind == 'layer':
+                desc = self.descriptor(source)
+                if (desc['base'], desc['scope']) == readers:
+                    return 'shown'
+                other = True
+            elif kind == 'snapshot':
+                return 'shown'
+            fresh = self.sources(source) - seen - unreached
+            seen |= fresh
+            todo.extend(fresh)
+        if other:
+            return 'hidden'
+        unreached |= seen
+        return None
 
     def removed_kind(self, ref: str) -> str | None:
         """The kind of a removed object, from its removal record (REL-RMV-5)."""

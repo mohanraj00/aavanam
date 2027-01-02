@@ -131,6 +131,17 @@ If no check fails, the layer item has status `ok` and the field `ref`, the `ref`
 
 **LYR-ISO-4.** The base profile has no operation that lists the layers of a base collection or the scopes of a store. In a layered context, the only member of kind `layer` is the layer of the context.
 
+**LYR-ISO-5.** This clause gives an outcome of `stale_inputs` after the checks of CHG-STL-2 and before CHG-STL-4. An object of the covered closure of the lock (CHG-STL-3) is a hidden object if all of these conditions are true:
+
+1. The object is not a member of the read context.
+2. The closure of a layer in the store has the object (KND-DEP-3).
+3. No closure of a snapshot in the store has the object.
+4. In a layered context, no closure of a layer with the `base` and the `scope` of the layer of the context has the object.
+
+If the covered closure has a hidden object, the result has status `not_found` with one reason `unknown_ref`, and no items. The `refs` of the reason name the lock, because the request names only the lock (LYR-ISO-1). Thus the result is the same as for a lock that is not in the store (CHG-STL-2). In a layered context, the result is also the same if a root of the lock has no counterpart (CHG-STL-4, LYR-ISO-2). If this clause gives an outcome, CHG-STL-4 and CHG-STL-6 give none. The store does not leave out the item of a hidden object from an `ok` result, because the list can then look like a full list (CHG-STL-7).
+
+**LYR-ISO-6.** Two layers with the same `base` and the same `scope` have the same readers (LYR-DEF-2), for example an earlier and a later layer of one scope. Thus, in a layered context, `stale_inputs` can give an item that names an object that only a different layer with the `base` and the `scope` of the layer of the context reaches. This is the only exception to LYR-ISO-1. A lock of the earlier layer then shows what the later layer changed.
+
 ### Locks in a layered context
 
 **LYR-LCK-1.** Under this profile, the kinds `execution-lock` and `build-lock` have the field `view`, a set of references to objects of kind `snapshot` or `layer` (LYR-PRF-2). In a layered context, `execution_inputs` and `build_inputs` write a lock with `view` (LCK-EXE-4, LCK-BLD-3). Its values are the base snapshot and the layer of the context, and no other value. In a read context with no layer, the lock has no `view`. The request has no field for `view`: the store takes the values from the read context.

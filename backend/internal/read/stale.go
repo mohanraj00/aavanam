@@ -5,6 +5,7 @@ import (
 
 	"github.com/mohanraj00/aavanam/backend/core/envelope"
 	"github.com/mohanraj00/aavanam/backend/core/jsontext"
+	"github.com/mohanraj00/aavanam/backend/core/kinds"
 	"github.com/mohanraj00/aavanam/backend/core/ops"
 )
 
@@ -44,11 +45,17 @@ func StaleInputs(c *ops.Call) envelope.Envelope {
 	}
 	covered := c.References(roots...)
 	s := &stale{c: c, rc: rc}
+	if s.hides(roots) {
+		ops.FailWith("not_found", envelope.R("unknown_ref", lock)) // LYR-ISO-5
+	}
 	var missing []envelope.Reason
 	for _, root := range sortedSet(roots) {
 		if len(s.counterparts(root)) == 0 {
 			missing = append(missing, envelope.R("not_in_context", root)) // CHG-STL-4
 		}
+	}
+	if len(missing) > 0 && rc.Layer != "" { // LYR-ISO-5: a layered context gives the result of a hidden object
+		ops.FailWith("not_found", envelope.R("unknown_ref", lock))
 	}
 	if len(missing) > 0 {
 		ops.FailWith("not_found", missing...)
@@ -165,6 +172,105 @@ func (s *stale) counterparts(ref string) []string {
 		}
 	}
 	return s.named[id]
+}
+
+// readers is the base and the scope of a layer (LYR-DEF-2).
+type readers struct{ base, scope string }
+
+func (s *stale) readersOf(layer string) readers {
+	desc, _ := s.c.Descriptor(layer)
+	return readers{str(desc, "base"), str(desc, "scope")}
+}
+
+// hides tells if the closure of the roots has a hidden object (LYR-ISO-5). The walk stops at a member and at
+// an object that a snapshot or a layer of the same readers reaches, because the closure of such an object has
+// no hidden object.
+func (s *stale) hides(roots []string) bool {
+	if !s.c.Store.Profiles[kinds.LayerProfile] { // LYR-PRF-1
+		return false
+	}
+	seen := map[string]struct{}{}
+	unreached := map[string]struct{}{}
+	todo := append([]string(nil), roots...)
+	for len(todo) > 0 {
+		s.check()
+		ref := todo[len(todo)-1]
+		todo = todo[:len(todo)-1]
+		if _, done := seen[ref]; done {
+			continue
+		}
+		seen[ref] = struct{}{}
+		if s.rc.Has(ref) {
+			continue
+		}
+		switch s.reach(ref, unreached) {
+		case reachHidden:
+			return true
+		case reachNone:
+			todo = append(todo, s.c.S.Targets(ref)...)
+		}
+	}
+	return false
+}
+
+// reach tells which closures have an object that is not a member.
+type reach int
+
+const (
+	reachNone   reach = iota // no snapshot and no layer
+	reachShown               // a snapshot, or a layer with the readers of the layer of the context (LYR-ISO-6)
+	reachHidden              // only other layers
+)
+
+// reach walks from an object to its sources, one level at a time, so a snapshot near the object stops the walk
+// early. The set unreached keeps the objects with the value reachNone for the later walks of the call.
+func (s *stale) reach(ref string, unreached map[string]struct{}) reach {
+	other := false
+	shows := func(layer string) bool {
+		other = true
+		return s.rc.Layer != "" && s.readersOf(layer) == s.readersOf(s.rc.Layer)
+	}
+	switch s.c.Kind(ref) { // the closure of a root has the root (KND-DEP-3)
+	case "snapshot":
+		return reachShown
+	case "layer":
+		if shows(ref) {
+			return reachShown
+		}
+	}
+	seen := map[string]struct{}{ref: {}}
+	for level := []string{ref}; len(level) > 0; {
+		if len(s.c.SourcesOf("snapshot", level)) > 0 {
+			return reachShown
+		}
+		for _, layers := range s.c.SourcesOf("layer", level) {
+			for _, layer := range layers {
+				if shows(layer) {
+					return reachShown
+				}
+			}
+		}
+		var next []string
+		for _, target := range level {
+			s.check()
+			for _, source := range s.c.S.Sources(target) {
+				_, done := seen[source]
+				_, none := unreached[source]
+				if !done && !none {
+					seen[source] = struct{}{}
+					next = append(next, source)
+				}
+			}
+		}
+		level = next
+	}
+	if other {
+		return reachHidden
+	}
+	for r := range seen {
+		unreached[r] = struct{}{}
+	}
+	return reachNone
 }
 
 // closure returns the current closure of the roots of a lock (CHG-STL-5).
