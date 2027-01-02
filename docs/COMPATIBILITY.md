@@ -212,6 +212,14 @@ Status: stable. Identities: `aavanam/layer/v1` (document 23) and `aavanam/semant
 
 Each profile has its own tables of kinds, fields and reasons (LYR-PRF-2, LYR-PRF-3, IDX-PRF-2 to IDX-PRF-4). The retrieval index profile also has its own tables of operations and capabilities. A compatible addition to one of these tables increments the minor version of that profile. It does not change the minor version of the base profile. An incompatible change makes a new identity, for example `aavanam/layer/v2`.
 
+### `stale_inputs` does not name an object of a different scope
+
+LYR-ISO-5 and LYR-ISO-6 correct a conflict between CHG-STL-4 and the isolation rules LYR-ISO-1 and LYR-ISO-2. The change applies only to a store that declares `aavanam/layer/v1`. No outcome of an earlier vector changes. A client can see these differences:
+
+- A lock can have an input that only a layer of a different scope has. For a context with no layer, this is an input that only a layer has. The result is now `not_found` with one reason `unknown_ref` that names the lock. Before, the result was `not_in_context` with the root, or `ok` with an item that named the object.
+- In a layered context, a lock with a root that has no counterpart gives the same result. Before, the reason was `not_in_context` with the root.
+- To compare a lock of a layer, use a context with a layer of the same base and scope. Such a context gives the items, also if the layer is a later one.
+
 ### Minor version 1 of the retrieval index profile adds supplied vectors
 
 Minor version 1 of `aavanam/semantic-index/v1` adds these elements (IDX-PRF-5):

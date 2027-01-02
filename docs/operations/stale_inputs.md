@@ -1,6 +1,6 @@
 # `stale_inputs`
 
-This page describes release 1.1.0. The operation is new in minor version 23 of the base profile. Contract: [document 12](../contracts/12-change-and-impact.md), CHG-STL-1 to CHG-STL-8.
+This page describes release 1.1.0. The operation is new in minor version 23 of the base profile. Contract: [document 12](../contracts/12-change-and-impact.md), CHG-STL-1 to CHG-STL-8. For a store with layers, [document 23](../contracts/23-layers.md), LYR-ISO-5 and LYR-ISO-6, also applies. These two clauses are not in a release yet.
 
 Compare the covered closure of a lock with a read context, for example the context of a later snapshot.
 
@@ -43,9 +43,9 @@ The count of the result is the number of items plus the number of entries in eac
 
 ## Typed reasons
 
-- `unknown_ref`: The lock is not in the store. On a device, send the call to the local output store, which has the lock.
+- `unknown_ref`: The lock is not in the store. On a device, send the call to the local output store, which has the lock. With the layer profile, the lock can also have an input that only a layer of a different scope reaches. The result does not tell which of these causes applies (LYR-ISO-5).
 - `unsupported_target_kind`: The reference is not a lock.
-- `not_in_context`: A root of the lock has no counterpart in the context.
+- `not_in_context`: A root of the lock has no counterpart in the context. A layered context gives `unknown_ref` for the lock in its place.
 - `incomplete_result`: The result has more references than `max_refs`. The store gives no part of the items.
 
 Each operation can also give the reasons of a malformed request (STS-MAL-1). See [the index](README.md#typed-reasons).

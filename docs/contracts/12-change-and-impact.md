@@ -67,6 +67,8 @@ In these cases, the result has one reason, its `refs` name the lock, and the res
 
 The store compares logical IDs as exact strings (IDN-LOG-1). It does not select one counterpart (IDN-LOG-3). The store does not keep the descriptor of a removed object (REL-RMV-7), so a removed object has no `logical_id` for this rule. If a root of the lock has no counterpart, the result has status `not_found` with reason `not_in_context`, and no items. The result has one reason for each such root, in ascending string order of the roots, and the `refs` of the reason name the root.
 
+For a store that declares the profile `aavanam/layer/v1`, LYR-ISO-5 can give an outcome before this clause. In a layered context, a root with no counterpart then gives `unknown_ref`, and not `not_in_context`.
+
 **CHG-STL-5.** The current closure of the lock is the smallest set C with these properties:
 
 1. Each counterpart of each root of the lock is in C.
