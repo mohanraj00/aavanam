@@ -11,6 +11,7 @@ import { start } from './chrome.mjs';
 
 const write = (value) => process.stdout.write(JSON.stringify(value) + '\n');
 const browser = await start();
+if (process.env.AAVANAM_USER_FORM === 'sealed') await browser.evaluate('window.sealed = true');
 process.on('exit', () => browser.close());
 write({ ready: true });
 for await (const line of readline.createInterface({ input: process.stdin })) {

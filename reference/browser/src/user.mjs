@@ -1,7 +1,8 @@
 // A user store of document 28 for a web browser: the changed records of one user, with an erase. It is separate from
 // the device store of store.mjs: a different file, different operations and no shared table (USR-PRF-1, USR-ISO-3).
 //
-// The store has one SQLite connection, and it runs one call at a time. A grant loses the writer role only at its
+// The store has one SQLite connection, and it runs one call at a time. Web Crypto is asynchronous and SQLite is not, so a
+// transaction stays open while a call waits for a seal, and the next call waits for the end of this transaction. A grant loses the writer role only at its
 // release or at the end of its life: the store does not see the end of a holder (USR-WRT-5).
 
 import { canonical, isObject, parse, validString } from './jsontext.mjs';
@@ -9,13 +10,14 @@ import { Failure, firstStatus, fromB64, item, ok, reason, REASON_STATUS, RESERVE
 import { has, isInt } from './descriptors.mjs';
 import { USER_PROFILE } from './kinds.mjs';
 import { OPERATIONS, USER_FORM } from './store.mjs';
+import { copyKey, keyOf, KeyRefused, MOST_SEALS, Seal } from './userseal.mjs';
 
 // The reason table of the profile (USR-PRF-2)
 export const USER_REASONS = {
   unknown_user_key: 'not_found', unknown_revision: 'not_found', record_erased: 'not_found', unknown_request: 'not_found',
   request_erased: 'not_found', intent_missing: 'not_found', receipt_missing: 'not_found', source_missing: 'not_found',
   source_erased: 'incompatible', request_conflict: 'incompatible', revision_moved: 'incompatible', number_moved: 'incompatible',
-  writer_busy: 'incompatible', writer_lost: 'incompatible', repeated_key: 'failed',
+  writer_busy: 'incompatible', writer_lost: 'incompatible', repeated_key: 'failed', seal_limit: 'failed',
   store_not_empty: 'incompatible', store_mismatch: 'incompatible', backup_too_large: 'failed', backup_invalid: 'failed',
 };
 const STATUS = { ...REASON_STATUS, ...USER_REASONS };
@@ -36,8 +38,12 @@ CREATE TABLE erases (sequence INTEGER NOT NULL, position INTEGER NOT NULL, key B
   generation TEXT NOT NULL, PRIMARY KEY (sequence, position));
 `;
 
-// The one form of the content that this version has. The form does not change after the store exists.
+// The wrapped data key and the number of its seals. Only a sealed store has this table.
+const SEAL_SCHEMA = 'CREATE TABLE seal (one INTEGER PRIMARY KEY CHECK (one = 1), wrapped BLOB NOT NULL, seals INTEGER NOT NULL)';
+
+// The form of the content. It does not change after the store exists (USR-SEA-1).
 const PLAIN = 'plain';
+const SEALED = 'sealed';
 
 const utf8 = new TextEncoder();
 const bytes = (s) => utf8.encode(s);
@@ -45,23 +51,13 @@ const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 const str = (b) => decoder.decode(b);
 const json = (value) => canonical(value);
 
-// The content: the type and the value of a revision, the type and the input of an intent, and the type and the decision
-// of a receipt. Each write of content calls stored, and each read calls loaded, so a sealed form changes this pair (#367).
-const stored = (content) => content;
-const loaded = (column) => column;
+const SEALED_TYPE = bytes(SEALED); // in the type column of a sealed content. The type itself is in the sealed bytes.
 
-// This version has only the plain form, so each key gives this error, and never a plain store.
-export class KeyRefusal extends Error {
-  constructor() {
-    super('this version has no user store with a key');
-    this.name = 'KeyRefusal';
-  }
-}
-
-// Check the key before the open of a file.
-export function checkKey(key) {
-  if (key !== undefined && key !== null) throw new KeyRefusal();
-}
+// The place of each content in the authenticated data (USR-SEA-4). The links are the values that the row has.
+const revisionPlace = (key, revision, { request, sources }) => ({ part: 'revision', name: key, number: revision, links: { request, sources } });
+const intentPlace = (request, number, { affects, sources }) => ({ part: 'intent', name: request, number, links: { affects, sources } });
+const receiptPlace = (request, number, { erases, generation, sequence, sources, writes }) =>
+  ({ part: 'receipt', name: request, number, links: { erases, generation, sequence, sources, writes } });
 
 function randomId() {
   return [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join('');
@@ -137,35 +133,98 @@ const nameOf = (s) => has(s, 'request') ? json([s.request]) : json([s.key, s.rev
 const sameSet = (a, b) => a.length === b.length && json(a.map(json).sort()) === json(b.map(json).sort());
 
 export class UserStore {
-  // `db` is a connection of db.mjs to the file of a user store or to an empty file. `clock` gives the time in ms.
-  constructor(db, { clock = () => Date.now(), key } = {}) {
-    checkKey(key);
+  // Use `UserStore.open`. `seal` is null for a plain store.
+  constructor(db, clock, seal) {
     this.db = db;
     this.clock = clock;
+    this.seal = seal;
     this.later = 0; // seconds that the conformance clock added
     this.broken = false;
-    const [version] = db.get('PRAGMA user_version');
-    if (version !== USER_FORM) {
-      if (version !== 0 || db.get('SELECT 1 FROM sqlite_master LIMIT 1')) throw new Error('the file is not a user store of this form');
-      db.exec('BEGIN IMMEDIATE');
-      try {
-        for (const statement of SCHEMA.split(';').slice(0, -1)) db.run(statement);
-        db.run('INSERT INTO store VALUES (1, ?, 1, ?, 0, 0, NULL, NULL, NULL, ?)', [randomId(), randomId(), PLAIN]);
-        db.run(`PRAGMA user_version = ${USER_FORM}`);
-        db.exec('COMMIT');
-      } catch (e) {
-        db.exec('ROLLBACK');
-        throw e;
-      }
-    }
-    if (db.get('SELECT content_form FROM store')[0] !== PLAIN) throw new Error('the content of the user store has a different form');
-    db.exec('PRAGMA secure_delete = ON'); // an erased value leaves no bytes in the file (USR-ERS-3)
-    // The end of a commit then deletes the journal, so it keeps no erased value (USR-SEA-7). A database in memory has no file.
-    if (!['delete', 'memory'].includes(db.get('PRAGMA journal_mode = DELETE')[0])) throw new Error('the file does not permit the journal mode DELETE');
+    this.closed = false;
+    this.last = Promise.resolve(); // the end of the last step that waits
   }
 
+  // Open the user store of a file, or make it in an empty file. `db` is a connection of db.mjs, and `clock` gives the
+  // time in ms. `key`, a Uint8Array of 32 bytes, selects the sealed form at the create, and each later open needs it.
+  // Use a different key for each store (USR-SEA-3). A refused open does not change the store, and the caller then closes
+  // the connection.
+  static async open(db, options = {}) {
+    const key = keyOf(options);
+    const [version] = db.get('PRAGMA user_version');
+    const empty = version === 0 && !db.get('SELECT 1 FROM sqlite_master LIMIT 1');
+    if (version !== USER_FORM && !empty) throw new Error('the file is not a user store of this form');
+    let seal = null;
+    if (!empty) {
+      const [form, storeId, number, id] = db.get('SELECT content_form, store_id, generation, generation_id FROM store');
+      if (form !== PLAIN && form !== SEALED) throw new Error('the content of the user store has a different form');
+      if ((form === SEALED) !== (key !== null)) throw new KeyRefused(`the content of the user store is ${form}`);
+      if (key) seal = await Seal.open(key, db.get('SELECT wrapped FROM seal')[0], storeId, { number, id });
+    }
+    db.exec('PRAGMA secure_delete = ON'); // an erased value leaves no bytes in the file (USR-ERS-3)
+    db.exec('PRAGMA temp_store = MEMORY');
+    // The end of a commit then deletes the journal, so it keeps no erased value (USR-SEA-7). A database in memory has no file.
+    if (!['delete', 'memory'].includes(db.get('PRAGMA journal_mode = DELETE')[0])) throw new Error('the file does not permit the journal mode DELETE');
+    if (empty) seal = await UserStore.fill(db, key);
+    return new UserStore(db, options.clock ?? (() => Date.now()), seal);
+  }
+
+  // Make the tables and the identity of a new store.
+  static async fill(db, key) {
+    const [storeId, id] = [randomId(), randomId()];
+    const made = key && await Seal.create(key, storeId, { number: 1, id });
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      for (const statement of SCHEMA.split(';').slice(0, -1)) db.run(statement);
+      db.run('INSERT INTO store VALUES (1, ?, 1, ?, 0, 0, NULL, NULL, NULL, ?)', [storeId, id, made ? SEALED : PLAIN]);
+      if (made) {
+        db.run(SEAL_SCHEMA);
+        db.run('INSERT INTO seal VALUES (1, ?, 0)', [made.wrapped]);
+      }
+      db.run(`PRAGMA user_version = ${USER_FORM}`);
+      db.exec('COMMIT');
+    } catch (e) {
+      db.exec('ROLLBACK');
+      throw e;
+    }
+    return made ? made.seal : null;
+  }
+
+  // Run one step after the end of each earlier step.
+  next(step) {
+    const out = this.last.then(step);
+    this.last = out.catch(() => {});
+    return out;
+  }
+
+  // Close the store after the calls that came before. Each later call gives storage_error (USR-SEA-9).
   close() {
-    this.db.close();
+    return this.next(() => {
+      if (this.closed) return;
+      this.closed = true;
+      this.seal = null;
+      this.db.close();
+    });
+  }
+
+  // Protect the data key with a different key of the application, which no other store has. The content does not change.
+  // A person who has the earlier key and an earlier copy of the file can still open the content, also content that the
+  // store seals later. If a different person can have the earlier key, this change is not sufficient (USR-SEA-3).
+  async changeKey(key) {
+    const copy = copyKey(key); // before the wait, so the caller can clear its key
+    return this.next(async () => {
+      if (this.closed) throw new Error('the user store is closed');
+      if (!this.seal) throw new KeyRefused('only a sealed store has a key');
+      try {
+        this.db.exec('BEGIN IMMEDIATE');
+        const { seal, wrapped } = await this.seal.change(copy, this.db.get('SELECT wrapped FROM seal')[0]);
+        this.db.run('UPDATE seal SET wrapped = ?', [wrapped]); // `secure_delete` removes the earlier bytes (USR-SEA-7)
+        this.db.exec('COMMIT');
+        this.seal = seal;
+      } catch (e) {
+        this.rollback();
+        throw e;
+      }
+    });
   }
 
   // The full logical state, for a test that compares it. The writer role is not a part of it (USR-ID-3).
@@ -176,17 +235,22 @@ export class UserStore {
   }
 
   // The name that the Worker and the conformance driver use for each store.
-  async callChecked(operation, request) {
+  callChecked(operation, request) {
     return this.call(operation, request);
   }
 
-  // The envelope of one call. No raw exception crosses the API (STS-MAL-1). `request` is a JSON value or `Unparsed`.
+  // The envelope of one call. `request` is a JSON value or `Unparsed`, and the caller does not change it before the result.
   call(operation, request) {
+    return this.next(() => this.run(operation, request));
+  }
+
+  // No raw exception crosses the API (STS-MAL-1).
+  async run(operation, request) {
     if (typeof operation !== 'string' || !has(FORMS, operation)) return this.other(operation);
     let out;
     let facts;
     try {
-      if (this.broken) throw new Error('the connection is not usable');
+      if (this.broken || this.closed) throw new Error('the connection is not usable');
       this.db.exec(WRITES.includes(operation) ? 'BEGIN IMMEDIATE' : 'BEGIN');
       this.head = this.readHead();
       if (WRITES.includes(operation) && (operation !== 'user_intent' || isObject(request) && has(request, 'grant'))) this.endLife();
@@ -194,7 +258,7 @@ export class UserStore {
         if (request instanceof Unparsed) throw new Failure(STATUS[request.codes[0]], request.codes.map((c) => reason(c)));
         if (!isObject(request)) throw refuse('field_type');
         check(request, FORMS[operation]);
-        out = this[operation](request);
+        out = await this[operation](request);
       } catch (e) {
         // An operation makes each check before its first write. Thus a refusal writes only the end of a life (USR-WRT-5).
         if (!(e instanceof Failure)) throw e;
@@ -281,6 +345,25 @@ export class UserStore {
     return this.done([]);
   }
 
+  // The content: the type and the value of a revision, the type and the input of an intent, and the type and the decision
+  // of a receipt. Each write of content calls `stored`, and each read calls `loaded`. The two columns have the content.
+
+  async stored(place, type, body) {
+    return this.seal ? [SEALED_TYPE, await this.seal.close(place, type, body)] : [bytes(type), body];
+  }
+
+  async loaded(place, type, body) {
+    const content = this.seal ? await this.seal.read(place, body) : { type: str(type), body };
+    return [content.type, toB64(content.body)];
+  }
+
+  // Count the seals that the operation makes. This is its last check, and it is before each other write (USR-SEA-4).
+  countSeals(count) {
+    if (!this.seal) return;
+    if (this.db.get('SELECT seals FROM seal')[0] + count > MOST_SEALS) throw refuse('seal_limit');
+    this.db.run('UPDATE seal SET seals = seals + ?', [count]);
+  }
+
   // The reads
 
   done(items) {
@@ -292,34 +375,41 @@ export class UserStore {
     return { status: 'partial', reasons: [reason('bounds_reached')], items: items.slice(0, limit) };
   }
 
+  // The items of a page. The row after the limit only shows that there are more, so its content is not read.
+  items(rows, limit, read) {
+    return Promise.all(rows.map(async (r, n) => n === limit ? null : ok(await read(r))));
+  }
+
   user_info() {
     return { status: 'ok', reasons: [], last_number: this.head.lastNumber, items: [] };
   }
 
   static REVISION = 'SELECT key, revision, state, type, value, sources, request FROM revisions';
 
-  record([key, revision, state, type, value, sources, request]) {
+  async record([key, revision, state, typeColumn, valueColumn, sourceList, writer]) {
     const out = { __proto__: null, key: str(key), revision, state };
     if (state === 'erased') return out; // USR-REC-1
-    return Object.assign(out, { type: str(loaded(type)), value: toB64(loaded(value)), sources: parse(sources), request: str(request) });
+    const links = { sources: parse(sourceList), request: str(writer) };
+    const [type, value] = await this.loaded(revisionPlace(out.key, revision, links), typeColumn, valueColumn);
+    return Object.assign(out, { type, value, ...links });
   }
 
   current(key) {
     return this.db.get('SELECT coalesce(max(revision), 0) FROM revisions WHERE key = ?', [bytes(key)])[0];
   }
 
-  revision(key, number) {
+  async revision(key, number) {
     const row = this.db.get(`${UserStore.REVISION} WHERE key = ? AND revision = ?`, [bytes(key), number]);
     return row && this.record(row);
   }
 
-  user_get(request) {
-    const items = request.reads.map((read) => {
+  async user_get(request) {
+    const items = await Promise.all(request.reads.map(async (read) => {
       const last = this.current(read.key);
-      const found = this.revision(read.key, read.revision ?? last);
+      const found = await this.revision(read.key, read.revision ?? last);
       const code = last === 0 ? 'unknown_user_key' : !found ? 'unknown_revision' : found.state === 'erased' ? 'record_erased' : null;
       return code ? item(STATUS[code], [reason(code)]) : ok(found);
-    });
+    }));
     const bad = items.filter((i) => i.status !== 'ok');
     if (bad.length === 0) return this.done(items);
     if (bad.length < items.length) return { status: 'partial', reasons: [reason('items_not_ok')], items };
@@ -327,48 +417,63 @@ export class UserStore {
     return { status, reasons, items };
   }
 
-  user_list(request) {
+  async user_list(request) {
     const { prefix = '', after = '', limit } = request;
     const start = bytes(prefix);
     const rows = this.db.all(`${UserStore.REVISION} r WHERE key > ? AND key >= ? AND substr(key, 1, ?) = ?
       AND revision = (SELECT max(revision) FROM revisions WHERE key = r.key) ORDER BY key LIMIT ?`,
     [bytes(after), start, start.length, start, limit === undefined ? -1 : limit + 1]);
-    return this.page(rows.map((r) => ok(this.record(r))), limit);
+    return this.page(await this.items(rows, limit, (r) => this.record(r)), limit);
   }
 
   static REQUEST = `SELECT request, number, state, intent_type, input, affects, intent_sources, type, decision, sources, writes, erases,
     sequence, generation FROM requests`;
 
-  content([request, number, state, intentType, input, affects, intentSources, type, decision, sources, writes, erases, sequence, generation]) {
-    const out = { __proto__: null, request: str(request), number, state };
+  async content([requestKey, number, state, intentType, input, affects, intentSources, type, decision, sources, writes, erases, sequence, generation]) {
+    const request = str(requestKey);
+    const out = { __proto__: null, request, number, state };
     if (state === 'erased') return out; // USR-REQ-5
-    out.intent = intentType === null ? null
-      : { type: str(loaded(intentType)), input: toB64(loaded(input)), affects: parse(affects), sources: parse(intentSources) };
-    out.receipt = type === null ? null
-      : { type: str(loaded(type)), decision: toB64(loaded(decision)), sources: parse(sources), writes: parse(writes), erases: parse(erases),
-        sequence, generation: parse(generation) };
+    out.intent = null;
+    if (intentType !== null) {
+      const links = { affects: parse(affects), sources: parse(intentSources) };
+      const [kind, body] = await this.loaded(intentPlace(request, number, links), intentType, input);
+      out.intent = { type: kind, input: body, ...links };
+    }
+    out.receipt = null;
+    if (type !== null) {
+      const links = { sources: parse(sources), writes: parse(writes), erases: parse(erases), sequence, generation: parse(generation) };
+      const [kind, body] = await this.loaded(receiptPlace(request, number, links), type, decision);
+      out.receipt = { type: kind, decision: body, ...links };
+    }
     return out;
   }
 
-  find(request) {
+  async find(request) {
     const row = this.db.get(`${UserStore.REQUEST} WHERE request = ?`, [bytes(request)]);
     return row && this.content(row);
   }
 
-  user_request(request) {
+  // The state of a source, or undefined. It reads no content.
+  stateOf(source) {
+    const row = has(source, 'request') ? this.db.get('SELECT state FROM requests WHERE request = ?', [bytes(source.request)])
+      : this.db.get('SELECT state FROM revisions WHERE key = ? AND revision = ?', [bytes(source.key), source.revision]);
+    return row?.[0];
+  }
+
+  async user_request(request) {
     if (Object.keys(request).length !== 1) throw refuse('field_count'); // USR-REQ-6
     const row = has(request, 'request') ? null : this.db.get(`${UserStore.REQUEST} WHERE number = ?`, [request.number]);
-    const found = has(request, 'request') ? this.find(request.request) : row && this.content(row);
+    const found = has(request, 'request') ? await this.find(request.request) : row && await this.content(row);
     if (found && found.state !== 'erased') return this.done([ok(found)]);
     const code = found ? 'request_erased' : 'unknown_request';
     return { status: STATUS[code], reasons: [reason(code)], items: [item(STATUS[code], [reason(code)])] };
   }
 
-  user_requests(request) {
+  async user_requests(request) {
     const { states = STATES, after = 0, limit } = request;
     const rows = this.db.all(`${UserStore.REQUEST} WHERE number > ? AND state IN (${states.map(() => '?').join(', ')}) ORDER BY number LIMIT ?`,
       [after, ...states, limit === undefined ? -1 : limit + 1]);
-    return this.page(rows.map((r) => ok(this.content(r))), limit);
+    return this.page(await this.items(rows, limit, (r) => this.content(r)), limit);
   }
 
   user_erases(request) {
@@ -381,18 +486,19 @@ export class UserStore {
 
   // The requests
 
-  user_intent(request) {
+  async user_intent(request) {
     if (has(request, 'grant')) this.hold(request.grant); // USR-REQ-10
     const { type, input, affects, sources } = request;
-    const found = this.find(request.request);
+    const found = await this.find(request.request);
     if (!found) {
       const number = this.head.lastNumber + 1;
       if ((request.number ?? number) !== number) throw refuse('number_moved'); // USR-REQ-9
       this.checkSources(sources);
+      this.countSeals(1);
       this.head.lastNumber = number;
       this.head.sequence++;
       this.writeHead();
-      this.putRequest({ request: request.request, number, state: 'open', intent: { type, input, affects, sources }, receipt: null });
+      await this.putIntent(request.request, number, { type, input, affects, sources });
       return this.done([ok({ request: request.request, number, state: 'open', repeated: false })]);
     }
     if (found.state === 'erased') throw refuse('request_erased');
@@ -404,13 +510,13 @@ export class UserStore {
 
   user_ack(request) {
     this.hold(request.grant);
-    const found = this.find(request.request);
-    if (!found) throw refuse('unknown_request');
-    if (found.state === 'erased') throw refuse('request_erased');
-    if (found.state === 'open') throw refuse('receipt_missing');
-    const repeated = found.state === 'acknowledged';
+    const state = this.stateOf({ request: request.request });
+    if (!state) throw refuse('unknown_request');
+    if (state === 'erased') throw refuse('request_erased');
+    if (state === 'open') throw refuse('receipt_missing');
+    const repeated = state === 'acknowledged';
     if (!repeated) {
-      this.putRequest({ ...found, state: 'acknowledged' });
+      this.db.run("UPDATE requests SET state = 'acknowledged' WHERE request = ?", [bytes(request.request)]);
       this.head.sequence++;
       this.writeHead();
     }
@@ -422,43 +528,56 @@ export class UserStore {
   checkSources(sources, written = new Map(), own = null) {
     for (const s of sources) {
       if (has(s, 'request') ? s.request === own : written.get(s.key) === s.revision) continue;
-      const found = has(s, 'request') ? this.find(s.request) : this.revision(s.key, s.revision);
-      if (!found) throw refuse('source_missing');
-      if (found.state === 'erased') throw refuse('source_erased');
+      const state = this.stateOf(s);
+      if (!state) throw refuse('source_missing');
+      if (state === 'erased') throw refuse('source_erased');
     }
   }
 
-  // The one place that writes a request. An erased request has no intent and no receipt.
-  putRequest({ request, number, state, intent, receipt }) {
-    const i = intent ? [stored(bytes(intent.type)), stored(fromB64(intent.input)), json(intent.affects), json(intent.sources)] : [null, null, null, null];
-    const r = receipt ? [stored(bytes(receipt.type)), stored(fromB64(receipt.decision)), json(receipt.sources), json(receipt.writes), json(receipt.erases),
-      receipt.sequence, json(receipt.generation)] : [null, null, null, null, null, null, null];
-    this.db.run(`INSERT INTO requests (request, number, state, intent_type, input, affects, intent_sources, type, decision, sources, writes,
-      erases, sequence, generation) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      ON CONFLICT (request) DO UPDATE SET number = excluded.number, state = excluded.state, intent_type = excluded.intent_type,
-      input = excluded.input, affects = excluded.affects, intent_sources = excluded.intent_sources, type = excluded.type,
-      decision = excluded.decision, sources = excluded.sources, writes = excluded.writes, erases = excluded.erases,
-      sequence = excluded.sequence, generation = excluded.generation`, [bytes(request), number, state, ...i, ...r]);
+  async putIntent(request, number, { type, input, affects, sources }) {
+    const columns = await this.stored(intentPlace(request, number, { affects, sources }), type, fromB64(input));
+    this.db.run("INSERT INTO requests (request, number, state, intent_type, input, affects, intent_sources) VALUES (?, ?, 'open', ?, ?, ?, ?)",
+      [bytes(request), number, ...columns, json(affects), json(sources)]);
   }
 
-  // The one place that writes a revision. `live` is null for an erased revision.
-  putRevision(key, revision, live = null) {
-    const values = live ? ['live', stored(bytes(live.type)), stored(fromB64(live.value)), json(live.sources), bytes(live.request)] : ['erased', null, null, null, null];
-    this.db.run(`INSERT INTO revisions (key, revision, state, type, value, sources, request) VALUES (?, ?, ?, ?, ?, ?, ?)
-      ON CONFLICT (key, revision) DO UPDATE SET state = excluded.state, type = excluded.type, value = excluded.value,
-      sources = excluded.sources, request = excluded.request`, [bytes(key), revision, ...values]);
+  // Write the receipt of a request. An intent that is there stays as it is. `number` is null if there is no intent.
+  async putReceipt(request, number, receipt) {
+    const { type, decision, sources, writes, erases, sequence, generation } = receipt;
+    const columns = await this.stored(receiptPlace(request, number, receipt), type, fromB64(decision));
+    this.db.run(`INSERT INTO requests (request, state, type, decision, sources, writes, erases, sequence, generation)
+      VALUES (?, 'committed', ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT (request) DO UPDATE SET state = excluded.state, type = excluded.type, decision = excluded.decision,
+      sources = excluded.sources, writes = excluded.writes, erases = excluded.erases, sequence = excluded.sequence,
+      generation = excluded.generation`, [bytes(request), ...columns, json(sources), json(writes), json(erases), sequence, json(generation)]);
+  }
+
+  async putRevision(key, revision, { type, value, sources, request }) {
+    const columns = await this.stored(revisionPlace(key, revision, { request, sources }), type, fromB64(value));
+    this.db.run("INSERT INTO revisions (key, revision, state, type, value, sources, request) VALUES (?, ?, 'live', ?, ?, ?, ?)",
+      [bytes(key), revision, ...columns, json(sources), bytes(request)]);
+  }
+
+  // Remove the content of a request or of a revision, or make a new revision with no content (USR-ERS-3).
+  putErased(source) {
+    if (has(source, 'request')) {
+      this.db.run(`UPDATE requests SET state = 'erased', intent_type = NULL, input = NULL, affects = NULL, intent_sources = NULL, type = NULL,
+        decision = NULL, sources = NULL, writes = NULL, erases = NULL, sequence = NULL, generation = NULL WHERE request = ?`, [bytes(source.request)]);
+    } else {
+      this.db.run(`INSERT INTO revisions (key, revision, state) VALUES (?, ?, 'erased') ON CONFLICT (key, revision) DO UPDATE SET
+        state = excluded.state, type = NULL, value = NULL, sources = NULL, request = NULL`, [bytes(source.key), source.revision]);
+    }
   }
 
   // The commit
 
   // The steps of USR-CMT-3 in their order, and then the actions of USR-CMT-6.
-  user_commit(request) {
+  async user_commit(request) {
     this.hold(request.grant);
     const { request: own, intent, type, decision, sources, writes, erases } = request;
-    const found = this.find(own);
+    const found = await this.find(own);
     if (found && found.state === 'erased') throw refuse('request_erased');
     if (found && found.receipt) {
-      if (!this.sameCommit(request, found)) throw refuse('request_conflict');
+      if (!await this.sameCommit(request, found)) throw refuse('request_conflict');
       return this.done([ok({ ...found, repeated: true })]); // USR-CMT-4
     }
     if (found && intent === 'none') throw refuse('request_conflict');
@@ -473,52 +592,49 @@ export class UserStore {
       this.checkSources(w.sources, written, own);
       written.set(w.key, w.expected + 1);
     }
-    if (erases.length) this.erase([{ request: own }, ...sources, ...writes.flatMap((w) => w.sources)], erases, keys);
+    const selected = this.walk(new Set(erases.map((e) => e.key)));
+    if ([{ request: own }, ...sources, ...writes.flatMap((w) => w.sources)].some((s) => selected.has(nameOf(s)))) throw refuse('source_erased'); // USR-ERS-5
+    this.countSeals(writes.length + 1);
 
+    this.erase(selected, keys);
     this.head.sequence++;
     this.writeHead();
     const { sequence, generation } = this.head;
-    for (const w of writes) this.putRevision(w.key, w.expected + 1, { type: w.type, value: w.value, sources: w.sources, request: own });
+    for (const w of writes) await this.putRevision(w.key, w.expected + 1, { type: w.type, value: w.value, sources: w.sources, request: own });
     erases.forEach((e, n) => {
-      this.putRevision(e.key, e.expected + 1);
+      this.putErased({ key: e.key, revision: e.expected + 1 });
       this.db.run('INSERT INTO erases VALUES (?, ?, ?, ?, ?)', [sequence, n, bytes(e.key), e.expected + 1, json(generation)]);
     });
     const changed = (list) => list.map((e) => ({ __proto__: null, key: e.key, revision: e.expected + 1 }));
     const done = { __proto__: null, request: own, number: found ? found.number : null, state: 'committed', intent: found ? found.intent : null,
       receipt: { type, decision, sources, writes: changed(writes), erases: changed(erases), sequence, generation } };
-    this.putRequest(done);
+    await this.putReceipt(own, done.number, done.receipt);
     return this.done([ok({ ...done, repeated: false })]);
   }
 
   // The call is the commit that wrote the receipt (USR-CMT-4). The values of its writes are in the revisions. They are
   // live, because an erase of one of them also erases the request.
-  sameCommit(request, { intent, receipt }) {
+  async sameCommit(request, { intent, receipt }) {
     const same = (list, old) => list.length === old.length && list.every((e, n) => e.key === old[n].key && e.expected + 1 === old[n].revision);
-    return (request.intent === 'stored') === (intent !== null) && receipt.type === request.type && receipt.decision === request.decision
-      && sameSet(receipt.sources, request.sources) && same(request.writes, receipt.writes) && same(request.erases, receipt.erases)
-      && request.writes.every((w) => {
-        const r = this.revision(w.key, w.expected + 1);
-        return r.type === w.type && r.value === w.value && sameSet(r.sources, w.sources);
-      });
+    const first = (request.intent === 'stored') === (intent !== null) && receipt.type === request.type && receipt.decision === request.decision
+      && sameSet(receipt.sources, request.sources) && same(request.writes, receipt.writes) && same(request.erases, receipt.erases);
+    if (!first) return false;
+    const written = await Promise.all(request.writes.map((w) => this.revision(w.key, w.expected + 1)));
+    return request.writes.every((w, n) => written[n].type === w.type && written[n].value === w.value && sameSet(written[n].sources, w.sources));
   }
 
   // The erase
 
-  // Remove the content that the declared links connect to the keys of `erases` (USR-ERS-2 to USR-ERS-5). `used` has the
-  // content that the commit uses, and `keys` has each key of the commit.
-  erase(used, erases, keys) {
-    const selected = this.walk(new Set(erases.map((e) => e.key)));
-    if (used.some((s) => selected.has(nameOf(s)))) throw refuse('source_erased'); // USR-ERS-5
+  // Remove the content of each selected revision and request. `keys` has each key of the commit.
+  erase(selected, keys) {
     const lost = [...selected.values()].filter((s) => !has(s, 'request') && !keys.has(s.key) && this.current(s.key) === s.revision);
-    for (const s of selected.values()) {
-      if (has(s, 'request')) this.putRequest({ request: s.request, number: this.find(s.request).number, state: 'erased', intent: null, receipt: null });
-      else this.putRevision(s.key, s.revision);
-    }
-    for (const s of lost) this.putRevision(s.key, s.revision + 1); // an earlier decision gives `revision_moved` (USR-ERS-4)
+    for (const s of selected.values()) this.putErased(s);
+    for (const s of lost) this.putErased({ key: s.key, revision: s.revision + 1 }); // an earlier decision gives `revision_moved` (USR-ERS-4)
   }
 
   // Select the content of USR-ERS-2: a map from the name of each selected revision and request to its source object.
   walk(keys) {
+    if (keys.size === 0) return new Map();
     const links = new Map(); // name -> the content that goes with it
     const link = (name, target) => {
       if (!links.has(name)) links.set(name, []);

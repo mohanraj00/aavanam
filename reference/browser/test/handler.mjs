@@ -20,9 +20,11 @@ function fromB64(text) {
 export class Handler {
   // `open()` gives a new empty SQLite connection. `drop(connection)` removes its storage.
   // `open()` and `drop()` can return a promise. Call `renew()` one time before the first command.
-  constructor(open, drop = (c) => c.close()) {
+  // `sealed` gives the user store the sealed form, so the same vectors run on it (USR-SEA-1).
+  constructor(open, drop = (c) => c.close(), sealed = false) {
     this.open = open;
     this.drop = drop;
+    this.sealed = sealed;
     this.profiles = [];
     this.store = null;
   }
@@ -36,7 +38,7 @@ export class Handler {
     try {
       if (this.profiles.includes(USER_PROFILE)) {
         if (this.profiles.length > 1) throw new Error('a user store declares no other profile (USR-PRF-1)');
-        this.store = new UserStore(db);
+        this.store = await UserStore.open(db, this.sealed ? { key: new Uint8Array(32).fill(107) } : {});
       } else this.store = new Store(db, { profiles: this.profiles });
     } catch (e) {
       await this.drop(db);

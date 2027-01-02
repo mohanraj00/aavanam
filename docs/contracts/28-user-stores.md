@@ -6,7 +6,7 @@ State: normative. Prefix: `USR`. Profile: `aavanam/user-store/v1`.
 
 This document defines the user store profile `aavanam/user-store/v1`. A user store keeps the changed records of one user of an application, for example a preference or a task. It is not a knowledge store (constitution, "The user store"). It has typed records with revisions, requests with an intent and a receipt, one writer at a time, and an erase of one key.
 
-The application owns the meaning of a type, the decision of a change, the access control and the deletion policy. The topic `BAK` gives the encrypted backup file, its export and its restore. The topic `SEA` gives the sealed form, which encrypts the content at rest. The Python reference and the Go device module have the sealed form. The browser module does not have it yet. The form for a server database is outside this version of the document.
+The application owns the meaning of a type, the decision of a change, the access control and the deletion policy. The topic `BAK` gives the encrypted backup file, its export and its restore. The topic `SEA` gives the sealed form, which encrypts the content at rest. The Python reference, the Go device module and the browser module have the sealed form. The form for a server database is outside this version of the document.
 
 The profile is experimental ([COMPATIBILITY.md](../COMPATIBILITY.md)).
 

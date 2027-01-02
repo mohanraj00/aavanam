@@ -70,13 +70,49 @@ await reader.call('user-a', 'user_commit', {
 - A user store declares no other profile (USR-PRF-1).
 - One tab at a time can open the store, as for a device store. Thus a second tab cannot add an intent at the same time. A grant stays in the store after the tab closes: it ends at its release or at the end of its life (USR-WRT-5).
 - An erase removes the content from the SQLite file. The browser controls the storage below OPFS, so the reader makes no claim for a copy that the browser or the disk keeps (USR-ERS-9).
-- The reader does not encrypt the store. `open` has the option `key` for a sealed form (#367). This version refuses each key, so a call with a key never gives a plain store.
+
+### The sealed form
+
+With the option `key`, the store encrypts each content before SQLite gets it (USR-SEA-1 to USR-SEA-9). The content is the type and the value of a record, the type and the input of an intent, and the type and the decision of a receipt. The cipher is the AES-256-GCM of Web Crypto.
+
+```js
+await reader.open('user-b', { profiles: ['aavanam/user-store/v1'], key }); // a Uint8Array of 32 bytes
+await reader.changeKey('user-b', nextKey);
+await reader.close('user-b'); // each later call on the store fails until an open gets the key
+```
+
+- The first `open` of a name selects the form, plain or sealed, and the form does not change. Each later `open` of a sealed store needs the key.
+- If the key does not agree with the store, the promise rejects with an error that has the `name` `KeyRefused`, and the store does not change. An option `key` that is not a `Uint8Array` of 32 bytes, for example `undefined`, gives the same error. Thus a key that the application failed to make never gives a plain store.
+- Make the key with a secure random source, or derive it from a strong secret. Use a different key for each store (USR-SEA-3).
+- The store makes its own data key, and keeps it only in a form that the key of the application protects. `changeKey` protects the same data key with a different key. A person who has the earlier key and an earlier copy of the files can still open the content, also content that the store seals later. If a different person can have the earlier key, a change of the key is not sufficient. This version has no public restore into a new store (#321).
+- One data key makes at most 4294967296 seals. Then an intent and a commit give `seal_limit`, and reads continue.
+- Close the store when the application locks, for example after a time in the background. A close waits for the calls before it.
+
+**The source of the key.** The reader does not ask for a check of the user, and it does not store the key. An application can use one of these sources:
+
+- A passkey with the PRF extension and user verification. Derive the 32 bytes from the output of the extension, for example with HKDF and a different `info` for each store.
+- A strong secret that the user types at each unlock, with a slow function for the derivation of keys and a random salt. A file of the store permits an offline test of a weak secret.
+
+A Web Crypto key that is not extractable and that the application keeps in IndexedDB is not a protection on a shared browser: the raw key can be in the files of the browser profile, and a copy of the profile can use it.
+
+**What it stops.** A person who has only the files of the store cannot read the content. A changed content, and a content that moved to a different row or a different store, give `storage_error` and no byte of the content.
+
+**What it does not stop** (USR-SEA-2, USR-SEA-8):
+
+- A script in the origin, an extension with access to the page, or malware can read the content while the store is open, and it can take the key.
+- A person who has the files can read the keys, the links, the states, the numbers, the sizes and the times. Do not put content about a person in a key or in a request key.
+- It does not show that the files are the newest copy. It does not find a deleted row, a changed state or a changed counter.
+- A person who can write to the files can remove a link. An erase then does not select the content behind this link, and its result is still `ok`.
+- If two stores have one key, a person who can write to the files can put the file of one store in the place of the other, and the open does not find it.
+- After a close, JavaScript gives no guarantee that the memory of the process has no copy of the key or of the content.
+
+No person with knowledge of cryptography outside this project examined the form yet.
 
 ## Security
 
 - Each bundle comes from a source that the application does not control. The reader applies each check of the device store before a write. It parses each JSON text with its own parser. Each object that it makes has no prototype, so a key such as `__proto__` is a plain member.
 - The Web Crypto API does each Ed25519 signature check (`crypto.subtle.verify`). The reader does the public key check of SGN-SIG-3 itself, with the steps of `ValidPublicKey` in `backend/signature/signature.go`, and it refuses an `S` that is not less than `L` before the Web Crypto check. The store is synchronous, so a call with a signature check runs again after the Web Crypto step (`Store.prototype.callChecked`). The store does not change in the first run.
-- The reader does not encrypt a store. On a shared browser, the application must encrypt each store at rest, or keep the stores of different people apart by other means.
+- The reader does not encrypt a device store. Only a user store has a sealed form. On a shared browser, keep the device stores of different people apart by other means.
 - The reader keeps the SQLite file with `secure_delete` on, so a deleted row leaves no bytes in a free page. OPFS can keep removed bytes on the disk until the browser reuses the space. The browser controls this.
 
 ## Files
@@ -88,6 +124,7 @@ await reader.call('user-a', 'user_commit', {
 | `src/store.mjs`, `src/imports.mjs`, `src/reads.mjs` | The device store: contexts, import and reads |
 | `src/signed.mjs`, `src/activeset.mjs` | The signed bundle profile (trust state, statement checks) and the active set |
 | `src/user.mjs` | The user store (document 28) |
+| `src/userseal.mjs` | The sealed form of a user store: its exact bytes and its cipher |
 | `src/gc.mjs` | `gc_collect` of a device store with no local output store |
 | `src/jsontext.mjs`, `src/sha.mjs`, `src/ed25519.mjs` | JSON form checks and the canonical form, SHA-256, and the Ed25519 check |
 | `src/descriptors.mjs`, `src/kinds.mjs`, `src/common.mjs` | The descriptor checks, the kind table, envelopes and request checks |
@@ -106,4 +143,4 @@ AAVANAM_SQLITE_DIR=<folder> AAVANAM_WRITER=reference \
   python3 -B conformance/runner.py --adapter backend_adapter:BackendAdapter --expect reference/browser/passing.txt
 ```
 
-`test/node_driver.mjs` runs the same store logic on `node:sqlite` in memory, with no browser. It is for fast local runs. Set `CHROME_BIN` if Chrome is not at a usual path.
+`test/node_driver.mjs` runs the same store logic on `node:sqlite` in memory, with no browser. It is for fast local runs. The environment value `AAVANAM_USER_FORM=sealed` gives the user store of the two drivers the sealed form. Set `CHROME_BIN` if Chrome is not at a usual path.
