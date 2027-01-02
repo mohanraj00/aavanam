@@ -383,6 +383,12 @@ jobs:
           AAVANAM_WRITER: reference
           AAVANAM_DEVICE_BIN: node reference/browser/test/browser_driver.mjs
         run: python3 -B conformance/runner.py --adapter backend_adapter:BackendAdapter --expect reference/browser/passing.txt
+      - name: Run the vectors of the user store on the sealed form
+        env:
+          AAVANAM_WRITER: reference
+          AAVANAM_DEVICE_BIN: node reference/browser/test/browser_driver.mjs
+          AAVANAM_USER_FORM: sealed
+        run: python3 -B conformance/runner.py --adapter backend_adapter:BackendAdapter $(grep '^user/' reference/browser/passing.txt)
   # Build the wheel and the source archive from a clean copy of the commit, then run the examples from the wheel.
   # The job always runs, because examples/ and README.md are not in the code paths of the gates.
   package:

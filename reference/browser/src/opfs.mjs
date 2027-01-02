@@ -55,9 +55,9 @@ export async function open(name, file = DEVICE_FILE) {
   return new WasmConnection(db);
 }
 
-// Close the connection and release the OPFS handles of the store.
-export async function close(name, connection) {
-  connection.close();
+// Close a store or a connection, and release the OPFS handles of the store.
+export async function close(name, open) {
+  await open.close();
   const p = pools.get(name);
   if (p && !p.isPaused()) p.pauseVfs();
 }

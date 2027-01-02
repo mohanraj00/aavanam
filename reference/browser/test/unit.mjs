@@ -22,6 +22,7 @@ import { Pending } from '../src/common.mjs';
 import { NodeConnection } from '../src/db.mjs';
 import { Store, UserStore } from '../src/index.mjs';
 import { USER_REASONS } from '../src/user.mjs';
+import { KeyRefused, Seal, sealAad, wrapAad } from '../src/userseal.mjs';
 import { indexText } from '../src/reads.mjs';
 import { stepPayloads } from '../src/store.mjs';
 import { rawForm } from '../src/imports.mjs';
@@ -761,73 +762,247 @@ try { // USR-SEA-7: a journal that stays after a commit can keep an erased value
   const file = path.join(userFolder, 'user.sqlite');
   const connection = new NodeConnection(new DatabaseSync(file));
   connection.get('PRAGMA journal_mode = PERSIST');
-  const store = new UserStore(connection);
-  const grant = store.call('user_acquire', { life: 60 }).grant;
+  const store = await UserStore.open(connection);
+  const grant = (await store.call('user_acquire', { life: 60 })).grant;
   const erasedText = 'a synthetic value that the erase removes';
   const change = (request, writes, erases) => store.call('user_commit', { grant, request, intent: 'none', type: 't', decision: '', sources: [], writes, erases });
-  change('r1', [{ key: 'k', expected: 0, type: 't', value: Buffer.from(erasedText).toString('base64'), sources: [] }], []);
+  await change('r1', [{ key: 'k', expected: 0, type: 't', value: Buffer.from(erasedText).toString('base64'), sources: [] }], []);
   const holders = () => fs.readdirSync(userFolder).filter((n) => fs.readFileSync(path.join(userFolder, n)).includes(erasedText));
   const beforeErase = holders().length;
-  const result = change('r2', [], [{ key: 'k', expected: 1 }]);
+  const result = await change('r2', [], [{ key: 'k', expected: 1 }]);
   check('a store on a connection with the journal mode PERSIST leaves no erased byte',
     beforeErase === 1 && result.status === 'ok' && result.cleanup === 'complete' && holders().length === 0);
-  store.close();
+  await store.close();
 } finally {
   fs.rmSync(userFolder, { recursive: true });
 }
 const userFile = new NodeConnection(new DatabaseSync(':memory:'));
 let userNow = 1e12;
-const users = new UserStore(userFile, { clock: () => userNow });
+const users = await UserStore.open(userFile, { clock: () => userNow });
 const encode = (s) => Buffer.from(s).toString('base64');
 const userCode = (result) => result.reasons.length ? result.reasons.map((r) => r.code).join() : result.status;
 const userCommit = (grant, request, writes = [], erases = []) => users.call('user_commit', { grant, request, intent: 'none', type: 't',
   decision: '', sources: [], writes: writes.map(([key, expected, value]) => ({ key, expected, type: 't', value: encode(value), sources: [] })),
   erases: erases.map(([key, expected]) => ({ key, expected })) });
-const life = () => users.call('user_acquire', { life: 60 }).grant;
-let held = life();
+const life = async () => (await users.call('user_acquire', { life: 60 })).grant;
+let held = await life();
 const nulKeys = ['a', 'a\0', 'a\0b', 'b', '\uffee', '\u{1f600}'];
-check('a commit of a user store', userCode(userCommit(held, 'r1', nulKeys.map((k) => [k, 0, '']).reverse())) === 'ok');
-const keysOf = (request) => JSON.stringify(users.call('user_list', request).items.map((i) => i.key));
-check('the keys are in the order of their bytes', keysOf({}) === JSON.stringify(nulKeys));
-check('a prefix with a NUL character', keysOf({ prefix: 'a\0' }) === JSON.stringify(nulKeys.slice(1, 3)));
-check('an empty value stays', users.call('user_get', { reads: [{ key: 'a' }] }).items[0].value === '');
-check('a base64 text that is not canonical', userCode(users.call('user_intent', { request: 'i', type: 't', input: 'QR==', affects: [], sources: [] })) === 'field_type');
+check('a commit of a user store', userCode(await userCommit(held, 'r1', nulKeys.map((k) => [k, 0, '']).reverse())) === 'ok');
+const keysOf = async (request) => JSON.stringify((await users.call('user_list', request)).items.map((i) => i.key));
+check('the keys are in the order of their bytes', await keysOf({}) === JSON.stringify(nulKeys));
+check('a prefix with a NUL character', await keysOf({ prefix: 'a\0' }) === JSON.stringify(nulKeys.slice(1, 3)));
+check('an empty value stays', (await users.call('user_get', { reads: [{ key: 'a' }] })).items[0].value === '');
+check('a base64 text that is not canonical', userCode(await users.call('user_intent', { request: 'i', type: 't', input: 'QR==', affects: [], sources: [] })) === 'field_type');
 userNow += 59999;
-check('the life has its last millisecond', userCode(userCommit(held, 'r2')) === 'ok');
+check('the life has its last millisecond', userCode(await userCommit(held, 'r2')) === 'ok');
 userNow += 1;
-check('the life ends at its last second', userCode(userCommit(held, 'r3')) === 'writer_lost');
+check('the life ends at its last second', userCode(await userCommit(held, 'r3')) === 'writer_lost');
 userNow -= 60000;
-check('a clock that goes back does not give the role back', userCode(userCommit(held, 'r3')) === 'writer_lost');
-held = life();
+check('a clock that goes back does not give the role back', userCode(await userCommit(held, 'r3')) === 'writer_lost');
+held = await life();
 userNow -= 1e9;
-check('a clock that goes back does not take the role', userCode(users.call('user_acquire', { life: 60 })) === 'writer_busy');
+check('a clock that goes back does not take the role', userCode(await users.call('user_acquire', { life: 60 })) === 'writer_busy');
 userNow += 61000;
-check('the life started again', userCode(userCommit(held, 'r3')) === 'writer_lost');
+check('the life started again', userCode(await userCommit(held, 'r3')) === 'writer_lost');
 const beforeFault = users.fingerprint();
-held = life();
-const putRequest = users.putRequest;
-users.putRequest = () => { throw new Error('a planted fault'); };
-const faulty = userCommit(held, 'r4', [['new', 0, 'x']], [['a', 1]]);
+held = await life();
+const putReceipt = users.putReceipt;
+users.putReceipt = () => { throw new Error('a planted fault'); };
+const faulty = await userCommit(held, 'r4', [['new', 0, 'x']], [['a', 1]]);
 check('a fault in a commit changes nothing', userCode(faulty) === 'storage_error' && faulty.store_id === null && faulty.sequence === null
   && users.fingerprint() === beforeFault);
-users.putRequest = putRequest;
-check('the store is usable after a fault', userCode(userCommit(held, 'r4', [['new', 0, 'x']], [['a', 1]])) === 'ok');
-const refusedOpen = (open) => {
+users.putReceipt = putReceipt;
+check('the store is usable after a fault', userCode(await userCommit(held, 'r4', [['new', 0, 'x']], [['a', 1]])) === 'ok');
+const refusedOpen = async (open) => {
   try {
-    open();
+    await open();
     return false;
   } catch {
     return true;
   }
 };
-check('a user store does not open as a device store', refusedOpen(() => new Store(userFile)));
-check('a key gives a refusal', refusedOpen(() => new UserStore(userFile, { key: new Uint8Array(32) })));
-check('the same file opens again', new UserStore(userFile).fingerprint() === users.fingerprint());
+check('a user store does not open as a device store', await refusedOpen(() => new Store(userFile)));
+check('the same file opens again', (await UserStore.open(userFile)).fingerprint() === users.fingerprint());
 const deviceFile = new NodeConnection(new DatabaseSync(':memory:'));
 new Store(deviceFile); // it makes the tables of a device store
-check('a device store does not open as a user store', refusedOpen(() => new UserStore(deviceFile)));
+check('a device store does not open as a user store', await refusedOpen(() => UserStore.open(deviceFile)));
 userFile.close();
 deviceFile.close();
+
+// The sealed form of the user store (USR-SEA-1 to USR-SEA-9): the fixed bytes, and then the cases of tests/test_user_seal.py.
+const unhex = (s) => new Uint8Array(Buffer.from(s, 'hex'));
+const tohex = (b) => Buffer.from(b).toString('hex');
+const sealCases = JSON.parse(fs.readFileSync(path.join(ROOT, 'conformance/user-seal/cases.json'), 'utf8'));
+const { store_id: fixedStore, generation: fixedGeneration } = sealCases;
+check('the authenticated data of the wrap', tohex(wrapAad(fixedStore, fixedGeneration)) === sealCases.wrap.aad);
+const fixedOuter = await crypto.subtle.importKey('raw', unhex(sealCases.application_key), 'AES-GCM', false, ['encrypt', 'decrypt']);
+const fixedRaw = await Seal.unwrap(fixedOuter, unhex(sealCases.wrap.wrapped), fixedStore, fixedGeneration);
+check('the wrapped data key', tohex(fixedRaw) === sealCases.data_key);
+const fixedSeal = await Seal.open(unhex(sealCases.application_key), unhex(sealCases.wrap.wrapped), fixedStore, fixedGeneration);
+for (const c of sealCases.seals) {
+  const place = { part: c.part, name: c.name, number: c.number, links: c.links };
+  const sealed = unhex(c.sealed);
+  check(`the authenticated data: ${c.title}`, tohex(sealAad(fixedStore, place)) === c.aad);
+  check(`the sealed bytes: ${c.title}`, tohex(await fixedSeal.close(place, c.type, unhex(c.body), sealed.slice(0, 12))) === c.sealed);
+  const read = await fixedSeal.read(place, sealed);
+  check(`the content: ${c.title}`, read.type === c.type && tohex(read.body) === c.body);
+}
+
+const appKey = (n) => new Uint8Array(32).fill(n);
+const SECRET = 'a synthetic value that no file has';
+const sealFolder = fs.mkdtempSync(path.join(os.tmpdir(), 'aavanam-seal-'));
+const sealFile = (name) => path.join(sealFolder, name);
+const openSealed = (name, options = { key: appKey(1) }) => {
+  const db = new NodeConnection(new DatabaseSync(sealFile(name)));
+  db.exec('PRAGMA secure_delete = OFF'); // the store must set it (USR-SEA-7)
+  return UserStore.open(db, options).catch((e) => {
+    db.close();
+    throw e;
+  });
+};
+const refusal = (promise) => promise.then(() => 'no error', (e) => e instanceof KeyRefused && e.name);
+const inFiles = (what) => fs.readdirSync(sealFolder).some((n) => fs.readFileSync(sealFile(n)).includes(what));
+// The parts of the bytes: a part of an erased value can stay when SQLite uses some of its space again.
+const partsOf = (b) => Array.from({ length: Math.floor(b.length / 12) }, (_, n) => b.slice(n * 12, n * 12 + 12));
+const write = (key, expected, value, sources = []) => ({ key, expected, type: 'sample/text/v1', value: encode(value), sources });
+const sealIntent = (request, affects = []) => ({ request, type: 'sample/input/v1', input: encode(SECRET), affects, sources: [] });
+const sealCommit = (grant, request, writes, erases = [], intent = 'none') => ({ grant, request, intent, type: 'sample/decision/v1',
+  decision: encode(`${SECRET} done`), sources: [], writes, erases: erases.map(([key, expected]) => ({ key, expected })) });
+const writer = async (store) => (await store.call('user_acquire', { life: 600 })).grant;
+const raw = (name, statement, ...values) => {
+  const db = new DatabaseSync(sealFile(name));
+  try {
+    return db.prepare(statement).all(...values);
+  } finally {
+    db.close();
+  }
+};
+try {
+  // No plain content in a file, before and after an erase (USR-SEA-1, USR-SEA-7)
+  let store = await openSealed('a');
+  let grant = await writer(store);
+  await store.call('user_intent', sealIntent('r1', ['k']));
+  const first = await store.call('user_commit', sealCommit(grant, 'r1', [write('k', 0, SECRET), write('empty', 0, '')], [], 'stored'));
+  check('a commit of a sealed store', userCode(first) === 'ok' && first.items[0].intent.input === encode(SECRET));
+  const both = await store.call('user_get', { reads: [{ key: 'k' }, { key: 'empty' }] });
+  check('a sealed store gives its content', JSON.stringify(both.items.map((i) => [i.type, i.value]))
+    === JSON.stringify([['sample/text/v1', encode(SECRET)], ['sample/text/v1', '']]));
+  const plainTexts = [SECRET, encode(SECRET), 'sample/', ' done', appKey(1)];
+  const columns = raw('a', "SELECT value AS b FROM revisions WHERE key = CAST('k' AS BLOB) UNION ALL SELECT input FROM requests UNION ALL SELECT decision FROM requests").map((r) => r.b);
+  check('a sealed file has no plain content', !plainTexts.some(inFiles) && columns.length === 3 && columns.every(inFiles));
+  check('each seal is in the count', raw('a', 'SELECT seals FROM seal')[0].seals === 4);
+  const gone = await store.call('user_commit', sealCommit(grant, 'r2', [], [['k', 1]]));
+  check('an erase removes the sealed bytes', userCode(gone) === 'ok' && gone.cleanup === 'complete' && ![...plainTexts, ...columns.flatMap(partsOf)].some(inFiles));
+
+  // A close during an operation: the operation completes, and each later call fails (USR-SEA-9)
+  const during = store.call('user_commit', sealCommit(grant, 'r3', [write('m', 0, SECRET)]));
+  const closing = store.close();
+  const late = store.call('user_info', {});
+  check('an operation before the close completes', userCode(await during) === 'ok');
+  await closing;
+  check('an operation after the close fails', userCode(await late) === 'storage_error' && (await late).cleanup === null && (await late).store_id === null);
+  check('a second close is not an error', await store.close().then(() => true));
+  check('a change of the key after the close fails', await refusedOpen(() => store.changeKey(appKey(2))));
+
+  // A key that does not agree (USR-SEA-5)
+  const plainStore = await openSealed('plain', {});
+  await plainStore.close();
+  for (const [name, keys] of [['a', [appKey(2), new Uint8Array(0), new Uint8Array(31), 'k'.repeat(32), null, undefined]], ['plain', [appKey(1)]]]) {
+    const before = fs.readFileSync(sealFile(name));
+    for (const key of keys) check(`the store ${name} refuses the key ${key}`, await refusal(openSealed(name, { key })) === 'KeyRefused');
+    if (name === 'a') check('a sealed store needs a key', await refusal(openSealed(name, {})) === 'KeyRefused');
+    check(`a refused open does not change the store ${name}`, before.equals(fs.readFileSync(sealFile(name))));
+  }
+  store = await openSealed('a');
+  check('the correct key opens the store again', (await store.call('user_get', { reads: [{ key: 'm' }] })).items[0].value === encode(SECRET));
+
+  // Two calls at one time do not share a transaction.
+  const many = await Promise.all([0, 1, 2, 3].map((n) => store.call('user_intent', sealIntent(`p${n}`))));
+  check('calls at one time run one after the other', many.every((m, n) => userCode(m) === 'ok' && m.sequence === many[0].sequence + n));
+
+  // A fault while a seal waits
+  const held0 = store.fingerprint();
+  const realClose = Seal.prototype.close;
+  let seals = 0;
+  Seal.prototype.close = function close(...args) { return ++seals === 2 ? Promise.reject(new Error('a planted fault')) : realClose.apply(this, args); };
+  const broken = await store.call('user_commit', sealCommit(grant, 'r4', [write('x', 0, SECRET), write('y', 0, SECRET)], [['m', 1]]));
+  Seal.prototype.close = realClose;
+  check('a fault of a seal changes nothing', userCode(broken) === 'storage_error' && store.fingerprint() === held0);
+  check('the sealed store is usable after a fault', userCode(await store.call('user_commit', sealCommit(grant, 'r4', [write('x', 0, SECRET)]))) === 'ok');
+
+  // A change of the key (USR-SEA-3, USR-SEA-7)
+  const wrapped = raw('a', 'SELECT wrapped FROM seal')[0].wrapped;
+  const beforeChange = store.fingerprint();
+  check('a change to a short key gives a refusal', await refusal(store.changeKey(new Uint8Array(31))) === 'KeyRefused');
+  check('the wrap is in the file before the change', inFiles(wrapped));
+  await store.changeKey(appKey(2));
+  check('a change of the key removes the earlier wrap and keeps the content', !partsOf(wrapped).some(inFiles) && store.fingerprint() === beforeChange
+    && userCode(await store.call('user_list', {})) === 'ok');
+  await store.close();
+  check('the earlier key does not open the store', await refusal(openSealed('a')) === 'KeyRefused');
+  store = await openSealed('a', { key: appKey(2) });
+  check('the new key opens the store', userCode(await store.call('user_list', {})) === 'ok');
+  await store.close();
+  const noKey = await openSealed('plain', {});
+  check('a plain store has no key to change', await refusal(noKey.changeKey(appKey(1))) === 'KeyRefused');
+  await noKey.close();
+
+  // The file of a different store, with its own key (USR-SEA-3)
+  await (await openSealed('b', { key: appKey(3) })).close();
+  fs.copyFileSync(sealFile('b'), sealFile('c'));
+  check('the file of a different store does not open', await refusal(openSealed('c', { key: appKey(2) })) === 'KeyRefused');
+
+  // A changed content, and a content of a different row (USR-SEA-4, USR-SEA-6)
+  const get = ['user_get', { reads: [{ key: 'a' }] }];
+  const request = ['user_request', { request: 'r1' }];
+  const changes = [["UPDATE revisions SET value = CAST(substr(value, 1, 20) || x'00' || substr(value, 22) AS BLOB)", get],
+    ["UPDATE revisions SET value = x'01'", get], ["UPDATE revisions SET value = (SELECT value FROM revisions WHERE key = CAST('b' AS BLOB))", get],
+    ["UPDATE revisions SET sources = '[]'", get], ["UPDATE revisions SET request = CAST('r9' AS BLOB)", get],
+    ['UPDATE requests SET decision = input', request], ["UPDATE requests SET affects = '[]'", request],
+    ["UPDATE requests SET writes = '[]'", request], ['UPDATE requests SET sequence = 7', request]];
+  const fill = async (name, key) => {
+    const s = await openSealed(name, { key });
+    const g = await writer(s);
+    await s.call('user_intent', sealIntent('r1', ['a']));
+    await s.call('user_commit', sealCommit(g, 'r1', [write('a', 0, SECRET, [{ request: 'r1' }]), write('b', 0, SECRET)], [], 'stored'));
+    return [s, g];
+  };
+  for (const [n, [statement, call]] of changes.entries()) {
+    const [s, g] = await fill(`changed-${n}`, appKey(1));
+    const good = userCode(await s.call(...call));
+    raw(`changed-${n}`, statement);
+    const bad = await s.call(...call);
+    check(`a changed file gives storage_error: ${statement}`, good === 'ok' && userCode(bad) === 'storage_error' && !JSON.stringify(bad).includes(encode(SECRET)));
+    check('an erase reads no content', userCode(await s.call('user_commit', sealCommit(g, 'r2', [], [['a', 1]]))) === 'ok');
+    await s.close();
+  }
+
+  // A content of a different store for the same row, also with the same key of the application (USR-SEA-4)
+  const [one] = await fill('one', appKey(1));
+  const [two] = await fill('two', appKey(1));
+  raw('two', "UPDATE revisions SET value = ? WHERE key = CAST('a' AS BLOB)", raw('one', "SELECT value FROM revisions WHERE key = CAST('a' AS BLOB)")[0].value);
+  check('a content of a different store gives storage_error', userCode(await one.call(...get)) === 'ok' && userCode(await two.call(...get)) === 'storage_error');
+  await one.close();
+  await two.close();
+
+  // The limit of the seals (USR-SEA-4)
+  const [limited, last] = await fill('limit', appKey(1));
+  raw('limit', 'UPDATE seal SET seals = ?', 2 ** 32 - 2);
+  const beforeLimit = limited.fingerprint();
+  const pair = [write('m', 0, 'a'), write('n', 0, 'a')];
+  check('a commit above the limit gives seal_limit', userCode(await limited.call('user_commit', sealCommit(last, 'r2', pair))) === 'seal_limit');
+  check('an erase above the limit gives seal_limit', userCode(await limited.call('user_commit', sealCommit(last, 'r2', pair, [['a', 1]]))) === 'seal_limit');
+  check('the limit is the last check', userCode(await limited.call('user_commit', sealCommit(last, 'r2', [...pair, write('a', 0, 'a')]))) === 'revision_moved');
+  check('a refusal at the limit changes nothing', limited.fingerprint() === beforeLimit && raw('limit', 'SELECT seals FROM seal')[0].seals === 2 ** 32 - 2);
+  check('the last two seals', userCode(await limited.call('user_commit', sealCommit(last, 'r2', pair.slice(0, 1)))) === 'ok');
+  check('an intent above the limit gives seal_limit', userCode(await limited.call('user_intent', sealIntent('r3'))) === 'seal_limit');
+  for (const [operation, value] of [['user_ack', { grant: last, request: 'r1' }], ['user_intent', sealIntent('r1', ['a'])], ['user_list', {}], ['user_release', { grant: last }]]) {
+    check(`${operation} continues at the limit`, userCode(await limited.call(operation, value)) === 'ok');
+  }
+  await limited.close();
+} finally {
+  fs.rmSync(sealFolder, { recursive: true });
+}
 
 console.log(`${checks - failed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

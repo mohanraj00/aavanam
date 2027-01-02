@@ -42,6 +42,36 @@ async function paths(dir, prefix = '') {
   return out;
 }
 
+// Write one text to a plain store and one text to a sealed store, and later erase the two. test/stores.mjs looks for the
+// texts in each file of the browser profile. Each text is random, so no cache of a script has it.
+export async function profileTest(startReader) {
+  const reader = await startReader();
+  const profiles = ['aavanam/user-store/v1'];
+  const texts = { plain: '', sealed: '' };
+  const commit = async (name, request, writes, erases) => {
+    const { grant } = await reader.call(name, 'user_acquire', { life: 60 });
+    const out = await reader.call(name, 'user_commit', { grant, request, intent: 'none', type: 't', decision: '', sources: [], writes, erases });
+    await reader.call(name, 'user_release', { grant });
+    return out.status;
+  };
+  const statuses = [];
+  for (const name of Object.keys(texts)) {
+    texts[name] = [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join('');
+    await reader.open(name, name === 'sealed' ? { profiles, key: crypto.getRandomValues(new Uint8Array(32)) } : { profiles });
+    statuses.push(await commit(name, 'r1', [{ key: 'k', expected: 0, type: 't', value: btoa(texts[name]), sources: [] }], []));
+  }
+  return {
+    texts,
+    statuses,
+    async erase() {
+      const out = [];
+      for (const name of Object.keys(texts)) out.push(await commit(name, 'r2', [], [{ key: 'k', expected: 1 }]));
+      reader.terminate();
+      return out;
+    },
+  };
+}
+
 export async function storesTest(startReader) {
   const checks = [];
   const check = (name, good, detail = '') => {
@@ -93,9 +123,6 @@ export async function storesTest(startReader) {
 
   // A user store (document 28) next to the device store of the same origin.
   const profiles = ['aavanam/user-store/v1'];
-  let keyed = '';
-  await reader.open('user-a', { profiles, key: new Uint8Array(32) }).catch((e) => { keyed = e.message; });
-  check('a key gives a refusal and no store', keyed.includes('with a key') && !(await reader.list()).includes('user-a'), keyed);
   await reader.open('user-a', { profiles });
   const { grant } = await reader.call('user-a', 'user_acquire', { life: 600 });
   const text = 'a synthetic value that the erase removes';
@@ -133,6 +160,68 @@ export async function storesTest(startReader) {
   }
   check('no file of the user store has the erased value', holds.length === 0, holds.join(', '));
   await reader.remove('user-a');
+
+  // The sealed form of a user store (USR-SEA-1 to USR-SEA-9)
+  const key = crypto.getRandomValues(new Uint8Array(32));
+  const other = crypto.getRandomValues(new Uint8Array(32));
+  const refusal = (promise) => promise.then(() => 'no error', (e) => e.name);
+  const refusals = async (title, promises) => {
+    const names = await Promise.all(promises);
+    check(title, names.every((n) => n === 'KeyRefused'), names.join(', '));
+  };
+  await refusals('a bad key, or a key of a device store, gives a refusal', [refusal(reader.open('user-s', { profiles, key: undefined })),
+    refusal(reader.open('user-s', { profiles, key: new Uint8Array(16) })), refusal(reader.open('user-s', { key }))]);
+  check('a refused key makes no store', !(await reader.list()).includes('user-s'));
+  await reader.open('user-s', { profiles, key });
+  const sealedCall = (operation, request) => reader.call('user-s', operation, request);
+  const owner = (await sealedCall('user_acquire', { life: 600 })).grant;
+  const sealedCommit = (request, writes, erases) => sealedCall('user_commit', { grant: owner, request, intent: 'none',
+    type: 'sample/decision/v1', decision: b64(utf8.encode(text)), sources: [], writes, erases });
+  check('a commit of a sealed store', (await sealedCommit('r1', [entry('k1', text)], [])).status === 'ok');
+  // The close waits for the calls before it, and a call after it fails.
+  const during = sealedCommit('r2', [entry('k2', text)], []);
+  const closing = reader.close('user-s');
+  const late = sealedCall('user_info', {}).then(() => 'a result', () => 'an error');
+  check('a close during an operation', (await during).status === 'ok' && await closing && await late === 'an error');
+  const contents = async () => {
+    const out = [];
+    for (const [path, file] of await files(await navigator.storage.getDirectory())) {
+      if (path.includes('user-s/')) out.push(new TextDecoder('latin1').decode(await (await file.getFile()).arrayBuffer()));
+    }
+    return out.join('');
+  };
+  // The sealed value is after the key, the state and the marker of the type in the record of SQLite.
+  const before1 = await contents();
+  const at = before1.indexOf('k1livesealed');
+  const sealedBytes = before1.slice(at + 12, at + 12 + 28 + 4 + 14 + text.length);
+  const has = (all) => [text, b64(utf8.encode(text)), 'sample/'].filter((t) => all.includes(t));
+  check('a sealed store has no plain content in its files', at >= 0 && has(before1).length === 0, has(before1).join(', '));
+  await refusals('no key and a wrong key give a refusal', [await refusal(reader.open('user-s', { profiles })),
+    await refusal(reader.open('user-s', { profiles, key: other }))]);
+  check('a refused open does not change the files', await contents() === before1);
+  reader.terminate();
+  reader = await startReader();
+  await reader.open('person-a');
+  await reader.open('user-s', { profiles, key });
+  const values = await sealedCall('user_list', {});
+  check('the correct key gives the content in a new Worker', JSON.stringify(values.items.map((i) => i.value))
+    === JSON.stringify([text, text].map((t) => b64(utf8.encode(t)))), JSON.stringify(values));
+  const removed = await sealedCommit('r3', [], [{ key: 'k1', expected: 1 }]);
+  check('an erase of a sealed store', removed.status === 'ok' && removed.cleanup === 'complete', JSON.stringify(removed));
+  await refusals('a change to a bad key gives a refusal', [refusal(reader.changeKey('user-s', new Uint8Array(1))), refusal(reader.changeKey('person-a', other))]);
+  await reader.changeKey('user-s', other);
+  await reader.close('user-s');
+  const after = await contents();
+  check('no file has the sealed bytes after the erase', sealedBytes.length > 60
+    && !sealedBytes.match(/[^]{12}/g).some((part) => after.includes(part)) && has(after).length === 0);
+  await refusals('the earlier key does not open the store', [refusal(reader.open('user-s', { profiles, key }))]);
+  await reader.open('user-s', { profiles, key: other });
+  check('the new key opens the store', (await sealedCall('user_get', { reads: [{ key: 'k2' }] })).status === 'ok');
+  await reader.open('user-p', { profiles });
+  await reader.close('user-p');
+  await refusals('a plain store refuses a key', [refusal(reader.open('user-p', { profiles, key }))]);
+  await reader.remove('user-p');
+  await reader.remove('user-s');
   check('one store after the removal of the user store', JSON.stringify(await reader.list()) === '["person-a"]');
 
   await reader.remove('person-a');

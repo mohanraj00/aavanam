@@ -302,10 +302,11 @@ Each vector has an `id`, `clauses`, `provenance`, `fact_index`, `fact`, `citatio
 The vectors `user/restore-*` use files of this group. A vector cannot give the bytes of an export, because the IDs of a new store are random. The tests of the two implementations compare the bytes.
 
 `user-seal/cases.json` has the bytes of the sealed form of a user store (USR-SEA-3, USR-SEA-4). The Python package `cryptography` made the encrypted bytes, and each text of the links was written by hand from `docs/design/user-store-encryption.md`. No implementation of this project made a value. The keys and the nonces are fixed values for these cases only. The runner does not use this file. `tests/test_user_seal.py` and the Go tests of `reference/userstore` read it. All byte sequences are in hexadecimal:
+`user-seal/cases.json` has the bytes of the sealed form of a user store (USR-SEA-3, USR-SEA-4). The Python package `cryptography` made the encrypted bytes, and each text of the links was written by hand from `docs/design/user-store-encryption.md`. No implementation of this project made a value. The keys and the nonces are fixed values for these cases only. The runner does not use this file. `tests/test_user_seal.py`, the Go tests of `reference/userstore` and the unit tests of `reference/browser` read it. All byte sequences are in hexadecimal:
 
 - `application_key`, `data_key`, `store_id` and `generation`: the inputs of each case.
 - `wrap`: the authenticated data and the wrapped data key.
 - `seals`: one content in each case, with its place, its links, its authenticated data and its sealed bytes.
 - `aes_256_gcm`: the test cases 13 to 16 of the GCM specification of McGrew and Viega, for the cipher of the Python reference.
 
-The environment value `AAVANAM_USER_FORM=sealed` gives the user store of `store_adapter.py` and of the driver `aavanam-device` the sealed form, so the vectors of `user` also run on it.
+The environment value `AAVANAM_USER_FORM=sealed` gives the user store of `store_adapter.py`, of the driver `aavanam-device` and of the drivers of `reference/browser` the sealed form, so the vectors of `user` also run on it.
