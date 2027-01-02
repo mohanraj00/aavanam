@@ -214,6 +214,48 @@ func TestTwoStoresAreIsolated(t *testing.T) { // USR-ISO-2, USR-ERS-3
 	})
 }
 
+// A restore writes one new store. The store of the backup has the same store ID in the same database, and it does not change.
+func TestARestoreChangesOneStore(t *testing.T) { // USR-ISO-2, USR-BAK-7, USR-BAK-8
+	d := database(t)
+	_, first := create(t, d)
+	_, second := create(t, d)
+	for _, s := range []*Store{first, second} {
+		grant := acquire(t, s)
+		want(t, call(t, s, "user_intent", intent("r1", value, "k")), "ok")
+		want(t, call(t, s, "user_commit", commit(grant, "r1", "stored", []object{write("k", 0, value)}, nil)), "ok")
+		want(t, call(t, s, "user_release", object{"grant": grant}), "ok")
+	}
+	key := b64(strings.Repeat("k", 32))
+	exported := want(t, call(t, first, "user_export", object{"key": key}), "ok")
+	before := []string{first.Fingerprint(), second.Fingerprint()}
+	unchanged := func(after string) {
+		t.Helper()
+		if first.Fingerprint() != before[0] || second.Fingerprint() != before[1] {
+			t.Fatalf("%s changed a different store", after)
+		}
+	}
+	_, third := create(t, d)
+	restore := object{"key": key, "file": items(exported)[0]["file"], "expected_store_id": exported["store_id"], "newest_generation": 1,
+		"erase_list": []object{{"store_id": exported["store_id"], "key": "k", "revision": 1, "sequence": 9, "generation": exported["generation"]}}}
+	want(t, call(t, second, "user_restore", restore), "store_not_empty")
+	unchanged("a refused restore")
+	restored := want(t, call(t, third, "user_restore", restore), "ok")
+	unchanged("a restore with an erase list")
+	if restored["store_id"] != exported["store_id"] || restored["generation"].(object)["number"] != 2.0 {
+		t.Fatalf("the restored store is %v, %v", restored["store_id"], restored["generation"])
+	}
+	read := object{"reads": []object{{"key": "k"}}}
+	want(t, call(t, third, "user_get", read), "record_erased")
+	grant := acquire(t, third)
+	want(t, call(t, third, "user_commit", commit(grant, "r2", "none", []object{write("n", 0, "new")}, nil)), "ok")
+	unchanged("a commit after the restore")
+	for _, s := range []*Store{first, second} {
+		if found := items(want(t, call(t, s, "user_get", read), "ok"))[0]; found["value"] != b64(value) {
+			t.Fatalf("the record of the other store is %v", found)
+		}
+	}
+}
+
 // The erase removes the value from each row of each table, in the text form of the row.
 func TestAnEraseLeavesNoContentInARow(t *testing.T) { // USR-ERS-3
 	ctx, d := context.Background(), database(t)
@@ -366,6 +408,40 @@ func TestProcess(t *testing.T) {
 				want(t, result, "number_moved")
 			}
 		}
+	}
+}
+
+// The connection of a writer ends, its life ends, and a different server process gets the role. The first process then gets a
+// closed result for its commit, and nothing changes.
+func TestADifferentProcessGetsTheRoleOfALostWriter(t *testing.T) { // USR-CMT-8, USR-WRT-4, USR-WRT-5
+	d := database(t)
+	name, s := create(t, d)
+	first := want(t, call(t, s, "user_acquire", object{"life": 2}), "ok")["grant"].(string)
+	started := time.Now()
+	lost := commit(first, "r1", "none", []object{write("k", 0, value)}, nil)
+	want(t, call(t, cutting{s, d.pool, "revision"}, "user_commit", lost), "storage_error")
+	before := s.Fingerprint()
+	other := func() string {
+		c := exec.Command(os.Args[0], "-test.run=^TestProcess$")
+		c.Env = append(os.Environ(), "USERPG_NAME="+name, "USERPG_ROLE=acquire")
+		out, err := c.CombinedOutput()
+		if err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		return string(out)
+	}
+	for !strings.Contains(other(), "result:ok") { // the process gets writer_busy until the end of the life
+		if time.Since(started) > 30*time.Second {
+			t.Fatal("no other process gets the role after the end of the life")
+		}
+	}
+	if time.Since(started) < 2*time.Second {
+		t.Fatal("a different process got the role before the end of the life")
+	}
+	want(t, call(t, s, "user_commit", lost), "writer_lost")
+	want(t, call(t, s, "user_acquire", object{"grant": first, "life": 60}), "writer_lost")
+	if s.Fingerprint() != before {
+		t.Fatal("the commit of the lost writer changed the store")
 	}
 }
 
