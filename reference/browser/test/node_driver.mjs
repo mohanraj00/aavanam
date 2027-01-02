@@ -9,7 +9,8 @@ import readline from 'node:readline';
 import { NodeConnection } from '../src/db.mjs';
 import { Handler } from './handler.mjs';
 
-const handler = new Handler(() => new NodeConnection(new DatabaseSync(':memory:')));
+const handler = new Handler(() => new NodeConnection(new DatabaseSync(':memory:')), undefined,
+  process.env.AAVANAM_USER_FORM === 'sealed');
 await handler.renew();
 const write = (value) => process.stdout.write(JSON.stringify(value) + '\n');
 write({ ready: true });

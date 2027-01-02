@@ -1,12 +1,12 @@
 // The dedicated Worker of the reader. It keeps the open stores and runs one call at a time.
-// Each message is {id, method, args}; each reply is {id, result} or {id, error}.
+// Each message is {id, method, args}; each reply is {id, result} or {id, error, name}, with the name of the error class.
 
 import * as opfs from './opfs.mjs';
 import { Store, UserStore } from './index.mjs';
 import { FormError, parse } from './jsontext.mjs';
 import { Unparsed } from './common.mjs';
 import { USER_PROFILE } from './kinds.mjs';
-import { checkKey } from './user.mjs';
+import { copyKey, keyOf, KeyRefused } from './userseal.mjs';
 
 const stores = new Map(); // name -> Store or UserStore
 
@@ -49,10 +49,11 @@ const methods = {
     const profiles = options.profiles ?? [];
     const user = profiles.includes(USER_PROFILE);
     if (user && profiles.length > 1) throw new Error('a user store declares no other profile (USR-PRF-1)');
-    checkKey(options.key); // for each role: a key never gives a store that is not sealed
+    // Before the open makes a file: a key never gives a store that is not sealed (USR-SEA-5).
+    if (keyOf(options) && !user) throw new KeyRefused('a device store has no sealed form');
     const db = await opfs.open(name, user ? opfs.USER_FILE : opfs.DEVICE_FILE);
     try {
-      stores.set(name, user ? new UserStore(db) : new Store(db, { profiles }));
+      stores.set(name, user ? await UserStore.open(db, Object.hasOwn(options, 'key') ? { key: options.key } : {}) : new Store(db, { profiles }));
     } catch (e) {
       await opfs.close(name, db);
       throw e;
@@ -65,7 +66,14 @@ const methods = {
   async close(name) {
     const s = store(name);
     stores.delete(name);
-    await opfs.close(name, s.db);
+    await opfs.close(name, s);
+    return true;
+  },
+  async change_key(name, key) {
+    const s = store(name);
+    copyKey(key);
+    if (!(s instanceof UserStore)) throw new KeyRefused('a device store has no sealed form');
+    await s.changeKey(key);
     return true;
   },
   async remove(name) {
@@ -73,7 +81,7 @@ const methods = {
     const s = stores.get(name);
     if (s) {
       stores.delete(name);
-      s.db.close();
+      await s.close();
     }
     await opfs.remove(name);
     return true;
@@ -91,7 +99,7 @@ self.onmessage = (event) => {
       if (!Object.hasOwn(methods, method)) throw new Error(`unknown method ${method}`);
       self.postMessage({ id, result: await methods[method](...args) });
     } catch (e) {
-      self.postMessage({ id, error: String(e && e.message ? e.message : e) });
+      self.postMessage({ id, error: String(e && e.message ? e.message : e), name: e && e.name });
     }
   });
 };

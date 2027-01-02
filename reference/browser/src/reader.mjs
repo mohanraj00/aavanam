@@ -11,10 +11,10 @@ export class Reader {
     this.next = 1;
     this.waiting = new Map();
     worker.onmessage = (event) => {
-      const { id, result, error } = event.data;
+      const { id, result, error, name } = event.data;
       const w = this.waiting.get(id);
       this.waiting.delete(id);
-      if (error !== undefined) w.reject(new Error(error));
+      if (error !== undefined) w.reject(Object.assign(new Error(error), name && { name }));
       else w.resolve(result);
     };
   }
@@ -34,10 +34,18 @@ export class Reader {
     });
   }
 
-  // `key` is for a sealed form of a user store (#367). This version refuses each key.
   // Open a named store. `profiles` are the profiles that it declares (LYR-PRF-1, SGN-PRF-1).
-  open(name, { profiles = [], key } = {}) {
-    return this.send('open', name, { profiles, key });
+  // `key` is for a user store: a Uint8Array of 32 bytes that no other store has (USR-SEA-3). It selects the sealed form
+  // at the first open, and each later open needs it. If the key does not agree with the store, the promise rejects with
+  // an error that has the `name` "KeyRefused", and the store does not change (USR-SEA-5). An option `key` that is not a
+  // key, for example `undefined`, gives the same error.
+  open(name, options = {}) {
+    return this.send('open', name, options);
+  }
+
+  // Protect an open sealed store with a different key. Read the limits in the README first (USR-SEA-3).
+  changeKey(name, key) {
+    return this.send('change_key', name, key);
   }
 
   // One operation. `request` is a JSON value, a JSON text, or the bytes of a raw bundle for `import`.

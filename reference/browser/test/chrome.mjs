@@ -71,7 +71,7 @@ class Session {
   }
 }
 
-// Start Chrome and open the test page. Return {evaluate(expression), close()}.
+// Start Chrome and open the test page. Return {evaluate(expression), close(), origin, profile}.
 export async function start({ page = 'test/page.html' } = {}) {
   const sqliteDir = process.env.AAVANAM_SQLITE_DIR;
   if (!sqliteDir || !existsSync(path.join(sqliteDir, 'jswasm', 'sqlite3.mjs'))) {
@@ -131,5 +131,5 @@ export async function start({ page = 'test/page.html' } = {}) {
       process.stderr.write(`chrome.mjs: the profile ${profile} stays: ${e.message}\n`);
     }
   }
-  return { evaluate, close, origin };
+  return { evaluate, close, origin, profile };
 }
