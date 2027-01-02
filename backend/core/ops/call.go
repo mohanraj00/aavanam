@@ -738,13 +738,24 @@ func (c *Call) Context() *ReadContext {
 		Fail("field_type")
 	}
 	rc := c.Open(id.Str)
-	if capability, ok := needs[c.Operation]; ok && !contains(rc.Capabilities, capability) {
+	if capability, ok := c.need(); ok && !contains(rc.Capabilities, capability) {
 		FailWith("unsupported", envelope.Reason{Code: "capability_unavailable", Capabilities: []string{capability}})
 	}
 	if listings[c.Operation] {
 		rc.Check() // CTX-CHK-4
 	}
 	return rc
+}
+
+// need returns the capability that the call needs in its read context (CTX-PRJ-1, CRD-TXT-8 step 5).
+func (c *Call) need() (string, bool) {
+	if c.Operation == "search_text" {
+		if rule, ok := c.Request.Get("word_rule"); ok {
+			return rule.Str, true
+		}
+	}
+	capability, ok := needs[c.Operation]
+	return capability, ok
 }
 
 // openRecord returns the record of an open read context. An identity of a context that ended, also by the end of

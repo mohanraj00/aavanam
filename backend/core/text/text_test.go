@@ -103,6 +103,7 @@ func TestMatchesOverlap(t *testing.T) {
 type index struct {
 	mu     sync.Mutex
 	tokens map[string][]string
+	words  map[string][]string // the tokens for aavanam/text/v2, with no entry shared with `tokens`
 	none   bool
 	asked  []string   // each digest of each TextCandidates call
 	writes [][]string // the digests of each update that put tokens
@@ -126,12 +127,39 @@ func (x *index) TextIndexed(digest string) bool {
 	return ok
 }
 
+func (x *index) PutWordTokens(digest string, tokens []string, same bool) {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	if _, ok := x.words[digest]; ok {
+		return
+	}
+	if same {
+		tokens = x.tokens[digest]
+	}
+	x.words[digest] = tokens
+}
+
+func (x *index) WordIndexed(digest string) bool {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	_, ok := x.words[digest]
+	return ok
+}
+
 func (x *index) TextCandidates(tokens, digests []string) (candidates, unindexed []string) {
+	return x.candidatesIn(x.tokens, tokens, digests)
+}
+
+func (x *index) WordCandidates(tokens, digests []string) (candidates, unindexed []string) {
+	return x.candidatesIn(x.words, tokens, digests)
+}
+
+func (x *index) candidatesIn(entries map[string][]string, tokens, digests []string) (candidates, unindexed []string) {
 	x.mu.Lock()
 	defer x.mu.Unlock()
 	x.asked = append(x.asked, digests...)
 	for _, digest := range digests {
-		list, ok := x.tokens[digest]
+		list, ok := entries[digest]
 		switch {
 		case !ok:
 			unindexed = append(unindexed, digest)
@@ -229,7 +257,7 @@ func TestSearchUsesIndex(t *testing.T) {
 	read.Register(r)
 	text.Register(r)
 	write.Register(r)
-	storage := &indexed{mem: memstore.New(), index: &index{tokens: map[string][]string{}}}
+	storage := &indexed{mem: memstore.New(), index: &index{tokens: map[string][]string{}, words: map[string][]string{}}}
 	store := ops.New(ops.Writer, storage, r)
 	data := "Alpha beta Gamma"
 	digest := jsontext.Digest([]byte(data))
@@ -273,7 +301,7 @@ func TestSearchWithIndexIsAFullScan(t *testing.T) {
 	read.Register(r)
 	text.Register(r)
 	mem := memstore.New()
-	storage := &indexed{mem: mem, index: &index{tokens: map[string][]string{}}}
+	storage := &indexed{mem: mem, index: &index{tokens: map[string][]string{}, words: map[string][]string{}}}
 	store, plain := ops.New(ops.Writer, storage, r), ops.New(ops.Writer, scan{mem}, r)
 
 	hit, miss, absent := []byte("alpha beta gamma"), []byte("delta epsilon"), []byte("alpha beta not here")
@@ -345,7 +373,7 @@ func TestSearchFillsTheIndex(t *testing.T) {
 	read.Register(r)
 	text.Register(r)
 	mem := memstore.New()
-	storage := &indexed{mem: mem, index: &index{tokens: map[string][]string{}}}
+	storage := &indexed{mem: mem, index: &index{tokens: map[string][]string{}, words: map[string][]string{}}}
 	store := ops.New(ops.Writer, storage, r)
 	one, two := []byte("alpha beta"), []byte("gamma alpha")
 	first := object(t, artifactOf(jsontext.Digest(one), len(one), "a"))
@@ -381,6 +409,48 @@ func TestSearchFillsTheIndex(t *testing.T) {
 	}
 }
 
+// A store that an earlier release wrote has tokens for `aavanam/text/v1` only. A search with `aavanam/text/v2` does
+// not use them: it scans the bytes, and then the index has the digest for the two rules (CRD-TXT-13).
+func TestSearchWithRuleTwoFillsItsIndex(t *testing.T) {
+	r := ops.NewRegistry()
+	read.Register(r)
+	text.Register(r)
+	storage := &indexed{mem: memstore.New(), index: &index{tokens: map[string][]string{}, words: map[string][]string{}}}
+	store := ops.New(ops.Writer, storage, r)
+	quoted, plain := []byte("a \u201cboat\u201d"), []byte("a ship")
+	first := object(t, artifactOf(jsontext.Digest(quoted), len(quoted), "a"))
+	second := object(t, artifactOf(jsontext.Digest(plain), len(plain), "b"))
+	bindings := object(t, `{`+profile+`,"kind":"binding-set"}`)
+	unit := object(t, `{`+profile+`,"kind":"knowledge-unit","binding_set":"`+bindings.Ref+`","narratives":["`+first.Ref+`","`+
+		second.Ref+`"]}`, bindings.Ref, first.Ref, second.Ref)
+	storage.Session(context.Background()).Update(func(tx ops.Tx) {
+		for _, o := range []ops.Object{first, second, bindings, unit} {
+			tx.PutObject(o)
+		}
+		for _, data := range [][]byte{quoted, plain} {
+			tx.PutBlob(jsontext.Digest(data), data)
+			tx.(ops.TextIndex).PutTextTokens(jsontext.Digest(data), text.TokensOf(data))
+		}
+	})
+	opened := call(t, store, "open_context", `{"roots":["`+unit.Ref+`"]}`)
+	request := `{"context":"` + opened.Context.Str + `","query":"boat","word_rule":"aavanam/text/v2"}`
+	for round, want := range []int{2, 1} { // the payloads that the search reads
+		storage.reads = nil
+		if e := call(t, store, "search_text", request); e.Status != "ok" || len(e.Items) != 1 || len(storage.reads) != want {
+			t.Errorf("round %d: %d payloads read, want %d: %s", round, len(storage.reads), want, e.JSON())
+		}
+	}
+	for _, data := range [][]byte{quoted, plain} {
+		if want := text.Tokens(text.WordsOf(ops.TextV2, data)); !reflect.DeepEqual(storage.words[jsontext.Digest(data)], want) {
+			t.Errorf("the word tokens of %q: %v, want %v", data, storage.words[jsontext.Digest(data)], want)
+		}
+	}
+	old := strings.Replace(request, `,"word_rule":"aavanam/text/v2"`, "", 1)
+	if e := call(t, store, "search_text", old); e.Status != "ok" || len(e.Items) != 0 {
+		t.Errorf("the same search with no word rule: %s", e.JSON())
+	}
+}
+
 // TestSearchFillsTheIndexInGroups checks that a search with no tokens writes the tokens of each group of
 // payloads before it reads the next group. Thus the search does not keep the tokens of all payloads.
 func TestSearchFillsTheIndexInGroups(t *testing.T) {
@@ -388,7 +458,7 @@ func TestSearchFillsTheIndexInGroups(t *testing.T) {
 	read.Register(r)
 	text.Register(r)
 	mem := memstore.New()
-	storage := &indexed{mem: mem, index: &index{tokens: map[string][]string{}}}
+	storage := &indexed{mem: mem, index: &index{tokens: map[string][]string{}, words: map[string][]string{}}}
 	store := ops.New(ops.Writer, storage, r)
 	// Three payloads of 5 MiB: two of them are more than one group of 8 MiB.
 	word := strings.Repeat("w", 1023)

@@ -26,6 +26,7 @@ from . import descriptors as d
 from . import ed25519
 from .jsontext import FormError, canonical, detached, digest, is_digest, is_ijson, loads, number_value, parse, revision, valid_string
 from .kinds import BASE_PROFILE, FILTER_METADATA_PROFILE, HASHED_TERMS, INDEX_PROFILE, LAYER_PROFILE, PROFILES, SIGNED_PROFILE, SUPPLIED_VECTORS, registered
+from .separators import blanked
 from .statuses import ORDER, REASON_STATUS, RESERVED
 
 BUNDLE_FORMAT = 'aavanam-bundle/v1'
@@ -52,7 +53,9 @@ LOCK_KINDS = {'execution_inputs': 'execution-lock', 'build_inputs': 'build-lock'
 # The capability table (CTX-PRJ-1): each capability and the operations that need it
 CAPABILITIES = {'aavanam/data/v1': ('query_data',), 'aavanam/lexical/v1': ('search',),
                 'aavanam/locks/v1': ('execution_inputs', 'build_inputs'), 'aavanam/export/v1': ('export',),
-                'aavanam/text/v1': ('search_text',)}
+                'aavanam/text/v1': ('search_text',), 'aavanam/text/v2': ('search_text',)}
+# CRD-TXT-10. The name of a word rule is also the name of the capability that a request with this rule needs.
+WORD_RULES = ('aavanam/text/v1', 'aavanam/text/v2')
 # The capability that a profile adds for the stores that declare it (IDX-PRF-4)
 PROFILE_CAPABILITIES = {INDEX_PROFILE: {INDEX_PROFILE: ('semantic_search',)}}
 SKEW_POLICIES = ('reject', 'permit')  # CTX-SKW-3
@@ -373,16 +376,18 @@ def is_str(value) -> bool:
 WORD = re.compile(rb'[A-Za-z0-9\x80-\xff]+')  # CRD-TXT-3 rule 1: a maximal sequence of word bytes
 
 
-def words(data: bytes) -> list[tuple[int, int, bytes]]:
-    """The start, the end and the folded form of each word (CRD-TXT-3). bytes.lower folds only A to Z."""
+def words(data: bytes, rule: str = WORD_RULES[0]) -> list[tuple[int, int, bytes]]:
+    """The start, the end and the folded form of each word (CRD-TXT-3, CRD-TXT-11). bytes.lower folds only A to Z."""
+    if rule == WORD_RULES[1]:
+        data = blanked(data)
     return [(m.start(), m.end(), m.group().lower()) for m in WORD.finditer(data)]
 
 
-def is_query(value) -> bool:
-    """A query of CRD-TXT-8: 1 to 1024 Unicode scalar values, with 1 to 32 words."""
+def is_query(value, rule: str = WORD_RULES[0]) -> bool:
+    """A query of CRD-TXT-8: 1 to 1024 Unicode scalar values, with 1 to 32 words of the word rule."""
     if not (isinstance(value, str) and 1 <= len(value) <= 1024) or any(0xD800 <= ord(c) <= 0xDFFF for c in value):
         return False
-    return 1 <= len(WORD.findall(value.encode('utf-8'))) <= 32
+    return 1 <= len(words(value.encode('utf-8'), rule)) <= 32
 
 
 SEARCH_FIELDS = {'context', 'index', 'query', 'vector', 'model', 'offset', 'limit', 'filter'}  # IDX-SRC-8
@@ -647,7 +652,7 @@ class Store:
         self.profiles = tuple(profiles)  # the declared profiles, for the life of this open
         # The capability table of this store, and the capability that each operation needs (CTX-PRJ-1, IDX-PRF-4)
         self.capabilities = {**CAPABILITIES, **{c: ops for p in self.profiles for c, ops in PROFILE_CAPABILITIES.get(p, {}).items()}}
-        self.needs = {op: cap for cap, ops in self.capabilities.items() for op in ops}
+        self.needs = {op: cap for cap, ops in self.capabilities.items() for op in ops if cap != WORD_RULES[1]}
         self.role, self.device, self.output = role, device, None
         self._read_only = device._read_only if device else read_only
         self.debug = debug  # raise in place of storage_error, for tests
@@ -703,8 +708,8 @@ class Store:
 
     def migrate_capabilities(self) -> None:
         """Add the column `capabilities` to the table `contexts` of a store before CTX-PRJ-2, in one write
-        transaction (MIG-STG-1). A context of that store has each capability. A second open that waits for the
-        lock reads the new form."""
+        transaction (MIG-STG-1). A context of that store has each capability, other than the capability of MIG-VER-6.
+        A second open that waits for the lock reads the new form."""
         def absent() -> bool:
             return 'capabilities' not in [c for (_, c, *_) in self.db.execute('PRAGMA table_info(contexts)')]
         if not absent():
@@ -713,7 +718,7 @@ class Store:
         try:
             if absent():
                 self.db.execute('ALTER TABLE contexts ADD COLUMN capabilities TEXT NOT NULL DEFAULT ' +
-                                "'" + json.dumps(sorted(CAPABILITIES)) + "'")
+                                "'" + json.dumps(sorted(set(CAPABILITIES) - {WORD_RULES[1]})) + "'")
             self.db.execute('COMMIT')
         except BaseException:
             self.db.execute('ROLLBACK')
@@ -1234,8 +1239,9 @@ class Store:
         """The identity and the content of the read context of the request (CTX-OPN-3). If the operation
         needs a capability that the context does not have, raise capability_unavailable (CTX-PRJ-4)."""
         context, members, capabilities = self.context_of(request)
-        if operation in self.needs and self.needs[operation] not in capabilities:
-            raise Failure('unsupported', [reason('capability_unavailable', (), [self.needs[operation]])])
+        need = request.get('word_rule', self.needs.get(operation)) if operation == 'search_text' else self.needs.get(operation)
+        if need is not None and need not in capabilities:
+            raise Failure('unsupported', [reason('capability_unavailable', (), [need])])
         if self.operation in LISTINGS and self.operation != 'export':  # op_export checks after its two contexts
             self.check_context(context, members)
         return context, members
@@ -2340,12 +2346,14 @@ class Store:
         return self.result('search', items, context, bounded)
 
     def op_search_text(self, request: dict) -> dict:
-        strict(request, {'context': (True, is_str), 'query': (True, is_query), 'offset': (False, is_count),
-                         'limit': (False, lambda v: is_count(v, 1)), 'filter': (False, is_filter)})  # CRD-TXT-8 steps 1 to 3
+        rule = request.get('word_rule', WORD_RULES[0])  # CRD-TXT-10
+        strict(request, {'context': (True, is_str), 'query': (True, lambda v: is_query(v, rule)), 'offset': (False, is_count),
+                         'limit': (False, lambda v: is_count(v, 1)), 'filter': (False, is_filter),
+                         'word_rule': (False, lambda v: v in WORD_RULES)})  # CRD-TXT-8 steps 1 to 3
         context, members = self.members(request, 'search_text')  # steps 4 and 5
         roots = json.loads(self.db.execute('SELECT roots FROM contexts WHERE id = ?', (context,)).fetchone()[0])
         closures = {s: self.closure([s]) for s in sorted(set(roots)) if self.kind(s) == 'snapshot'}  # CRD-TXT-6 rule 2
-        query = [w for _, _, w in words(request['query'].encode('utf-8'))]
+        query = [w for _, _, w in words(request['query'].encode('utf-8'), rule)]
         n, items = len(query), []
         candidates = [(ref, desc['payload']) for ref, desc in self.records(members, {'artifact'})
                       if is_text_media(desc['payload']['media_type'])]  # CRD-TXT-2, CRD-ORD-1: ascending ref
@@ -2355,7 +2363,7 @@ class Store:
                 items.append(refused(['payload_missing'], [ref]))  # CRD-TXT-5
                 continue
             snapshots = [s for s, closure in closures.items() if ref in closure]
-            found = words(data)
+            found = words(data, rule)
             folded = [w for _, _, w in found]
             for i in range(len(found) - n + 1):  # CRD-TXT-4: each word start, so matches can overlap
                 if folded[i:i + n] == query:

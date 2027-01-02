@@ -49,7 +49,8 @@ var modeWrites = map[string]bool{"import": true, "open_context": true, "close_co
 var storeReads = map[string]bool{"snapshot_changes": true, "item_history": true}
 
 // needs has the capability that an operation needs (CTX-PRJ-1, IDX-PRF-4). An operation of a profile is
-// available only in a store that declares the profile.
+// available only in a store that declares the profile. For `search_text`, it has the capability of the default
+// word rule (CRD-TXT-10), and Call.need gives the capability of a request.
 var needs = func() map[string]string {
 	out := map[string]string{}
 	tables := []map[string][]string{Capabilities}
@@ -58,6 +59,9 @@ var needs = func() map[string]string {
 	}
 	for _, table := range tables {
 		for capability, operations := range table {
+			if capability == TextV2 {
+				continue
+			}
 			for _, operation := range operations {
 				out[operation] = capability
 			}

@@ -3,6 +3,7 @@
 import { canonical, isDigest, isIjson, isObject, LossyNumber, validString } from './jsontext.mjs';
 import { has, isInt, isSelector, keysAre } from './descriptors.mjs';
 import { BASE_PROFILE } from './kinds.mjs';
+import { blanked } from './separators.mjs';
 
 export const REASON_STATUS = {
   bounds_reached: 'partial', items_not_ok: 'partial',
@@ -178,9 +179,14 @@ export function strict(request, fields, sets = [], many = []) {
   if (!names.every((f) => !has(request, f) || fields[f][1](request[f]))) throw fail('field_type');
 }
 
+// The word rules of CRD-TXT-10. The name of a rule is also the name of the capability that a request with it needs.
+export const TEXT_V1 = 'aavanam/text/v1';
+export const TEXT_V2 = 'aavanam/text/v2';
+export const isWordRule = (value) => value === TEXT_V1 || value === TEXT_V2;
+
 // CRD-TXT-3 rule 1: a word is a maximal sequence of word bytes. The folded form folds only A to Z.
-export function words(bytes) {
-  return [...scanWords(bytes)];
+export function words(bytes, rule = TEXT_V1) {
+  return [...scanWords(rule === TEXT_V2 ? blanked(bytes) : bytes)];
 }
 
 export function* scanWords(bytes) {
@@ -215,12 +221,12 @@ function isWordByte(b) {
 const utf8 = new TextEncoder();
 export const encodeUtf8 = (s) => utf8.encode(s);
 
-// A query of CRD-TXT-8: 1 to 1024 Unicode scalar values, with 1 to 32 words.
-export function isQuery(value) {
+// A query of CRD-TXT-8: 1 to 1024 Unicode scalar values, with 1 to 32 words of the word rule.
+export function isQuery(value, rule = TEXT_V1) {
   if (typeof value !== 'string' || value.length > 2048) return false;
   const n = length(value);
   if (n < 1 || n > 1024 || !validSurrogates(value)) return false;
-  const count = words(utf8.encode(value)).length;
+  const count = words(utf8.encode(value), rule).length;
   return count >= 1 && count <= 32;
 }
 

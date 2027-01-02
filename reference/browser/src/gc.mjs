@@ -39,6 +39,8 @@ Store.prototype.dropBlobs = function dropBlobs() {
       this.db.run('DELETE FROM text_index WHERE rowid = ?', [row[0]]);
       this.db.run('DELETE FROM text_docs WHERE digest = ?', [k]);
     }
+    this.db.run('DELETE FROM word_index WHERE rowid = (SELECT rowid FROM word_docs WHERE digest = ?)', [k]);
+    this.db.run('DELETE FROM word_docs WHERE digest = ?', [k]);
   }
   return dropped;
 };

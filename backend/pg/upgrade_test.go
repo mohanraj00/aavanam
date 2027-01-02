@@ -29,7 +29,7 @@ CREATE TABLE context_members (
 INSERT INTO context_members (context, ref)
     SELECT DISTINCT x.id, c.member FROM contexts x CROSS JOIN LATERAL unnest(x.roots) AS r(root)
     JOIN closures c ON c.root = r.root;
-DROP TABLE closures, text_tokens, table_heads, table_rows, conditional_candidates, required_heads;
+DROP TABLE closures, text_tokens, word_tokens, table_heads, table_rows, conditional_candidates, required_heads;
 DROP INDEX objects_layers;
 DROP TRIGGER inserts_only ON objects;
 DROP TRIGGER inserts_only ON edges;
@@ -165,6 +165,9 @@ func TestUpgradeFromVersion040(t *testing.T) {
 		if n := count(t, upgraded, `SELECT count(*) FROM text_tokens`); n != 2 {
 			t.Errorf("round %d: the text index has %d digests, not 2", round, n)
 		}
+		if n := count(t, upgraded, `SELECT count(*) FROM word_tokens`); n != 2 {
+			t.Errorf("round %d: the index for aavanam/text/v2 has %d digests, not 2", round, n)
+		}
 		if n := count(t, upgraded, `SELECT count(*) FROM table_rows`); n != 2 {
 			t.Errorf("round %d: the row cache has %d rows, not 2", round, n)
 		}
@@ -172,5 +175,18 @@ func TestUpgradeFromVersion040(t *testing.T) {
 	again := call(store, "open_context", `{"roots":["`+revisionOf(t, unit)+`"]}`)
 	if got := upgraded.Session(ctx).Members(again.Context.Str); again.Status != "ok" || !reflect.DeepEqual(got, members) {
 		t.Errorf("a new context after the schema change: %s, members %v", again.JSON(), got)
+	}
+	// A store of a version with a text index has no row for aavanam/text/v2. The first search with this rule adds
+	// the rows, and the items stay the same (MIG-STG-4, CRD-TXT-13).
+	if _, err := upgraded.pool.Exec(ctx, `DELETE FROM word_tokens`); err != nil {
+		t.Fatal(err)
+	}
+	search := `{"context":"` + again.Context.Str + `","query":"Alpha BETA"`
+	plain := call(store, "search_text", search+`}`)
+	for round := range 2 {
+		e := call(store, "search_text", search+`,"word_rule":"aavanam/text/v2"}`)
+		if string(e.JSON()) != string(plain.JSON()) || len(e.Items) == 0 || count(t, upgraded, `SELECT count(*) FROM word_tokens`) != 2 {
+			t.Errorf("round %d with aavanam/text/v2: %s\nwant %s", round, e.JSON(), plain.JSON())
+		}
 	}
 }

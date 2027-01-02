@@ -63,12 +63,24 @@ var tables = []string{
 		WITHOUT ROWID`,
 }
 
-// deviceTables has the tables of the device file only (DEV-LAY-3, DEV-FTS-1).
+// deviceTables has the tables of the device file only (DEV-LAY-3, DEV-FTS-1, DEV-FTS-6).
 var deviceTables = []string{
 	`CREATE TABLE imports (seq INTEGER PRIMARY KEY, roots BLOB NOT NULL)`,
 	`CREATE TABLE text_docs (id INTEGER PRIMARY KEY, digest BLOB NOT NULL UNIQUE)`,
 	`CREATE VIRTUAL TABLE text_index USING fts5(tokens, tokenize='ascii', detail='full', content='')`,
+	wordDocs,
+	wordIndex,
 }
+
+// wordDocs and wordIndex are the tables of the index for the word rule `aavanam/text/v2` (DEV-FTS-6, DEV-FTS-7). A
+// file of an earlier version of the layout does not have them. The store adds both in the transaction that
+// adds the first row of `word_docs` (DEV-MIG-5).
+const (
+	wordDocs = `CREATE TABLE IF NOT EXISTS main.word_docs (id INTEGER PRIMARY KEY, digest BLOB NOT NULL UNIQUE,
+		same INTEGER NOT NULL)`
+	wordIndex = `CREATE VIRTUAL TABLE IF NOT EXISTS main.word_index USING fts5(tokens, tokenize='ascii', detail='full',
+		content='', contentless_delete=1)`
+)
 
 // Create makes the two files of a device store in a directory, with their tables and their `meta` rows
 // (DEV-LAY-1, DEV-PRF-2). A file that is there already is an error.
@@ -121,7 +133,8 @@ type Store struct {
 	// count changes, a transaction of DEV-RMV-3 removed content, and the open drops its table heads.
 	known atomic.Int64
 	// ends is true after a read found the table `context_ends` in the file of the store (DEV-MIG-1).
-	ends atomic.Bool
+	ends  atomic.Bool
+	words atomic.Bool // the device file has the tables `word_docs` and `word_index` (hasWords)
 }
 
 // removalCount is the `meta` row of the removal count of the device file (DEV-RMV-2): `{d}` is the schema
@@ -929,8 +942,14 @@ func (v view) TextCandidates(tokens, digests []string) (candidates, unindexed []
 	if len(tokens) == 0 || len(digests) == 0 {
 		return nil, digests
 	}
-	query := strings.ReplaceAll(`SELECT digest, id IN (SELECT rowid FROM {d}.text_index WHERE text_index MATCH ?1)
-		FROM {d}.text_docs WHERE digest IN (SELECT unhex(value) FROM json_each(?2))`, "{d}", v.deviceSchema())
+	return v.candidatesIn(`SELECT digest, id IN (SELECT rowid FROM {d}.text_index WHERE text_index MATCH ?1)
+		FROM {d}.text_docs WHERE digest IN (SELECT unhex(value) FROM json_each(?2))`, tokens, digests)
+}
+
+// candidatesIn runs a query that gives each indexed digest of the list and tells if it is a candidate. ?1 is the
+// FTS5 phrase of the tokens, and ?2 is the list of the digests.
+func (v view) candidatesIn(query string, tokens, digests []string) (candidates, unindexed []string) {
+	query = strings.ReplaceAll(query, "{d}", v.deviceSchema())
 	defer v.diag.Dependency(v.diag.Now())
 	rows, err := v.q.QueryContext(v.ctx, query, `"`+strings.Join(tokens, " ")+`"`, hexList(digests))
 	if err != nil {
@@ -980,6 +999,74 @@ func (v view) PutTextTokens(digest string, tokens []string) {
 		strings.Join(tokens, " ")); err != nil {
 		ops.Raise(err)
 	}
+}
+
+// hasWords tells if the device file has the tables `word_docs` and `word_index` (DEV-MIG-1). As with hasEnds, the
+// store keeps only the answer yes, and only from a read with no update.
+func (v view) hasWords() bool {
+	if v.s.words.Load() {
+		return true
+	}
+	var count int
+	v.textOne(`SELECT count(*) FROM {d}.sqlite_schema WHERE type = 'table' AND name IN ('word_docs', 'word_index')`, &count)
+	if count == 2 && v.work == nil {
+		v.s.words.Store(true)
+	}
+	return count == 2
+}
+
+// wordEntries gives each digest that the device file has in the index for `aavanam/text/v2` (DEV-FTS-9). A row with
+// `same` equal to 1 uses the document of the digest in `text_index`.
+const wordEntries = `{d}.word_docs w LEFT JOIN {d}.text_docs t ON w.same = 1 AND t.digest = w.digest
+	WHERE (w.same = 0 OR t.id IS NOT NULL)`
+
+// WordIndexed is TextIndexed for the word rule `aavanam/text/v2`.
+func (v view) WordIndexed(digest string) bool {
+	var n int
+	return v.hasWords() && v.textOne(`SELECT 1 FROM `+wordEntries+` AND w.digest = ?`, &n, key(digest))
+}
+
+// WordCandidates is TextCandidates for the word rule `aavanam/text/v2` (DEV-FTS-9).
+func (v view) WordCandidates(tokens, digests []string) (candidates, unindexed []string) {
+	if len(tokens) == 0 || len(digests) == 0 || !v.hasWords() {
+		return nil, digests
+	}
+	return v.candidatesIn(`SELECT w.digest, CASE w.same
+			WHEN 1 THEN t.id IN (SELECT rowid FROM {d}.text_index WHERE text_index MATCH ?1)
+			ELSE w.id IN (SELECT rowid FROM {d}.word_index WHERE word_index MATCH ?1) END
+		FROM `+wordEntries+` AND w.digest IN (SELECT unhex(value) FROM json_each(?2))`, tokens, digests)
+}
+
+// PutWordTokens adds the index entry of a digest for the word rule `aavanam/text/v2` (DEV-FTS-7, DEV-FTS-8). On the
+// local output store it has no effect, as PutTextTokens.
+func (v view) PutWordTokens(digest string, tokens []string, same bool) {
+	if v.s.role != "device" {
+		return
+	}
+	defer v.diag.Dependency(v.diag.Now())
+	exec := func(query string, args ...any) sql.Result {
+		result, err := v.q.ExecContext(v.ctx, query, args...)
+		if err != nil {
+			ops.Raise(err)
+		}
+		return result
+	}
+	if !v.hasWords() {
+		exec(wordDocs)
+		exec(wordIndex)
+	}
+	// A digest with a row keeps it, also a row that a program of an earlier version left (DEV-FTS-10).
+	result := exec(`INSERT INTO main.word_docs (digest, same) VALUES (?, ?) ON CONFLICT DO NOTHING`, key(digest), same)
+	if added, err := result.RowsAffected(); err != nil {
+		ops.Raise(err)
+	} else if added == 0 || same {
+		return
+	}
+	id, err := result.LastInsertId()
+	if err != nil {
+		ops.Raise(err)
+	}
+	exec(`INSERT INTO main.word_index (rowid, tokens) VALUES (?, ?)`, id, strings.Join(tokens, " "))
 }
 
 // The row cache (ops.RowCache). The rows of a table are in `table_rows` of the file of the store
@@ -1344,8 +1431,8 @@ func (t tx) DeleteDeferred(refs []string) {
 	}
 }
 
-// DeleteBlobs removes the `payloads` row, the `table_rows` rows, the `text_docs` row and the `text_index`
-// row of each digest (DEV-RMV-3). `text_index` keeps no content (DEV-FTS-1), so FTS5 needs the document of
+// DeleteBlobs removes the `payloads` row, the `table_rows` rows and the rows of the two text indexes of each
+// digest (DEV-RMV-3). `text_index` keeps no content (DEV-FTS-1), so FTS5 needs the document of
 // a row to remove it. The document is a function of the bytes (DEV-FTS-3), so the store makes it again
 // from the bytes before it removes them.
 func (t tx) DeleteBlobs(digests []string) {
@@ -1370,6 +1457,10 @@ func (t tx) DeleteBlobs(digests []string) {
 				t.exec(`INSERT INTO main.text_index (text_index, rowid, tokens) VALUES ('delete', ?, ?)`, id,
 					strings.Join(text.TokensOf(data), " "))
 				t.exec(`DELETE FROM main.text_docs WHERE id = ?`, id)
+			}
+			if t.hasWords() {
+				t.exec(`DELETE FROM main.word_index WHERE rowid = (SELECT id FROM main.word_docs WHERE digest = ?)`, k)
+				t.exec(`DELETE FROM main.word_docs WHERE digest = ?`, k)
 			}
 		}
 		t.exec(`DELETE FROM main.payloads WHERE digest = ?`, k)

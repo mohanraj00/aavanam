@@ -40,6 +40,8 @@ func TestSQLiteDeviceLayout(t *testing.T) {
 	deviceTables["imports"] = map[string]column{"seq": {"INTEGER", true}, "roots": {"BLOB", false}}
 	deviceTables["text_docs"] = map[string]column{"id": {"INTEGER", true}, "digest": {"BLOB", false}}
 	deviceTables["text_index"] = map[string]column{"tokens": {}}
+	deviceTables["word_docs"] = map[string]column{"id": {"INTEGER", true}, "digest": {"BLOB", false}, "same": {"INTEGER", false}}
+	deviceTables["word_index"] = map[string]column{"tokens": {}}
 
 	dev := openSQLiteFile(t, dir, "device.sqlite")
 	out := openSQLiteFile(t, dir, "output.sqlite")
@@ -187,7 +189,7 @@ func checkKindEncoding(t *testing.T, dev, out *sql.DB) {
 	}
 }
 
-// DEV-FTS-1 to DEV-FTS-3 specify the index and its tokens.
+// DEV-FTS-1 to DEV-FTS-3 specify the index and its tokens, and DEV-FTS-6 and DEV-FTS-7 the index for aavanam/text/v2.
 func checkTextIndex(t *testing.T, db *sql.DB, entry string) {
 	t.Helper()
 	var ddl string
@@ -210,5 +212,22 @@ func checkTextIndex(t *testing.T, db *sql.DB, entry string) {
 	}
 	if strings.TrimPrefix(digest([]byte(entry)), "sha256:") != hex.EncodeToString(indexedDigest) || tokens.Valid {
 		t.Errorf("index match has digest %x and tokens %v, want the entry digest and null tokens", indexedDigest, tokens)
+	}
+
+	if err := db.QueryRow(`SELECT sql FROM sqlite_schema WHERE name = 'word_index'`).Scan(&ddl); err != nil {
+		t.Fatal(err)
+	}
+	compact = strings.Join(strings.FieldsFunc(strings.ToLower(ddl), unicode.IsSpace), "")
+	if compact != "createvirtualtableword_indexusingfts5(tokens,tokenize='ascii',detail='full',content='',contentless_delete=1)" {
+		t.Errorf("unexpected declaration of the index for aavanam/text/v2: %s", ddl)
+	}
+	// The entry is ASCII text, so the two rules give the same words and word_index has no row for it.
+	var same, documents int
+	if err := db.QueryRow(`SELECT w.same, (SELECT count(*) FROM word_index_docsize WHERE id = w.id) FROM word_docs w WHERE digest = ?`,
+		indexedDigest).Scan(&same, &documents); err != nil {
+		t.Fatal(err)
+	}
+	if same != 1 || documents != 0 {
+		t.Errorf("the entry has same = %d and %d documents in word_index, want 1 and 0", same, documents)
 	}
 }

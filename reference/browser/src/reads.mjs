@@ -8,8 +8,10 @@ import { HASHED_TERMS, registered, SUPPLIED_VECTORS } from './kinds.mjs';
 import { sha256 } from './sha.mjs';
 import {
   compareTyped, encodeUtf8, fail, failRefs, Failure, form, isCount, isFilter, isQuery, isRangeClause, isReadSelector,
-  isMismatch, isRefs, isStr, isTextMedia, ok, reason, refused, ROW, scanWords, strict, toB64, typed, wordBytes, words,
+  isMismatch, isRefs, isStr, isTextMedia, isWordRule, ok, reason, refused, ROW, scanWords, strict, TEXT_V1, TEXT_V2, toB64, typed,
+  wordBytes, words,
 } from './common.mjs';
+import { blanked } from './separators.mjs';
 import { operations } from './store.mjs';
 
 const TABLE = 'aavanam/table/v1'; // DAT-PRF-2
@@ -349,9 +351,20 @@ function token(folded) {
   return 'x' + hex(wordBytes(folded));
 }
 
-// Add the words of a text payload to the candidate filter of search_text. The caller gives the checked bytes of
-// the digest, in its transaction. A second call for one digest does nothing.
+// Add the words of a text payload to the candidate filters of search_text, one for each word rule (CRD-TXT-13). The
+// caller gives the checked bytes of the digest, in its transaction. A filter that has the digest does not change.
 export function indexText(store, digest, bytes) {
+  indexOld(store, digest, bytes);
+  if (store.db.get('SELECT 1 FROM word_docs WHERE digest = ?', [digest])) return;
+  const separated = blanked(bytes);
+  const same = separated === bytes; // then the row of text_index has the words of the two rules
+  store.db.run('INSERT INTO word_docs (digest, same) VALUES (?, ?)', [digest, same ? 1 : 0]);
+  if (same) return;
+  const [rowid] = store.db.get('SELECT rowid FROM word_docs WHERE digest = ?', [digest]);
+  store.db.run('INSERT INTO word_index (rowid, words) VALUES (?, ?)', [rowid, words(separated).map((w) => token(w[2])).join(' ')]);
+}
+
+function indexOld(store, digest, bytes) {
   if (store.db.get('SELECT 1 FROM text_docs WHERE digest = ?', [digest])) return;
   store.db.run('INSERT INTO text_docs (digest) VALUES (?)', [digest]);
   const [rowid] = store.db.get('SELECT rowid FROM text_docs WHERE digest = ?', [digest]);
@@ -359,31 +372,43 @@ export function indexText(store, digest, bytes) {
 }
 
 // A test for a payload digest: false only if the digest has an FTS5 row and that row does not have the phrase.
-function candidateTest(store, query) {
+function candidateTest(store, query, rule) {
   let matched;
+  let wordMatched = null;
   try {
     const phrase = `"${query.map(token).join(' ')}"`;
     const rows = store.db.all('SELECT digest FROM text_docs WHERE rowid IN (SELECT rowid FROM text_index WHERE text_index MATCH ?)', [phrase]);
     matched = new Set(rows.map((r) => r[0]));
+    if (rule === TEXT_V2) {
+      const own = store.db.all('SELECT digest FROM word_docs WHERE rowid IN (SELECT rowid FROM word_index WHERE word_index MATCH ?)', [phrase]);
+      wordMatched = new Set(own.map((r) => r[0]));
+    }
   } catch {
     return () => true; // without the filter, the scan checks each candidate
   }
-  return (key) => matched.has(key) || !store.db.get('SELECT 1 FROM text_docs WHERE digest = ?', [key]);
+  const mayMatch = (key) => matched.has(key) || !store.db.get('SELECT 1 FROM text_docs WHERE digest = ?', [key]);
+  if (wordMatched === null) return mayMatch;
+  return (key) => {
+    const row = store.db.get('SELECT same FROM word_docs WHERE digest = ?', [key]);
+    if (!row) return true; // a file of an earlier version: the scan checks the digest
+    return row[0] === 1 ? mayMatch(key) : wordMatched.has(key);
+  };
 }
 
 operations.search_text = function searchText(request) {
+  const rule = has(request, 'word_rule') ? request.word_rule : TEXT_V1; // CRD-TXT-10
   strict(request, {
-    context: [true, isStr], query: [true, isQuery], offset: [false, (v) => isCount(v)], limit: [false, isLimit],
-    filter: [false, isFilter],
+    context: [true, isStr], query: [true, (v) => isQuery(v, rule)], offset: [false, (v) => isCount(v)], limit: [false, isLimit],
+    filter: [false, isFilter], word_rule: [false, isWordRule],
   }); // CRD-TXT-8 steps 1 to 3
   const [context, members] = this.listing(request, 'search_text'); // steps 4 and 5
   const roots = this.contextRoots(context);
   const closures = sortedCp(new Set(roots)).filter((s) => this.kind(s) === 'snapshot').map((s) => [s, this.closure([s])]); // CRD-TXT-6 rule 2
-  const query = words(encodeUtf8(request.query)).map((w) => w[2]);
+  const query = words(encodeUtf8(request.query), rule).map((w) => w[2]);
   const n = query.length;
   const candidates = records(this, members, ['artifact'])
     .filter(([, desc]) => isTextMedia(desc.payload.media_type)); // CRD-TXT-2, CRD-ORD-1: ascending ref
-  const mayMatch = candidateTest(this, query);
+  const mayMatch = candidateTest(this, query, rule);
   let items = [];
   for (const [ref, desc] of candidates) {
     const data = this.blob(desc.payload.digest, ref);
@@ -393,7 +418,7 @@ operations.search_text = function searchText(request) {
     }
     if (!mayMatch(desc.payload.digest)) continue;
     const snapshots = closures.filter(([, closure]) => closure.has(ref)).map(([s]) => s);
-    const found = words(data);
+    const found = words(data, rule);
     for (let i = 0; i + n <= found.length; i++) { // CRD-TXT-4: each word start, so matches can overlap
       let same = true;
       for (let j = 0; j < n && same; j++) same = found[i + j][2] === query[j];

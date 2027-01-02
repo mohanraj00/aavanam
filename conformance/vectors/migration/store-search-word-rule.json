@@ -1,0 +1,173 @@
+{
+  "format": "aavanam-vector/v1",
+  "title": "A read context of an earlier release does not have the word rule aavanam/text/v2, and a new context has it",
+  "clauses": [
+    "MIG-VER-6",
+    "MIG-VER-3",
+    "MIG-STG-4",
+    "CRD-TXT-8",
+    "CRD-TXT-10"
+  ],
+  "provenance": {
+    "type": "spec",
+    "note": "Release 0.6.0 is at a minor version before 27, so its open context has no capability aavanam/text/v2 (MIG-VER-6). A new context has each capability (CTX-PRJ-2). The payload is ASCII text, so the two word rules give the same item."
+  },
+  "profile": "aavanam/base/v1",
+  "release": "0.6.0",
+  "steps": [
+    {
+      "operation": "open_context",
+      "request": {
+        "roots": [
+          {
+            "$ref": "s1"
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      },
+      "as_context": "new"
+    },
+    {
+      "operation": "search_text",
+      "request": {
+        "context": {
+          "$context": "new"
+        },
+        "query": "seal",
+        "word_rule": "aavanam/text/v2"
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "d1"
+              },
+              "snapshots": [
+                {
+                  "$ref": "s1"
+                }
+              ],
+              "selector": {
+                "selector_profile": "aavanam/bytes/v1",
+                "start": 15,
+                "end": 19
+              }
+            }
+          }
+        ],
+        "store_unchanged": true
+      }
+    },
+    {
+      "operation": "search_text",
+      "request": {
+        "context": {
+          "$context": "new"
+        },
+        "query": "seal"
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "d1"
+              },
+              "snapshots": [
+                {
+                  "$ref": "s1"
+                }
+              ],
+              "selector": {
+                "selector_profile": "aavanam/bytes/v1",
+                "start": 15,
+                "end": 19
+              }
+            }
+          }
+        ],
+        "store_unchanged": true
+      }
+    },
+    {
+      "operation": "search_text",
+      "request": {
+        "context": {
+          "$context": "c1"
+        },
+        "query": "seal"
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "ref": {
+                "$ref": "d1"
+              },
+              "snapshots": [
+                {
+                  "$ref": "s1"
+                }
+              ],
+              "selector": {
+                "selector_profile": "aavanam/bytes/v1",
+                "start": 15,
+                "end": 19
+              }
+            }
+          }
+        ],
+        "store_unchanged": true
+      }
+    },
+    {
+      "operation": "search_text",
+      "request": {
+        "context": {
+          "$context": "c1"
+        },
+        "query": "seal",
+        "word_rule": "aavanam/text/v2"
+      },
+      "expect": {
+        "status": "unsupported",
+        "reasons": [
+          "capability_unavailable"
+        ],
+        "items": [],
+        "reason_details": [
+          {
+            "code": "capability_unavailable",
+            "capabilities": [
+              "aavanam/text/v2"
+            ]
+          }
+        ],
+        "store_unchanged": true
+      }
+    }
+  ],
+  "pair": "migration/store-search-text-ok"
+}

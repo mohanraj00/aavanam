@@ -13,7 +13,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { sha256, sha256Chunks } from '../src/sha.mjs';
 import { canonical, digest, isIjson, parse, revision } from '../src/jsontext.mjs';
-import { failList } from '../src/common.mjs';
+import { failList, TEXT_V2, words } from '../src/common.mjs';
+import { isSeparator, RANGES } from '../src/separators.mjs';
 import { BASE_PROFILE, COMMON, HASHED_TERMS, INDEX_PROFILE, KINDS, LAYER_PROFILE, SIGNED_PROFILE, SUPPLIED_VECTORS } from '../src/kinds.mjs';
 import { cpCompare } from '../src/descriptors.mjs';
 import { Unchecked, validPublicKey, verify } from '../src/ed25519.mjs';
@@ -150,6 +151,48 @@ const rows = (table) => gcStore.db.get(`SELECT count(*) FROM ${table}`)[0];
 check('gc_collect removes loose bytes', collected.status === 'ok' && JSON.stringify(collected.payloads) === JSON.stringify([loose]));
 check('gc_collect removes the text rows', rows('blobs') === 0 && rows('text_docs') === 0 && rows('text_index') === 0);
 check('gc_collect refuses an absent root', gcStore.call('gc_collect', { roots: [loose] }).status === 'not_found');
+
+// The word rule aavanam/text/v2. The list is the list of the document (CRD-TXT-12). The matches of a query of one word
+// are the matches of the vectors, which the search of a device store in the conformance run does not use.
+const clauses = readFileSync(path.join(ROOT, 'docs/contracts/20-content-reads-and-text-search.md'), 'utf8');
+const listed = clauses.slice(clauses.indexOf('**CRD-TXT-12.**')).split('```text\n')[1].split('```')[0];
+check('the separator list is the list of CRD-TXT-12', listed.trim() === RANGES.trim());
+check('the ends of a range are separators', isSeparator(0x80) && isSeparator(0xa9) && !isSeparator(0xaa) && isSeparator(0xe0001) && !isSeparator(0x10ffff));
+const reads = path.join(ROOT, 'conformance/vectors/reads');
+let searches = 0;
+for (const file of fs.readdirSync(reads).filter((f) => f.startsWith('search-rule-') && f.endsWith('.json'))) {
+  const vector = JSON.parse(readFileSync(path.join(reads, file), 'utf8'));
+  const payload = vector.payloads.d5;
+  if (!payload) continue;
+  const bytes = new Uint8Array(Buffer.from(payload.text ?? payload.base64, payload.text === undefined ? 'base64' : 'utf8'));
+  for (const { operation, request, expect } of vector.steps) {
+    if (operation !== 'search_text' || request.word_rule !== TEXT_V2 || expect.status !== 'ok') continue;
+    const query = words(new TextEncoder().encode(request.query), TEXT_V2).map((w) => w[2]);
+    const found = words(bytes, TEXT_V2);
+    const got = found.slice(0, Math.max(0, found.length - query.length + 1))
+      .map((w, i) => [w[0], found[i + query.length - 1][1], query.every((q, k) => found[i + k][2] === q)])
+      .filter((m) => m[2]).map((m) => m.slice(0, 2));
+    const want = expect.items.map((i) => [i.fields.selector.start, i.fields.selector.end]);
+    check(`${file}: ${request.query}`, JSON.stringify(got) === JSON.stringify(want));
+    searches++;
+  }
+}
+check('the vectors have searches with aavanam/text/v2', searches > 10);
+
+// The filter for aavanam/text/v2 uses text_index for bytes with the same words, and word_index for other bytes. A file of
+// an earlier version has no row for a digest, and gc_collect removes the rows (DEV-RMV-3).
+indexText(gcStore, loose, new TextEncoder().encode('river bank'));
+check('the same words have one row', rows('text_index') === 1 && rows('word_docs') === 1 && rows('word_index') === 0);
+gcStore.db.run('INSERT INTO blobs (digest, data) VALUES (?, ?)', [loose, new TextEncoder().encode('river bank')]);
+gcStore.call('gc_collect', {});
+const quoted = new TextEncoder().encode('the \u201criver\u201d');
+indexText(gcStore, loose, quoted);
+indexText(gcStore, loose, quoted);
+check('other words have a row in each filter', rows('text_index') === 1 && rows('word_docs') === 1 && rows('word_index') === 1);
+check('the filter has the word', gcStore.db.all('SELECT rowid FROM word_index WHERE word_index MATCH ?', ['"river"']).length === 1);
+gcStore.db.run('INSERT INTO blobs (digest, data) VALUES (?, ?)', [loose, quoted]);
+gcStore.call('gc_collect', {});
+check('gc_collect removes the rows of aavanam/text/v2', rows('word_docs') === 0 && rows('word_index') === 0);
 
 // stepPayloads computes the digest of a key one time for each batch (the Map `hashes`).
 const abc = new TextEncoder().encode('abc');

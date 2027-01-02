@@ -43,7 +43,7 @@ The two files are not encrypted (constitution, "Boundaries"). An application mus
 3. A descriptor is a `BLOB` with its canonical bytes (IDN-CAN-1). The store keeps no second encoding of a descriptor.
 4. A value that this document calls a JSON list is a `BLOB` with the RFC 8785 bytes of the list.
 
-**DEV-LAY-3.** The device file has these tables, and no other table with content of the store. FTS5 adds its own shadow tables for `text_index`.
+**DEV-LAY-3.** The device file has these tables, and no other table with content of the store. FTS5 adds its own shadow tables for `text_index` and `word_index`. A file of an earlier version can have no `word_docs` and no `word_index` (DEV-MIG-1).
 
 | Table | Columns | A row is |
 |---|---|---|
@@ -59,8 +59,10 @@ The two files are not encrypted (constitution, "Boundaries"). An application mus
 | `table_rows` | `digest`, `idx`, `row` | Derived. Row `idx` of the table payload `digest` (`aavanam/table/v1`), in the table order, from 0. `row` is the RFC 8785 bytes of the row |
 | `text_docs` | `id` (key), `digest` | Derived. One indexed digest (DEV-FTS-2). `id` is an integer, and `digest` has no duplicate |
 | `text_index` | `tokens` | Derived. The FTS5 table of DEV-FTS-1 |
+| `word_docs` | `id` (key), `digest`, `same` | Derived. One digest with an index entry for the word rule `aavanam/text/v2` (DEV-FTS-7). `id` is an integer, `digest` has no duplicate, and `same` is 0 or 1 |
+| `word_index` | `tokens` | Derived. The FTS5 table of DEV-FTS-6 |
 
-**DEV-LAY-4.** The tables `edges`, `closures`, `table_rows`, `text_docs` and `text_index` are a function of `objects` and `payloads`. `edges` comes only from the typed reference fields of the descriptors (KND-DEP-2). A rebuild of these tables from `objects` and `payloads` MUST give the same rows, except the `id` values of `text_docs`. A store can add the rows of `closures` and `table_rows` at the first use of a root or of a table. No operation gives a value from a derived table without the descriptor or the payload bytes that the value comes from.
+**DEV-LAY-4.** The tables `edges`, `closures`, `table_rows`, `text_docs`, `text_index`, `word_docs` and `word_index` are a function of `objects` and `payloads`. `edges` comes only from the typed reference fields of the descriptors (KND-DEP-2). A rebuild of these tables from `objects` and `payloads` MUST give the same rows, except the `id` values of `text_docs` and `word_docs`, and the rows of DEV-FTS-10. A store can add the rows of `closures` and `table_rows` at the first use of a root or of a table. DEV-FTS-8 gives the time for the rows of `word_docs` and `word_index`. No operation gives a value from a derived table without the descriptor or the payload bytes that the value comes from.
 
 **DEV-LAY-5.** (withdrawn) DEV-LAY-6 replaces this clause. This clause told a store to add the table `context_ends` before it used a file of an earlier version. Thus a program that only read such a file changed it. DEV-LAY-6 keeps the other rules of this clause, and DEV-MIG-5 gives the time of the addition.
 
@@ -89,13 +91,32 @@ Thus the store adds the row of a digest in the transaction that makes the two co
 
 **DEV-FTS-5.** The index only selects digests. The store MUST get each word, each offset and each match from the payload bytes (CRD-TXT-3, CRD-TXT-4), and it gives the items in the order of CRD-ORD-1. Equal folded forms give equal tokens. Thus the index gives each digest that has a match, and it agrees with CRD-TXT-3. Two different words can have the same token. Then the index gives a digest with no match, and the scan removes it. The candidates and their outcomes come from the members of the read context, not from the index. Thus a candidate with no bytes in the store gives `payload_missing` (CRD-TXT-5), and BUN-IMP-12 applies to each candidate before the store uses its bytes.
 
+**DEV-FTS-6.** `word_index` is the FTS5 virtual table of this statement:
+
+```sql
+CREATE VIRTUAL TABLE word_index USING fts5(tokens, tokenize='ascii', detail='full', content='', contentless_delete=1);
+```
+
+The row ID of a row of `word_index` is the `id` of one row of `word_docs`. DEV-FTS-1 to DEV-FTS-5 do not change for `aavanam/text/v1`.
+
+**DEV-FTS-7.** A row of `word_docs` is the index entry of a digest for the word rule `aavanam/text/v2` (CRD-TXT-11).
+
+1. If the payload bytes have no separator sequence, the two word rules give the same words (CRD-TXT-13). Then `same` is 1, and `word_index` has no row for the digest. The row of the digest in `text_index` is also its index for `aavanam/text/v2`.
+2. If not, `same` is 0, and `word_index` has one row. Its document has the form of DEV-FTS-3, with the words of CRD-TXT-11.
+
+**DEV-FTS-8.** The store MUST add the `word_docs` row and the `word_index` row of a digest in each transaction that adds its `text_docs` row (DEV-FTS-2). A file can have a digest in `text_docs` with no row in `word_docs`, for example from an earlier version of this layout. In the usual mode, a search on the device store with the word rule `aavanam/text/v2` can add the rows of such a digest after it scanned the bytes. An import can add them for a digest whose bytes are in the bundle. This is the first use of the derived rows (DEV-LAY-4). A store MUST NOT add these rows in read-only mode (DEV-RO-1) or from the local output store.
+
+**DEV-FTS-9.** For a request with the word rule `aavanam/text/v2`, the FTS5 query is the phrase of DEV-FTS-4, with the words of CRD-TXT-11. The store uses it on `text_index` for a digest with `same` equal to 1, and on `word_index` for a digest with `same` equal to 0. The store MUST scan the bytes of each candidate whose digest has no row in `word_docs`, and of each candidate with `same` equal to 1 and no row in `text_docs`. DEV-FTS-5 applies to the result.
+
+**DEV-FTS-10.** A program with an earlier version of this layout does not know the two tables. It reads and writes the other tables of the file. If its `gc_collect` removes payload bytes, the rows of `word_docs` and `word_index` of that digest stay. They have no effect, because a candidate comes from the read context and its bytes come from `payloads` (DEV-FTS-5). If an import adds the digest again, the rows are correct, because the bytes of a digest do not change. The store MUST NOT add a second row for a digest that has one.
+
 ### Output file
 
 **DEV-OUT-1.** (withdrawn) DEV-OUT-5 replaces this clause. This clause did not name the catalog tables of DEV-OUT-4.
 
 **DEV-OUT-2.** A connection to the output file reads the device file through a read-only attachment, for example `ATTACH DATABASE 'file:device.sqlite?mode=ro' AS device`. A call on the local output store MUST NOT write to the device file. The objects and the bytes of the local output store are the rows of the two files (BUN-IMP-8).
 
-**DEV-OUT-3.** A read context of the local output store can have a candidate of `search_text` whose digest is not in `text_docs` of the device file, because only the output file has its descriptor or its bytes. The store MUST scan the bytes of each such candidate. It uses the index only for a digest in `text_docs`. Thus the result does not depend on the file that has the candidate.
+**DEV-OUT-3.** A read context of the local output store can have a candidate of `search_text` whose digest is not in `text_docs` of the device file, because only the output file has its descriptor or its bytes. The store MUST scan the bytes of each such candidate. It uses the index only for a digest in `text_docs`. For the word rule `aavanam/text/v2`, DEV-FTS-9 gives the digests that the store scans. Thus the result does not depend on the file that has the candidate.
 
 **DEV-OUT-4.** The local output store keeps its catalog (PUB-HED-1) in the output file. It MUST apply the publication rules of document 13. It uses these tables:
 
@@ -108,7 +129,7 @@ The IDs and references are 32-byte BLOBs (DEV-LAY-2). The collection and policy 
 
 An output file of an earlier version can have no `candidates` table or no `publications` table. The store MUST read each absent table as a table with no rows (DEV-MIG-5). DEV-OUT-6 adds two tables.
 
-**DEV-OUT-5.** The output file has the tables `meta`, `objects`, `edges`, `payloads`, `deferred`, `contexts`, `context_ends`, `closures` and `table_rows`, with the columns of DEV-LAY-3. It also has the catalog tables `candidates` and `publications` of DEV-OUT-4, and it can have the two tables of DEV-OUT-6. An output file of an earlier version can have no catalog table (DEV-OUT-4, DEV-MIG-5). The output file has no `imports`, no `text_docs` and no `text_index`. It keeps only the objects and the bytes that the local output store keeps (BUN-IMP-8), for example the locks of BUN-IMP-7.
+**DEV-OUT-5.** The output file has the tables `meta`, `objects`, `edges`, `payloads`, `deferred`, `contexts`, `context_ends`, `closures` and `table_rows`, with the columns of DEV-LAY-3. It also has the catalog tables `candidates` and `publications` of DEV-OUT-4, and it can have the two tables of DEV-OUT-6. An output file of an earlier version can have no catalog table (DEV-OUT-4, DEV-MIG-5). The output file has no `imports`, no `text_docs`, no `text_index`, no `word_docs` and no `word_index`. It keeps only the objects and the bytes that the local output store keeps (BUN-IMP-8), for example the locks of BUN-IMP-7.
 
 **DEV-OUT-6.** From minor version 26 of the base profile, the output file can also have these two catalog tables:
 
@@ -126,7 +147,7 @@ A candidate with a condition MUST be in `conditional_candidates`, and not in `ca
 1. The `objects` and `edges` rows of each descriptor of the bundle that the file does not have.
 2. The `payloads` row of each digest of the bundle that the file does not have.
 3. The changes of `deferred` that BUN-IMP-10 and BUN-IMP-11 give.
-4. The `text_docs` and `text_index` rows that DEV-FTS-2 gives.
+4. The `text_docs` and `text_index` rows that DEV-FTS-2 gives, and the `word_docs` and `word_index` rows that DEV-FTS-8 gives.
 5. The `closures` rows of each root of the bundle. The store can also add them at the first use of the root (DEV-LAY-4).
 6. One `imports` row (DEV-UPD-2).
 
@@ -134,7 +155,7 @@ If the import is not `ok`, the transaction MUST roll back, and the two files do 
 
 **DEV-UPD-2.** The `imports` row of an `ok` import has `seq`, the number of `imports` rows before the call plus 1, and `roots`, the JSON list of the roots of the bundle in the order of the bundle. An import of a bundle whose objects and bytes are all in the store also adds a row. An `imports` row is a record of a call. It is not content of the store in the sense of BUN-UPD-2, and only `gc_collect` reads it (BUN-RMV-4). An application can read the table to find the roots of the newest bundle, because an import does not copy the catalog of the writer store (BUN-CLS-3).
 
-**DEV-UPD-3.** An import MUST NOT delete or change a row of `meta`, `objects`, `edges`, `payloads`, `imports`, `contexts`, `closures`, `table_rows` or `text_docs` (BUN-UPD-3). Only the transaction of DEV-RMV-3 deletes a row of content. It removes a `deferred` row only as BUN-IMP-10 states. `put`, `create_snapshot`, `create_candidate` and `publish` on the device store give `read_only_store` and change no row (BUN-IMP-6). `open_context` on the device store adds one `contexts` row and can add `closures` rows. For a request with `life`, it also adds one `context_ends` row. It changes no other table. `close_context` changes only the tables `contexts` and `context_ends`.
+**DEV-UPD-3.** An import MUST NOT delete or change a row of `meta`, `objects`, `edges`, `payloads`, `imports`, `contexts`, `closures`, `table_rows`, `text_docs` or `word_docs` (BUN-UPD-3). Only the transaction of DEV-RMV-3 deletes a row of content. It removes a `deferred` row only as BUN-IMP-10 states. `put`, `create_snapshot`, `create_candidate` and `publish` on the device store give `read_only_store` and change no row (BUN-IMP-6). `open_context` on the device store adds one `contexts` row and can add `closures` rows. For a request with `life`, it also adds one `context_ends` row. It changes no other table. `close_context` changes only the tables `contexts` and `context_ends`.
 
 ### Removal transaction
 
@@ -142,7 +163,7 @@ If the import is not `ok`, the transaction MUST roll back, and the two files do 
 
 **DEV-RMV-2.** The device file can have a `meta` row with the key `removals`. Its value is a decimal integer of 1 or more: the number of transactions of DEV-RMV-3 that removed an object or payload bytes. A file with no such row has the count 0. Each transaction of DEV-RMV-3 that removes an object or payload bytes MUST add 1 to the count in that transaction. More than one program can have the two files open at the same time. A store that keeps a descriptor, a table head or other content of the device file in memory MUST read the count at the start of each call, and it MUST drop that content if the count changed. An update of the device file or of the output file that follows a check of content MUST read the count after it has the write lock of its file. If the count is not the count at the start of the call, the update MUST NOT write, and the store applies the checks of the call again. A reader of an earlier version of this layout does not read the row. That reader does not have this protection.
 
-**DEV-RMV-3.** Each `gc_collect` on the device store is one `BEGIN IMMEDIATE` transaction on the device file. For the retained roots (BUN-RMV-4), the store reads these rows of the output file: the `objects` rows (rule 2), the open read contexts (rule 3), and the `candidates` and `publications` rows of DEV-OUT-4 (rule 5). DEV-OUT-6 adds the `conditional_candidates` rows. An output file with no catalog table has no such row (DEV-OUT-4). The store MUST NOT write to the output file. For each object that the call removes (LIF-GC-5), the transaction deletes its `objects` row, each `edges` row with the object as `src`, each `deferred` row with the object as `ref`, and each `closures` row with the object as `root` or as `member`. For each payload digest that the call removes, the transaction deletes its `payloads` row, its `table_rows` rows, its `text_docs` row and the row of `text_index` with that row ID. The transaction MUST NOT delete an `imports` row or a `meta` row. After the transaction, the derived tables agree with DEV-LAY-4 and DEV-FTS-2. If the call is not `ok`, the transaction MUST roll back.
+**DEV-RMV-3.** Each `gc_collect` on the device store is one `BEGIN IMMEDIATE` transaction on the device file. For the retained roots (BUN-RMV-4), the store reads these rows of the output file: the `objects` rows (rule 2), the open read contexts (rule 3), and the `candidates` and `publications` rows of DEV-OUT-4 (rule 5). DEV-OUT-6 adds the `conditional_candidates` rows. An output file with no catalog table has no such row (DEV-OUT-4). The store MUST NOT write to the output file. For each object that the call removes (LIF-GC-5), the transaction deletes its `objects` row, each `edges` row with the object as `src`, each `deferred` row with the object as `ref`, and each `closures` row with the object as `root` or as `member`. For each payload digest that the call removes, the transaction deletes its `payloads` row, its `table_rows` rows, its `text_docs` row and the row of `text_index` with that row ID, and its `word_docs` row and the row of `word_index` with that row ID. The transaction MUST NOT delete an `imports` row or a `meta` row. After the transaction, the derived tables agree with DEV-LAY-4 and DEV-FTS-2. If the call is not `ok`, the transaction MUST roll back.
 
 ### Active set
 
@@ -163,6 +184,7 @@ If the import is not `ok`, the transaction MUST roll back, and the two files do 
 | The device file has no `meta` row `active_set` | It reads no active set (DEV-SET-1) |
 | The device file has no `meta` row `statement_root`, `statement_keys` or `statement_compromised` | A store that declares the profile `aavanam/signed-bundle/v1` reads the file as a file with no root key, no key set and no compromise mark (SGN-DEV-1) |
 | The device file has no table `requirement_roots` or `required_roots` | A store that declares the profile `aavanam/signed-bundle/v1` reads an empty requirement record (SGN-DEV-4) |
+| The device file has no table `word_docs` and no table `word_index` | It reads `word_docs` as a table with no row, so it scans each candidate for the word rule `aavanam/text/v2` (DEV-FTS-9) |
 
 A store of this version MUST open such a file, and document 25 gives the results of its operations (MIG-VER-2).
 
@@ -172,7 +194,7 @@ A store of this version MUST open such a file, and document 25 gives the results
 
 **DEV-MIG-4.** The open of the two files MUST NOT change a byte of the device file or of the output file. A call that adds, changes or removes no row MUST NOT change a byte of the two files either. A recovery by the storage (MIG-STG-6) is not such a change. Thus, if a writer of a file ended with no close, its write-ahead log can have committed data. SQLite can move this data into the file at the close of the last connection, and the file then has its last committed state. Thus a program does not change the content of a file of an earlier version if it only reads through a read context that the file has, and if no read adds a derived row. A read can add a derived row at the first use of a table, as DEV-LAY-4 permits. The files that SQLite keeps beside a database file, for example `device.sqlite-wal`, are not the device file.
 
-**DEV-MIG-5.** A file can have no table `context_ends`. A store adds the table in the transaction that adds its first row. This is the transaction of an `open_context` with `life` (DEV-UPD-3). The store adds the `meta` row `removals` in the first transaction of DEV-RMV-3 that removes an object or payload bytes (DEV-RMV-2). The store adds the `meta` row `active_set` in the first transaction of DEV-SET-2 that writes the row. A store that declares the profile `aavanam/signed-bundle/v1` adds the `meta` rows of SGN-DEV-1 in the transactions that SGN-DEV-2 names, and the tables `requirement_roots` and `required_roots` in the transaction that adds their first rows (SGN-DEV-4). A store adds each catalog table of DEV-OUT-4 in the transaction that adds its first row. A store MUST NOT add a table or a `meta` row to a file of an earlier version at a different time. It MUST NOT change a row that the earlier version wrote, except as DEV-UPD-3 and DEV-RMV-3 permit.
+**DEV-MIG-5.** A file can have no table `context_ends`. A store adds the table in the transaction that adds its first row. This is the transaction of an `open_context` with `life` (DEV-UPD-3). The store adds the `meta` row `removals` in the first transaction of DEV-RMV-3 that removes an object or payload bytes (DEV-RMV-2). The store adds the `meta` row `active_set` in the first transaction of DEV-SET-2 that writes the row. A store that declares the profile `aavanam/signed-bundle/v1` adds the `meta` rows of SGN-DEV-1 in the transactions that SGN-DEV-2 names, and the tables `requirement_roots` and `required_roots` in the transaction that adds their first rows (SGN-DEV-4). A store adds each catalog table of DEV-OUT-4 in the transaction that adds its first row. It adds the tables `word_docs` and `word_index` together, in the transaction that adds the first row of `word_docs` (DEV-FTS-8). A store MUST NOT add a table or a `meta` row to a file of an earlier version at a different time. It MUST NOT change a row that the earlier version wrote, except as DEV-UPD-3 and DEV-RMV-3 permit.
 
 ### Read-only mode
 

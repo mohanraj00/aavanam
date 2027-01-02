@@ -80,11 +80,25 @@ func (v view) PutTextTokens(digest string, tokens []string) {
 	v.exec(`INSERT INTO text_tokens (digest, bits) VALUES ($1, $2) ON CONFLICT DO NOTHING`, must(digest), bitSet(tokens))
 }
 
+// PutWordTokens writes the row of a digest for `aavanam/text/v2`. A null bit set tells that the row of `text_tokens`
+// has the same words (ops.WordIndex).
+func (v view) PutWordTokens(digest string, tokens []string, same bool) {
+	v.exec(`INSERT INTO word_tokens (digest, bits) VALUES ($1, $2) ON CONFLICT DO NOTHING`, must(digest), wordSet(tokens, same))
+}
+
+func wordSet(tokens []string, same bool) []byte {
+	if same {
+		return nil
+	}
+	return bitSet(tokens)
+}
+
 // tokenBatch has the text index rows of one update. The update writes them in one statement for each
 // tokenBatchBytes of bit sets, and not in one statement for each payload.
 type tokenBatch struct {
-	rows map[string][]byte // digest, then bit set
-	size int
+	rows  map[string][]byte // digest, then bit set of `text_tokens`
+	words map[string][]byte // digest, then bit set of `word_tokens`, or nil
+	size  int
 }
 
 const tokenBatchBytes = 4 << 20
@@ -105,24 +119,56 @@ func (t tx) PutTextTokens(digest string, tokens []string) {
 	}
 }
 
+// PutWordTokens keeps the row for the next flush.
+func (t tx) PutWordTokens(digest string, tokens []string, same bool) {
+	must(digest)
+	if _, ok := t.tokens.words[digest]; ok {
+		return
+	}
+	if t.tokens.words == nil {
+		t.tokens.words = map[string][]byte{}
+	}
+	bits := wordSet(tokens, same)
+	t.tokens.words[digest] = bits
+	if t.tokens.size += len(bits); t.tokens.size >= tokenBatchBytes {
+		t.flushTokens()
+	}
+}
+
 // flushTokens writes this batch in ascending digest order. An update can flush more than once.
 // Writers and search fills take the digest locks before any flush.
 func (t tx) flushTokens() {
-	if len(t.tokens.rows) == 0 {
+	rows, words := t.tokens.rows, t.tokens.words
+	t.tokens.rows, t.tokens.words, t.tokens.size = nil, nil, 0
+	t.writeTokens("text_tokens", rows)
+	t.writeTokens("word_tokens", words)
+}
+
+func (t tx) writeTokens(table string, rows map[string][]byte) {
+	if len(rows) == 0 {
 		return
 	}
-	digests := make([]string, 0, len(t.tokens.rows))
-	for digest := range t.tokens.rows {
+	digests := make([]string, 0, len(rows))
+	for digest := range rows {
 		digests = append(digests, digest)
 	}
 	sort.Strings(digests)
 	sets := make([][]byte, len(digests))
 	for i, digest := range digests {
-		sets[i] = t.tokens.rows[digest]
+		sets[i] = rows[digest]
 	}
-	t.tokens.rows, t.tokens.size = nil, 0
-	t.exec(`INSERT INTO text_tokens (digest, bits) SELECT * FROM unnest($1::bytea[], $2::bytea[]) ON CONFLICT DO NOTHING`,
+	t.exec(`INSERT INTO `+table+` (digest, bits) SELECT * FROM unnest($1::bytea[], $2::bytea[]) ON CONFLICT DO NOTHING`,
 		raws(digests), sets)
+}
+
+func (t tx) WordIndexed(digest string) bool {
+	t.flushTokens()
+	return t.view.WordIndexed(digest)
+}
+
+func (t tx) WordCandidates(tokens, digests []string) (candidates, unindexed []string) {
+	t.flushTokens()
+	return t.view.WordCandidates(tokens, digests)
 }
 
 func (t tx) TextIndexed(digest string) bool {
@@ -140,9 +186,29 @@ func (v view) TextIndexed(digest string) bool {
 	return ok && v.exists(`SELECT 1 FROM text_tokens WHERE digest = $1`, key)
 }
 
-// TextCandidates reads the bit set of each digest of the list in one statement. The statement has the bit
-// positions of the tokens, one condition for each position, and no text of the request (CRD-TXT-3).
+// wordRows gives the digest and the bit set of each digest that the index has under `aavanam/text/v2`.
+const wordRows = `(SELECT w.digest, coalesce(w.bits, t.bits) AS bits FROM word_tokens w
+	LEFT JOIN text_tokens t ON t.digest = w.digest AND w.bits IS NULL
+	WHERE coalesce(w.bits, t.bits) IS NOT NULL) AS rows`
+
+func (v view) WordIndexed(digest string) bool {
+	key, ok := raw(digest)
+	return ok && v.exists(`SELECT 1 FROM `+wordRows+` WHERE digest = $1`, key)
+}
+
+// WordCandidates is TextCandidates for `aavanam/text/v2` (ops.WordIndex).
+func (v view) WordCandidates(tokens, digests []string) (candidates, unindexed []string) {
+	return v.candidatesIn(wordRows, tokens, digests)
+}
+
+// TextCandidates reads the index for `aavanam/text/v1` (ops.TextIndex).
 func (v view) TextCandidates(tokens, digests []string) (candidates, unindexed []string) {
+	return v.candidatesIn("text_tokens", tokens, digests)
+}
+
+// candidatesIn reads the bit set of each digest of the list in one statement. The statement has the bit
+// positions of the tokens, one condition for each position, and no text of the request (CRD-TXT-3).
+func (v view) candidatesIn(rows string, tokens, digests []string) (candidates, unindexed []string) {
 	if len(digests) == 0 {
 		return nil, nil
 	}
@@ -170,7 +236,7 @@ func (v view) TextCandidates(tokens, digests []string) (candidates, unindexed []
 			candidates = append(candidates, name(digest))
 		}
 		return nil
-	}, `SELECT digest, `+condition+` FROM text_tokens WHERE digest = ANY($1::bytea[])`, args...)
+	}, `SELECT digest, `+condition+` FROM `+rows+` WHERE digest = ANY($1::bytea[])`, args...)
 	for _, digest := range digests {
 		if !indexed[digest] {
 			unindexed = append(unindexed, digest)

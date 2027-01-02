@@ -91,6 +91,8 @@ reads/search-filter-match-over-failure-ok
 reads/search-filter-missing-value
 reads/search-filter-overlay-conflict
 reads/search-filter-value-type
+reads/search-rule-device-ok
+reads/search-rule-filter-ok
 redistribution/device-query-ok
 redistribution/device-query-withheld-refused
 redistribution/import-complete-ok

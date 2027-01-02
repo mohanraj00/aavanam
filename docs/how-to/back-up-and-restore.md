@@ -22,7 +22,7 @@ The project gives no backup tool and no schedule. The operator owns them. This p
 | The producer records | `producer_objects`, `producer_entries`, `producer_removals` |
 | The read contexts | `contexts`, `context_members` |
 | The schema version | `schema_migrations` |
-| Derived data (MIG-STG-4) | `closures`, `text_tokens`, `table_heads`, `table_rows` |
+| Derived data (MIG-STG-4) | `closures`, `text_tokens`, `word_tokens`, `table_heads`, `table_rows` |
 
 The table list is the list of this release. A later release can add a table.
 

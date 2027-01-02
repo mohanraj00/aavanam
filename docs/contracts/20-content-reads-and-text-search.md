@@ -118,14 +118,15 @@ For `aavanam/row/v1`, `index` is an integer of 0 or more. A selector of this pro
 | `offset` | An integer of 0 or more. The default is 0 |
 | `limit` | An integer of 1 or more. If it is absent, the request has no bound |
 | `filter` | A filter (DSC-FLT-8) |
+| `word_rule` | `aavanam/text/v1` or `aavanam/text/v2` (CRD-TXT-10). The default is `aavanam/text/v1`. A minor version of the base profile before 27 does not have this field |
 
 The store MUST check the request in this order and stop at the first check that fails. In each case, the result MUST have no items (STS-ENV-3 rule 1).
 
 1. If the request has a field that is not in this clause, the result has status `failed` and reason `unknown_field`.
 2. If the request does not have `context` or `query`, the result has status `failed` and reason `field_count`.
-3. If a value does not agree with its type, the result has status `failed` and reason `field_type`. A string with a surrogate code point does not agree with the type of `query`. If the query has no word (CRD-TXT-3), or more than 32 words, the reason is also `field_type`.
+3. If a value does not agree with its type, the result has status `failed` and reason `field_type`. A string with a surrogate code point does not agree with the type of `query`. If the query has no word under the word rule of the request (CRD-TXT-10), or more than 32 words, the reason is also `field_type`.
 4. If the read context expired, the result has status `failed` and reason `context_expired`.
-5. If the context does not have the capability `aavanam/text/v1`, CTX-PRJ-4 gives `capability_unavailable`.
+5. If the context does not have the capability with the name of the word rule of the request, CTX-PRJ-4 gives `capability_unavailable`. The reason names this capability. The request does not need the other capability of the two.
 
 **CRD-TXT-2.** The candidates are the members of the read context of kind `artifact` that have a text media type. The store reads the media type from the field `media_type` of the `payload` of the descriptor. It does not read a media type from the payload bytes. The store does these steps on the media type:
 
@@ -135,7 +136,7 @@ The store MUST check the request in this order and stop at the first check that 
 
 The media type is a text media type if the result starts with `text/` and has one or more bytes after `text/`. The store does not use a `charset` parameter, and it does not decode the payload. Thus it scans a payload with `charset=utf-16` as bytes. A member of a different kind is not a candidate, also if its payload is text.
 
-**CRD-TXT-3.** The word rule and the case rule apply to bytes. They do not decode UTF-8.
+**CRD-TXT-3.** This clause gives the word rule `aavanam/text/v1`, which CRD-TXT-11 changes for `aavanam/text/v2`. The word rule and the case rule apply to bytes. They do not decode UTF-8.
 
 1. A word byte is a byte of an ASCII letter (`A` to `Z`, `a` to `z`), a byte of an ASCII digit (`0` to `9`), or a byte of value 128 or more. Each other byte is a separator. Byte 0 is a separator.
 2. A word is a maximal sequence of word bytes. Its start is the offset of its first byte. Its end is the offset after its last byte.
@@ -157,6 +158,68 @@ A backend can use an index to select the payloads that it scans. The index MUST 
 An item of CRD-TXT-5 has no field other than `status` and `reasons`.
 
 **CRD-TXT-7.** A word comparison is a byte comparison. It is not a parse, an interpretation or a decode of the payload in the sense of KND-OPQ-1 and KND-OPQ-2. The store does not use the format of an `artifact` payload, for example its markup or its syntax. `search_text` does not change the store.
+
+**CRD-TXT-10.** A word rule gives the words of a payload and of a query. The field `word_rule` of the request names it:
+
+| Word rule | Words |
+|---|---|
+| `aavanam/text/v1` | CRD-TXT-3. Each byte of value 128 or more is a word byte, so a typographic mark is a part of the word next to it |
+| `aavanam/text/v2` | CRD-TXT-11. A punctuation mark, a symbol or a space outside ASCII is a separator |
+
+The store MUST use the word rule of the request for the query and for each payload. CRD-TXT-4 to CRD-TXT-7 and CRD-TXT-9 apply to the words of this rule. Thus one request can give different items under the two rules, and a request without `word_rule` keeps its items. The store MUST NOT use a different rule if the rule of the request gives no match.
+
+**CRD-TXT-11.** The word rule `aavanam/text/v2` is the rule of CRD-TXT-3 with one change. A separator sequence is the UTF-8 encoding of one code point of the list of CRD-TXT-12. Each byte of a separator sequence is a separator, and not a word byte. Each other byte of value 128 or more is a word byte.
+
+1. The rule compares bytes. It does not check that a payload is valid UTF-8. A byte that is not in a complete separator sequence is a word byte if its value is 128 or more, also if it is not valid UTF-8. Two separator sequences cannot overlap, because the first byte of a UTF-8 encoding is never a later byte of one.
+2. A letter, a mark or a number outside ASCII stays a part of a word. A code point that Unicode 17.0.0 does not assign and a private use code point also stay a part of a word.
+3. The folded form of a word is the folded form of CRD-TXT-3 rule 3. Only `A` to `Z` are folded. Thus `É` and `é` are different, and a composed letter and its decomposed form are different. The store does not normalize a payload or a query.
+4. The rule does not find the words of continuous text with no separator, for example Chinese, Japanese or Thai text. A sequence of such letters is one word.
+
+For example, the payload `The term “boat” means a ship` has the word `boat` under this rule, and the word `“boat”` under `aavanam/text/v1`. The query `“` has no word under this rule.
+
+**CRD-TXT-12.** The list of the separator code points has the code points U+0080 and more with one of these general categories of Unicode 17.0.0: `Pc`, `Pd`, `Ps`, `Pe`, `Pi`, `Pf`, `Po`, `Sm`, `Sc`, `Sk`, `So`, `Zs`, `Zl`, `Zp`, `Cc` and `Cf`. It has these 358 ranges. Each number is hexadecimal, and a range has its two ends.
+
+```text
+0080-00A9 00AB-00B1 00B4 00B6-00B8 00BB 00BF 00D7 00F7 02C2-02C5 02D2-02DF 02E5-02EB 02ED 02EF-02FF
+0375 037E 0384-0385 0387 03F6 0482 055A-055F 0589-058A 058D-058F 05BE 05C0 05C3 05C6 05F3-05F4
+0600-060F 061B-061F 066A-066D 06D4 06DD-06DE 06E9 06FD-06FE 0700-070D 070F 07F6-07F9 07FE-07FF
+0830-083E 085E 0888 0890-0891 08E2 0964-0965 0970 09F2-09F3 09FA-09FB 09FD 0A76 0AF0-0AF1 0B70
+0BF3-0BFA 0C77 0C7F 0C84 0D4F 0D79 0DF4 0E3F 0E4F 0E5A-0E5B 0F01-0F17 0F1A-0F1F 0F34 0F36 0F38
+0F3A-0F3D 0F85 0FBE-0FC5 0FC7-0FCC 0FCE-0FDA 104A-104F 109E-109F 10FB 1360-1368 1390-1399 1400
+166D-166E 1680 169B-169C 16EB-16ED 1735-1736 17D4-17D6 17D8-17DB 1800-180A 180E 1940 1944-1945
+19DE-19FF 1A1E-1A1F 1AA0-1AA6 1AA8-1AAD 1B4E-1B4F 1B5A-1B6A 1B74-1B7F 1BFC-1BFF 1C3B-1C3F 1C7E-1C7F
+1CC0-1CC7 1CD3 1FBD 1FBF-1FC1 1FCD-1FCF 1FDD-1FDF 1FED-1FEF 1FFD-1FFE 2000-2064 2066-206F 207A-207E
+208A-208E 20A0-20C1 2100-2101 2103-2106 2108-2109 2114 2116-2118 211E-2123 2125 2127 2129 212E
+213A-213B 2140-2144 214A-214D 214F 218A-218B 2190-2429 2440-244A 249C-24E9 2500-2775 2794-2B73
+2B76-2BFF 2CE5-2CEA 2CF9-2CFC 2CFE-2CFF 2D70 2E00-2E2E 2E30-2E5D 2E80-2E99 2E9B-2EF3 2F00-2FD5
+2FF0-3004 3008-3020 3030 3036-3037 303D-303F 309B-309C 30A0 30FB 3190-3191 3196-319F 31C0-31E5 31EF
+3200-321E 322A-3247 3250 3260-327F 328A-32B0 32C0-33FF 4DC0-4DFF A490-A4C6 A4FE-A4FF A60D-A60F A673
+A67E A6F2-A6F7 A700-A716 A720-A721 A789-A78A A828-A82B A836-A839 A874-A877 A8CE-A8CF A8F8-A8FA A8FC
+A92E-A92F A95F A9C1-A9CD A9DE-A9DF AA5C-AA5F AA77-AA79 AADE-AADF AAF0-AAF1 AB5B AB6A-AB6B ABEB FB29
+FBB2-FBD2 FD3E-FD4F FD90-FD91 FDC8-FDCF FDFC-FDFF FE10-FE19 FE30-FE52 FE54-FE66 FE68-FE6B FEFF
+FF01-FF0F FF1A-FF20 FF3B-FF40 FF5B-FF65 FFE0-FFE6 FFE8-FFEE FFF9-FFFD 10100-10102 10137-1013F
+10179-10189 1018C-1018E 10190-1019C 101A0 101D0-101FC 1039F 103D0 1056F 10857 10877-10878 1091F
+1093F 10A50-10A58 10A7F 10AC8 10AF0-10AF6 10B39-10B3F 10B99-10B9C 10D6E 10D8E-10D8F 10EAD
+10ED0-10ED8 10F55-10F59 10F86-10F89 11047-1104D 110BB-110C1 110CD 11140-11143 11174-11175
+111C5-111C8 111CD 111DB 111DD-111DF 11238-1123D 112A9 113D4-113D5 113D7-113D8 1144B-1144F
+1145A-1145B 1145D 114C6 115C1-115D7 11641-11643 11660-1166C 116B9 1173C-1173F 1183B 11944-11946
+119E2 11A3F-11A46 11A9A-11A9C 11A9E-11AA2 11B00-11B09 11BE1 11C41-11C45 11C70-11C71 11EF7-11EF8
+11F43-11F4F 11FD5-11FF1 11FFF 12470-12474 12FF1-12FF2 13430-1343F 16A6E-16A6F 16AF5 16B37-16B3F
+16B44-16B45 16D6D-16D6F 16E97-16E9A 16FE2 1BC9C 1BC9F-1BCA3 1CC00-1CCEF 1CCFA-1CCFC 1CD00-1CEB3
+1CEBA-1CED0 1CEE0-1CEF0 1CF50-1CFC3 1D000-1D0F5 1D100-1D126 1D129-1D164 1D16A-1D16C 1D173-1D17A
+1D183-1D184 1D18C-1D1A9 1D1AE-1D1EA 1D200-1D241 1D245 1D300-1D356 1D6C1 1D6DB 1D6FB 1D715 1D735
+1D74F 1D76F 1D789 1D7A9 1D7C3 1D800-1D9FF 1DA37-1DA3A 1DA6D-1DA74 1DA76-1DA83 1DA85-1DA8B 1E14F
+1E2FF 1E5FF 1E95E-1E95F 1ECAC 1ECB0 1ED2E 1EEF0-1EEF1 1F000-1F02B 1F030-1F093 1F0A0-1F0AE
+1F0B1-1F0BF 1F0C1-1F0CF 1F0D1-1F0F5 1F10D-1F1AD 1F1E6-1F202 1F210-1F23B 1F240-1F248 1F250-1F251
+1F260-1F265 1F300-1F6D8 1F6DC-1F6EC 1F6F0-1F6FC 1F700-1F7D9 1F7E0-1F7EB 1F7F0 1F800-1F80B
+1F810-1F847 1F850-1F859 1F860-1F887 1F890-1F8AD 1F8B0-1F8BB 1F8C0-1F8C1 1F8D0-1F8D8 1F900-1FA57
+1FA60-1FA6D 1FA70-1FA7C 1FA80-1FA8A 1FA8E-1FAC6 1FAC8 1FACD-1FADC 1FADF-1FAEA 1FAEF-1FAF8
+1FB00-1FB92 1FB94-1FBEF 1FBFA E0001 E0020-E007F
+```
+
+This list is the rule. A later version of Unicode does not change it. An implementation MUST NOT use the categories of a different Unicode version in its place. A change of the list needs a new word rule with a new name.
+
+**CRD-TXT-13.** A backend can use an index for `aavanam/text/v2` under the rules of CRD-TXT-3 for an index. A backend MUST NOT use an index of the words of one word rule for a request with the other rule, unless the two rules give the same words for the payload. They give the same words if the payload has no separator sequence. The store MUST scan a payload that has no index entry for the rule of the request.
 
 **CRD-TXT-9.** If the request has `filter`, the store MUST first find the text matches and the items of CRD-TXT-5 with the rules of CRD-TXT-2 to CRD-TXT-6. It MUST apply the filter only to artifacts with a text match. The filter units of an artifact are the members of the read context of kind `knowledge-unit` (CTX-VIW-1, CTX-OPN-2) whose closure has the artifact (KND-DEP-3, BND-UNT-1). The store MUST check the filter units with DSC-FLT-9 and use DSC-FLT-10 on each unit that passes the check. It MUST use the overlays of the read context (DSC-FLT-2).
 

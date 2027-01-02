@@ -196,6 +196,81 @@ func TestTextIndex(t *testing.T) {
 	}
 }
 
+// The index for aavanam/text/v2 uses the document of `text_index` for a digest with the same words, and its own
+// document for each other digest (DEV-FTS-7, DEV-FTS-9). A removal leaves no row that a later digest can get
+// (DEV-RMV-3).
+func TestWordIndex(t *testing.T) {
+	_, dev, out := open(t)
+	ctx := context.Background()
+	all := []string{ref(1), ref(2), ref(3), ref(4)}
+	check := func(s *Store, token string, candidates, unindexed []string) {
+		t.Helper()
+		can, not := s.Session(ctx).(ops.WordIndex).WordCandidates([]string{token}, all)
+		sort.Strings(can)
+		if !reflect.DeepEqual(can, candidates) || !reflect.DeepEqual(not, unindexed) {
+			t.Errorf("%s: %s: candidates %v, not in the index %v", s.role, token, can, not)
+		}
+	}
+	dev.Session(ctx).Update(func(tx ops.Tx) {
+		index := tx.(ops.WordIndex)
+		tx.PutBlob(ref(1), []byte("bytes"))
+		index.PutTextTokens(ref(2), []string{"ta"})
+		index.PutWordTokens(ref(2), nil, true)
+		index.PutWordTokens(ref(3), nil, true) // no row in text_docs, so a search scans it
+		index.PutWordTokens(ref(1), []string{"tb"}, false)
+	})
+	for _, s := range []*Store{dev, out} {
+		check(s, "ta", []string{ref(2)}, []string{ref(3), ref(4)})
+		check(s, "tb", []string{ref(1)}, []string{ref(3), ref(4)})
+	}
+	dev.Session(ctx).Update(func(tx ops.Tx) { tx.DeleteBlobs([]string{ref(1)}) })
+	dev.Session(ctx).Update(func(tx ops.Tx) {
+		tx.(ops.WordIndex).PutWordTokens(ref(4), []string{"tc"}, false) // this row gets the row ID of the removed row
+	})
+	check(dev, "tb", nil, []string{ref(1), ref(3)})
+	check(dev, "tc", []string{ref(4)}, []string{ref(1), ref(3)})
+	out.Session(ctx).Update(func(tx ops.Tx) { tx.(ops.WordIndex).PutWordTokens(ref(1), []string{"tb"}, false) })
+	check(out, "tb", nil, []string{ref(1), ref(3)})
+}
+
+// A device file of an earlier version has no tables of the index for aavanam/text/v2. A read scans each digest and
+// does not change the file (DEV-MIG-1, DEV-MIG-4). The first row adds the tables (DEV-MIG-5).
+func TestFileWithNoWordIndex(t *testing.T) {
+	_, dev, out := open(t)
+	ctx := context.Background()
+	if _, err := dev.db.Exec(`DROP TABLE word_docs; DROP TABLE word_index`); err != nil {
+		t.Fatal(err)
+	}
+	tables := func() (n int) {
+		if err := dev.db.QueryRow(`SELECT count(*) FROM main.sqlite_schema WHERE name IN ('word_docs', 'word_index')`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	for _, s := range []*Store{dev, out} {
+		index := s.Session(ctx).(ops.WordIndex)
+		if can, not := index.WordCandidates([]string{"ta"}, []string{ref(1)}); can != nil || len(not) != 1 || index.WordIndexed(ref(1)) {
+			t.Errorf("%s: candidates %v, not in the index %v", s.role, can, not)
+		}
+	}
+	dev.Session(ctx).Update(func(tx ops.Tx) { tx.PutBlob(ref(1), []byte("b")); tx.DeleteBlobs([]string{ref(1)}) })
+	if tables() != 0 {
+		t.Error("a read or a removal added the tables")
+	}
+	stop := errors.New("stop")
+	if err := storagetest.Fault(func() {
+		dev.Session(ctx).Update(func(tx ops.Tx) { tx.(ops.WordIndex).PutWordTokens(ref(1), []string{"ta"}, false); ops.Raise(stop) })
+	}); !errors.Is(err, stop) || tables() != 0 {
+		t.Errorf("an update that stopped gave %v and kept %d tables", err, tables())
+	}
+	dev.Session(ctx).Update(func(tx ops.Tx) { tx.(ops.WordIndex).PutWordTokens(ref(1), []string{"ta"}, false) })
+	for _, s := range []*Store{dev, out} {
+		if can, _ := s.Session(ctx).(ops.WordIndex).WordCandidates([]string{"ta"}, []string{ref(1)}); len(can) != 1 || tables() != 2 {
+			t.Errorf("%s: after the first row: candidates %v, %d tables", s.role, can, tables())
+		}
+	}
+}
+
 // Each `ok` import adds one `imports` row, and a failed update adds none (DEV-UPD-1, DEV-UPD-2).
 func TestImportRows(t *testing.T) {
 	_, dev, out := open(t)

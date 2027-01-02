@@ -41,6 +41,8 @@ After the open of MIG-VER-1, each operation of minor version N MUST give the res
 
 **MIG-VER-4.** A read context that an earlier release opened stays open until it ends (CTX-LIF-5). Its identity and its members do not change (CTX-OPN-2). A later release can keep a new record for each read context that it opens, for example the removed objects of REL-RMV-13. A read context of the earlier release has no such record. For a case that needs the record, the store MAY give, in that context, the result that the earlier release gave. A read context that the later release opens has the record, and the clause of the record applies to it.
 
+**MIG-VER-6.** A read context that a release at a minor version of the base profile before 27 opened does not have the capability `aavanam/text/v2`, also if its `open_context` request had no `capabilities` (CTX-PRJ-2). Thus a `search_text` request with the word rule `aavanam/text/v2` gives `capability_unavailable` in that context (CRD-TXT-8 step 5). To use the word rule, the application opens a new context. A context that a later release opens has the capabilities of CTX-PRJ-2.
+
 **MIG-VER-5.** This document gives no result for a stored form that a later release wrote and an earlier release opens. An implementation MAY refuse such a stored form (MIG-STG-7). A layout clause can permit it, for example DEV-LAY-6.
 
 ### The stored form of an implementation

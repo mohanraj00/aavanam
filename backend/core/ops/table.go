@@ -101,8 +101,16 @@ var Capabilities = map[string][]string{
 	"aavanam/lexical/v1": {"search"},
 	"aavanam/locks/v1":   {"execution_inputs", "build_inputs"},
 	"aavanam/export/v1":  {"export"},
-	"aavanam/text/v1":    {"search_text"},
+	TextV1:               {"search_text"},
+	TextV2:               {"search_text"},
 }
+
+// The word rules of `search_text` (CRD-TXT-10). The name of a rule is also the name of the capability that a
+// request with this rule needs.
+const (
+	TextV1 = "aavanam/text/v1"
+	TextV2 = "aavanam/text/v2"
+)
 
 // profileRow is the row of an operation that a profile gives to a store that declares the profile.
 type profileRow struct {

@@ -11,7 +11,7 @@ import { INDEX_PROFILE, LAYER_PROFILE, PROFILES, SIGNED_PROFILE } from './kinds.
 import {
   base64Chunks, base64Size, envelope, fail, failList, Failure, firstStatus, Pending, form, isCount, isRefs, isStr,
   isMismatch, isText, item, ok, reason,
-  refused, RESERVED, strict, summary, Unparsed, validSurrogates,
+  refused, RESERVED, strict, summary, TEXT_V1, TEXT_V2, Unparsed, validSurrogates,
 } from './common.mjs';
 
 const { has } = d;
@@ -38,13 +38,15 @@ CREATE TABLE IF NOT EXISTS requirement_roots (statement TEXT NOT NULL, root TEXT
 CREATE TABLE IF NOT EXISTS required_roots (statement TEXT NOT NULL, required TEXT NOT NULL, PRIMARY KEY (statement, required));
 CREATE TABLE IF NOT EXISTS text_docs (digest TEXT PRIMARY KEY);
 CREATE VIRTUAL TABLE IF NOT EXISTS text_index USING fts5(words, content='', contentless_delete=1, tokenize='ascii');
+CREATE TABLE IF NOT EXISTS word_docs (digest TEXT PRIMARY KEY, same INTEGER NOT NULL);
+CREATE VIRTUAL TABLE IF NOT EXISTS word_index USING fts5(words, content='', contentless_delete=1, tokenize='ascii');
 `;
 
 // The capability table (CTX-PRJ-1): each capability and the operations that need it
 const CAPABILITIES = {
   'aavanam/data/v1': ['query_data'], 'aavanam/lexical/v1': ['search'],
   'aavanam/locks/v1': ['execution_inputs', 'build_inputs'], 'aavanam/export/v1': ['export'],
-  'aavanam/text/v1': ['search_text'],
+  [TEXT_V1]: ['search_text'], [TEXT_V2]: ['search_text'],
 };
 const PROFILE_CAPABILITIES = { [INDEX_PROFILE]: { [INDEX_PROFILE]: ['semantic_search'] } };
 const SKEW_POLICIES = ['reject', 'permit'];
@@ -88,7 +90,7 @@ export class Store {
     this.capabilities = { ...CAPABILITIES };
     for (const p of this.profiles) Object.assign(this.capabilities, PROFILE_CAPABILITIES[p] ?? {});
     this.needs = obj();
-    for (const [cap, ops] of Object.entries(this.capabilities)) for (const op of ops) this.needs[op] = cap;
+    for (const [cap, ops] of Object.entries(this.capabilities)) for (const op of ops) if (cap !== TEXT_V2) this.needs[op] = cap;
     this.clock = clock;
     this.later = 0; // seconds that the conformance clock added (CTX-LIF-2)
     this.cache = new Map(); // descriptors do not change (IDN-CAN-1)
@@ -274,8 +276,10 @@ export class Store {
   // The identity and the content of the read context of the request (CTX-OPN-3, CTX-PRJ-4).
   members(request, operation = null) {
     const [context, members, capabilities] = this.contextOf(request);
-    if (operation !== null && has(this.needs, operation) && !capabilities.includes(this.needs[operation])) {
-      throw new Failure('unsupported', [reason('capability_unavailable', [], [this.needs[operation]])]);
+    let need = operation !== null && has(this.needs, operation) ? this.needs[operation] : null;
+    if (operation === 'search_text' && has(request, 'word_rule')) need = request.word_rule; // CRD-TXT-8 step 5
+    if (need !== null && !capabilities.includes(need)) {
+      throw new Failure('unsupported', [reason('capability_unavailable', [], [need])]);
     }
     return [context, members];
   }

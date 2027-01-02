@@ -1091,14 +1091,14 @@ func (t tx) DeleteDeferred(refs []string) {
 	}
 }
 
-// DeleteBlobs removes the bytes, the text index row and the row cache of each digest.
+// DeleteBlobs removes the bytes, the text index rows and the row cache of each digest.
 func (t tx) DeleteBlobs(digests []string) {
 	if len(digests) == 0 {
 		return
 	}
 	t.flushTokens()
 	keys := raws(digests)
-	for _, table := range []string{"payloads", "text_tokens", "table_heads", "table_rows"} {
+	for _, table := range []string{"payloads", "text_tokens", "word_tokens", "table_heads", "table_rows"} {
 		t.exec(`DELETE FROM `+table+` WHERE digest = ANY($1::bytea[])`, keys)
 	}
 }

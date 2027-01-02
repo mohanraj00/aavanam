@@ -144,8 +144,9 @@ func fill(s Backing) {
 		tx.PutBlob(digestQ, []byte("other"))
 		tx.PutDeferred(digestQ, refSet)
 		tx.PutDeferred(digestQ, refUnit)
-		if index, ok := tx.(ops.TextIndex); ok {
+		if index, ok := tx.(ops.WordIndex); ok {
 			index.PutTextTokens(digestP, text.TokensOf([]byte(data))) // the document of the bytes (DEV-FTS-3)
+			index.PutWordTokens(digestP, text.TokensOf([]byte(data)), false)
 		}
 		if cache, ok := tx.(ops.RowCache); ok {
 			cache.PutTable(digestP, []string{"key"}, [][]byte{[]byte(`["k0"]`)})
@@ -214,7 +215,7 @@ func removalKeepsRefs(t *testing.T, s Backing, writer bool) {
 	if data, ok := r.Blob(digestQ); !ok || string(data) != "other" {
 		t.Error("the removal took different bytes")
 	}
-	if index, ok := r.(ops.TextIndex); ok && index.TextIndexed(digestP) {
+	if index, ok := r.(ops.WordIndex); ok && (index.TextIndexed(digestP) || index.WordIndexed(digestP)) {
 		t.Error("the text index has the removed bytes")
 	}
 	if cache, ok := r.(ops.RowCache); ok {
@@ -435,7 +436,7 @@ func removalIsAtomic(t *testing.T, s Backing) {
 	update(s, func(tx ops.Tx) { tx.PutContext("kept", ops.ContextRecord{Roots: []string{refSnap}}) })
 	before := s.Fingerprint()
 	r := s.Session(context.Background())
-	index, has := r.(ops.TextIndex)
+	index, has := r.(ops.WordIndex)
 	indexed := has && index.TextIndexed(digestP) // a local output store has no text index (DEV-OUT-3)
 	stopped := errors.New("stop")
 	err := Fault(func() {
@@ -458,7 +459,7 @@ func removalIsAtomic(t *testing.T, s Backing) {
 	if _, ok := r.Blob(digestP); !ok || len(r.Members("kept")) != 4 || s.Fingerprint() != before {
 		t.Error("an update that did not commit removed bytes or a context")
 	}
-	if indexed && !index.TextIndexed(digestP) {
+	if indexed && !(index.TextIndexed(digestP) && index.WordIndexed(digestP)) {
 		t.Error("an update that did not commit removed a text index row")
 	}
 }
