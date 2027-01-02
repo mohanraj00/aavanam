@@ -37,7 +37,9 @@ The vectors `migration/device-read-only-*` and `migration/output-read-only-*` ar
 
 ## Encryption
 
-The reader does not encrypt a store. On a browser that more than one person uses, the application must encrypt each store at rest, or keep the stores of different people apart by other means, for example a separate browser profile for each person.
+The reader does not encrypt a device store. On a browser that more than one person uses, keep the device stores of different people apart by other means, for example a separate browser profile for each person.
+
+A user store (document 28) has a sealed form, which encrypts its content with a key of the application. The [README of the reader](../../reference/browser/README.md#the-sealed-form) gives the sources of the key, and what the form stops and does not stop.
 
 The reader keeps the SQLite file with `secure_delete` on, so a deleted row leaves no bytes in a free page of the file. OPFS can keep removed bytes on the disk until the browser uses the space again. The browser controls this.
 

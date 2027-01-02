@@ -20,14 +20,14 @@ async function drop(connection) {
 
 let queue = Promise.resolve();
 self.onmessage = (event) => {
-  const { id, start, line } = event.data;
+  const { id, start, sealed, line } = event.data;
   queue = queue.then(async () => {
     let reply;
     try {
       if (start) {
         await opfs.load(start);
         for (const name of await opfs.list()) await opfs.remove(name); // the stores of an earlier run
-        handler = new Handler(openNext, drop);
+        handler = new Handler(openNext, drop, sealed);
         await handler.renew();
         reply = 'ready';
       } else {
