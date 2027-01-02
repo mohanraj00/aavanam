@@ -44,10 +44,10 @@ DECLARED = {'redistributable', 'no_redistribution', 'unknown'}  # BUN-RED-1
 RENDER_PROFILE = 'aavanam/render/v1'
 # The operations whose row in the operation table has `partial` (STS-ENV-3)
 PARTIAL = {'query_data', 'search', 'context_bundle', 'evidence', 'coverage', 'observations', 'render', 'compare', 'impact',
-           'snapshot_changes', 'list_items', 'read_many', 'search_text', 'semantic_search', 'item_history'}
+           'stale_inputs_many', 'snapshot_changes', 'list_items', 'read_many', 'search_text', 'semantic_search', 'item_history'}
 # The listing operations: the store checks the descriptors of the read context before the first one (CTX-CHK-3)
 LISTINGS = {'query_data', 'search', 'context_bundle', 'evidence', 'coverage', 'observations', 'render', 'impact', 'stale_inputs',
-            'list_items', 'search_text', 'export', 'semantic_search'}
+            'stale_inputs_many', 'list_items', 'search_text', 'export', 'semantic_search'}
 READ_MANY_REFS, READ_MANY_PAYLOAD, READ_MANY_DESCRIPTORS = 1000, 16777216, 16777216  # the limits of read_many (CRD-MANY-4)
 LOCK_KINDS = {'execution_inputs': 'execution-lock', 'build_inputs': 'build-lock'}
 # The capability table (CTX-PRJ-1): each capability and the operations that need it
@@ -225,10 +225,20 @@ def joined(outcomes: list[dict]) -> dict:
 
 
 STALE_MAX_REFS = 10000  # the default and the largest `max_refs` of `stale_inputs` (CHG-STL-1)
+STALE_MANY_LOCKS, STALE_MANY_TOTAL_REFS = 1000, 100000  # the limits of `stale_inputs_many` (CHG-BAT-1, CHG-BAT-4)
 
 
 def is_count(value, least: int = 0) -> bool:
     return isinstance(value, int) and not isinstance(value, bool) and value >= least
+
+
+def is_max_refs(value) -> bool:
+    return is_count(value, 1) and value <= STALE_MAX_REFS  # CHG-STL-1
+
+
+def stale_count(differences: list[dict]) -> int:
+    """The count of CHG-STL-8: the differences and their revisions."""
+    return sum(1 + len(x.get('revisions', ())) for x in differences)
 
 
 DECIMAL = re.compile(r'-?(0|[1-9][0-9]*)(\.[0-9]+)?', re.ASCII)
@@ -2610,46 +2620,68 @@ class Store:
         return self.result('impact', items, context, bounded)
 
     def op_stale_inputs(self, request: dict) -> dict:
-        form(request, {'context': (True, is_str), 'lock': (True, is_digest),
-                       'max_refs': (False, lambda v: is_count(v, 1) and v <= STALE_MAX_REFS)})  # CHG-STL-1
+        form(request, {'context': (True, is_str), 'lock': (True, is_digest), 'max_refs': (False, is_max_refs)})  # CHG-STL-1
         context, members = self.members(request)
-        lock = request['lock']
-        max_refs = request.get('max_refs', STALE_MAX_REFS)
+        status, reasons, differences = self.compare_lock(request['lock'], request.get('max_refs', STALE_MAX_REFS), members, {}, set())
+        return self.result('stale_inputs', [item(**x) for x in differences], context) if status == 'ok' else \
+            self.envelope('stale_inputs', status, reasons, [], context)
+
+    def op_stale_inputs_many(self, request: dict) -> dict:
+        form(request, {'context': (True, is_str), 'locks': (True, is_refs), 'max_refs': (False, is_max_refs),
+                       'max_total_refs': (False, lambda v: is_count(v, 1) and v <= STALE_MANY_TOTAL_REFS)})  # CHG-BAT-1
+        context, members = self.members(request)
+        locks, max_total = request['locks'], request.get('max_total_refs', STALE_MANY_TOTAL_REFS)
+        if len(locks) > STALE_MANY_LOCKS:
+            raise fail('incomplete_result')  # CHG-BAT-4 limit 1
+        named, unreached, made, items, total = {}, set(), {}, [], 0
+        for lock in locks:
+            if lock not in made:
+                status, reasons, differences = self.compare_lock(lock, request.get('max_refs', STALE_MAX_REFS), members, named, unreached)
+                fields = {'closure': 'changed' if differences else 'unchanged', 'differences': differences} if status == 'ok' else {}
+                made[lock] = (item(status, reasons, ref=lock, **fields),  # CHG-BAT-2, CHG-BAT-3
+                              stale_count(differences) + sum(len(x['refs']) for x in reasons))  # CHG-BAT-4 limit 2
+            total += made[lock][1]
+            if total > max_total:
+                raise fail('incomplete_result')  # CHG-BAT-4 limit 2: no part of the items
+            items.append(made[lock][0])
+        return self.result('stale_inputs_many', items, context)
+
+    def compare_lock(self, lock: str, max_refs: int, members: Members, named: dict, unreached: set[str]) -> tuple[str, list, list]:
+        """The status, the reasons and the differences of one lock (CHG-STL-2 to CHG-STL-8). The calls of one operation
+        share `named`, the members by kind and logical ID, and `unreached` (see reach)."""
         desc = self.descriptor(lock)  # a local output store also has the objects of its device store (BUN-IMP-8)
         if desc is None:
-            raise Failure('not_found', [reason('unknown_ref', [lock])])  # CHG-STL-2
+            return 'not_found', [reason('unknown_ref', [lock])], []  # CHG-STL-2
         if desc['kind'] not in LOCK_KINDS.values():
-            raise Failure('unsupported', [reason('unsupported_target_kind', [lock])])
+            return 'unsupported', [reason('unsupported_target_kind', [lock])], []
         roots = ([desc['binding_set'], *desc.get('context_inputs', [])] if desc['kind'] == 'execution-lock'
                  else list(desc['inputs']))  # CHG-STL-3
         covered = self.closure(roots, references=True)
-        named: dict[tuple, list[str]] | None = None
 
         def identity(ref: str) -> tuple | None:
             found = self.descriptor(ref)  # None for a removed object (REL-RMV-7)
             return (found['kind'], found['logical_id']) if found and 'logical_id' in found else None
 
         def counterparts(ref: str) -> list[str]:  # CHG-STL-4
-            nonlocal named
             if ref in members:
                 return [ref]
             key = identity(ref)
             if key is None:
                 return []
-            if named is None:  # the members by kind and logical ID, read only when a counterpart needs them
-                named = {}
+            if not named:  # read only when a counterpart needs them. The key None keeps the set of no names.
+                named[None] = []
                 for member in sorted(members):
                     if (k := identity(member)) is not None:
                         named.setdefault(k, []).append(member)
             return named.get(key, [])
 
-        if self.hides(roots, members):
-            raise Failure('not_found', [reason('unknown_ref', [lock])])  # LYR-ISO-5
+        if self.hides(roots, members, unreached):
+            return 'not_found', [reason('unknown_ref', [lock])], []  # LYR-ISO-5
         missing = sorted(r for r in set(roots) if not counterparts(r))
         if missing and members.view:  # LYR-ISO-5: a layered context gives the result of a hidden object
-            raise Failure('not_found', [reason('unknown_ref', [lock])])
+            return 'not_found', [reason('unknown_ref', [lock])], []
         if missing:
-            raise Failure('not_found', [reason('not_in_context', [r]) for r in missing])
+            return 'not_found', [reason('not_in_context', [r]) for r in missing], []
         current = {c for r in roots for c in counterparts(r)}  # CHG-STL-5 rule 1
         todo, queued, seen = deque(sorted(current)), set(current), set()
         while todo:
@@ -2666,7 +2698,8 @@ class Store:
                     if next_ref not in queued:
                         queued.add(next_ref)
                         todo.append(next_ref)
-        items, revised, count = {}, set(), 0
+        differences, revised, count = {}, set(), 0
+        above = 'failed', [reason('incomplete_result')], []  # CHG-STL-8
         by_identity: dict = {}  # the members of the current closure by kind and logical ID, read one time
         for y in current:
             key = identity(y)
@@ -2676,21 +2709,21 @@ class Store:
             key = identity(x)
             revisions = sorted(by_identity.get(key, ())) if key is not None else []
             count += 1 + len(revisions)
-            if count > max_refs:  # CHG-STL-8: stop before the store builds the rest of the items
-                return self.result('stale_inputs', [], context, bounded=True)
+            if count > max_refs:  # stop before the store builds the rest of the differences
+                return above
             if revisions:
-                items[x] = item(ref=x, kind=self.kind(x), change='revised', revisions=revisions)
+                differences[x] = {'ref': x, 'kind': self.kind(x), 'change': 'revised', 'revisions': revisions}
                 revised.update(revisions)
             else:
-                items[x] = item(ref=x, kind=self.kind(x) or self.removed_kind(x), change='removed')
+                differences[x] = {'ref': x, 'kind': self.kind(x) or self.removed_kind(x), 'change': 'removed'}
         added = current - covered - revised
-        if count + len(added) > max_refs:  # CHG-STL-8
-            return self.result('stale_inputs', [], context, bounded=True)
+        if count + len(added) > max_refs:
+            return above
         for y in added:
-            items[y] = item(ref=y, kind=self.kind(y), change='added')
-        return self.result('stale_inputs', [items[r] for r in sorted(items)], context)
+            differences[y] = {'ref': y, 'kind': self.kind(y), 'change': 'added'}
+        return 'ok', [], [differences[r] for r in sorted(differences)]
 
-    def hides(self, roots: list[str], members: Members) -> bool:
+    def hides(self, roots: list[str], members: Members, unreached: set[str]) -> bool:
         """Tell if the closure of the roots has a hidden object (LYR-ISO-5). The walk stops at a member and at an object
         that a snapshot or a layer of the same readers reaches, because the closure of such an object has no hidden
         object."""
@@ -2698,7 +2731,7 @@ class Store:
             return False
         layer = self.descriptor(members.view[1]) if members.view else None
         readers = (layer['base'], layer['scope']) if layer else None
-        todo, seen, unreached = deque(roots), set(roots), set()
+        todo, seen = deque(roots), set(roots)
         while todo:
             ref = todo.popleft()
             if ref in members:

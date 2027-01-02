@@ -1,12 +1,14 @@
 package read
 
 import (
+	"maps"
 	"sort"
 
 	"github.com/mohanraj00/aavanam/backend/core/envelope"
 	"github.com/mohanraj00/aavanam/backend/core/jsontext"
 	"github.com/mohanraj00/aavanam/backend/core/kinds"
 	"github.com/mohanraj00/aavanam/backend/core/ops"
+	"github.com/mohanraj00/aavanam/backend/internal/budget"
 )
 
 // staleMaxRefs is the default and the largest `max_refs` of `stale_inputs` (CHG-STL-1).
@@ -24,15 +26,124 @@ type identity struct{ kind, logicalID string }
 // StaleInputs is the operation `stale_inputs` (CHG-STL-1 to CHG-STL-8).
 func StaleInputs(c *ops.Call) envelope.Envelope {
 	c.Form("field_type", ops.Req("context", ops.IsStr), ops.Req("lock", ops.IsRef), ops.Opt("max_refs", isMaxRefs)) // CHG-STL-1
-	maxRefs := int64(staleMaxRefs)
-	if v, has := c.Request.Get("max_refs"); has {
-		maxRefs = count(v)
-	}
+	maxRefs := option(c, "max_refs", staleMaxRefs)
 	rc := c.Context()
-	lock := str(c.Request, "lock")
+	s := &stale{c: c, rc: rc, unreached: map[string]struct{}{}}
+	out := s.compare(str(c.Request, "lock"), maxRefs)
+	if out.above {
+		return result(c, rc, nil, true) // CHG-STL-8
+	}
+	if out.status != "ok" {
+		ops.FailWith(out.status, out.reasons...)
+	}
+	items := make([]envelope.Item, len(out.differences))
+	for i, fields := range out.differences {
+		items[i] = item(fields...)
+	}
+	return result(c, rc, items, false)
+}
+
+// isMaxTotalRefs tells if a value is a correct `max_total_refs` (CHG-BAT-1).
+func isMaxTotalRefs(v jsontext.Value) bool {
+	n, ok := v.Int()
+	return ok && n >= 1 && n <= ops.StaleManyMaxTotalRefs
+}
+
+// staleMemoRefs limits the references that the locks of one call keep for the later locks.
+const staleMemoRefs = 1 << 17
+
+// staleManyPart is the number of locks whose descriptors one read gets.
+const staleManyPart = 128
+
+// StaleInputsMany is the operation `stale_inputs_many` (CHG-BAT-1 to CHG-BAT-5).
+func StaleInputsMany(c *ops.Call) envelope.Envelope {
+	c.Form("field_type", ops.Req("context", ops.IsStr), ops.Req("locks", ops.IsRefs), ops.Opt("max_refs", isMaxRefs),
+		ops.Opt("max_total_refs", isMaxTotalRefs)) // CHG-BAT-1
+	maxRefs, maxTotal := option(c, "max_refs", staleMaxRefs), option(c, "max_total_refs", ops.StaleManyMaxTotalRefs)
+	rc := c.Context()
+	locks := ops.Strings(field(c.Request, "locks"))
+	if len(locks) > ops.StaleManyMaxLocks {
+		ops.Fail("incomplete_result") // CHG-BAT-4 limit 1
+	}
+	type made struct {
+		item  envelope.Item
+		count int64
+	}
+	s := newShared(c, rc, staleMemoRefs)
+	done := make(map[string]made, len(locks))
+	items := make([]envelope.Item, 0, len(locks))
+	b := budget.Of(c.Ctx)
+	var total int64
+	for n, lock := range locks {
+		s.check()
+		if n%staleManyPart == 0 {
+			c.Preload(locks[n:min(n+staleManyPart, len(locks))])
+		}
+		one, has := done[lock]
+		if !has {
+			out := s.compareNext(lock, maxRefs)
+			one = made{item: lockItem(lock, out), count: out.count}
+			done[lock] = one
+		}
+		if total += one.count; total > maxTotal {
+			ops.Fail("incomplete_result") // CHG-BAT-4 limit 2: no part of the items
+		}
+		b.Item(one.item) // NET-LIM-3: also before the store makes the other items
+		items = append(items, one.item)
+	}
+	return result(c, rc, items, false)
+}
+
+// lockItem returns the item of one lock (CHG-BAT-2, CHG-BAT-3).
+func lockItem(lock string, out comparison) envelope.Item {
+	if out.status != "ok" {
+		return envelope.Item{Status: out.status, Reasons: out.reasons, Fields: []jsontext.Member{m("ref", jsontext.S(lock))}}
+	}
+	closure := "unchanged"
+	differences := make([]jsontext.Value, len(out.differences))
+	for i, fields := range out.differences {
+		closure = "changed"
+		differences[i] = jsontext.O(fields...)
+	}
+	return item(m("ref", jsontext.S(lock)), m("closure", jsontext.S(closure)), m("differences", jsontext.A(differences)))
+}
+
+// option returns an optional integer of the request, or its default.
+func option(c *ops.Call, name string, otherwise int64) int64 {
+	if v, has := c.Request.Get(name); has {
+		return count(v)
+	}
+	return otherwise
+}
+
+// comparison is the outcome of one lock. Each difference has the fields of its item (CHG-STL-6).
+type comparison struct {
+	status      string
+	reasons     []envelope.Reason
+	differences [][]jsontext.Member
+	count       int64 // the count of CHG-STL-8 of an `ok` outcome, or the references in the reasons (CHG-BAT-4)
+	above       bool  // the count is above `max_refs` (CHG-STL-8)
+}
+
+func refusal(status string, reasons ...envelope.Reason) comparison {
+	out := comparison{status: status, reasons: reasons}
+	for _, reason := range reasons {
+		out.count += int64(len(reason.Refs))
+	}
+	return out
+}
+
+// aboveMaxRefs is the outcome of CHG-STL-8.
+func aboveMaxRefs() comparison {
+	return comparison{status: "failed", reasons: []envelope.Reason{envelope.R("incomplete_result")}, above: true}
+}
+
+// compare compares one lock with the read context (CHG-STL-2 to CHG-STL-8).
+func (s *stale) compare(lock string, maxRefs int64) comparison {
+	c, rc := s.c, s.rc
 	desc, ok := c.Descriptor(lock) // a local output store also has the objects of its device store (BUN-IMP-8)
 	if !ok {
-		ops.FailWith("not_found", envelope.R("unknown_ref", lock)) // CHG-STL-2
+		return refusal("not_found", envelope.R("unknown_ref", lock)) // CHG-STL-2
 	}
 	var roots []string // CHG-STL-3
 	switch str(desc, "kind") {
@@ -41,12 +152,11 @@ func StaleInputs(c *ops.Call) envelope.Envelope {
 	case "build-lock":
 		roots = ops.Strings(field(desc, "inputs"))
 	default:
-		ops.FailWith("unsupported", envelope.R("unsupported_target_kind", lock))
+		return refusal("unsupported", envelope.R("unsupported_target_kind", lock))
 	}
-	covered := c.References(roots...)
-	s := &stale{c: c, rc: rc}
+	covered := s.covered(roots)
 	if s.hides(roots) {
-		ops.FailWith("not_found", envelope.R("unknown_ref", lock)) // LYR-ISO-5
+		return refusal("not_found", envelope.R("unknown_ref", lock)) // LYR-ISO-5
 	}
 	var missing []envelope.Reason
 	for _, root := range sortedSet(roots) {
@@ -55,14 +165,14 @@ func StaleInputs(c *ops.Call) envelope.Envelope {
 		}
 	}
 	if len(missing) > 0 && rc.Layer != "" { // LYR-ISO-5: a layered context gives the result of a hidden object
-		ops.FailWith("not_found", envelope.R("unknown_ref", lock))
+		return refusal("not_found", envelope.R("unknown_ref", lock))
 	}
 	if len(missing) > 0 {
-		ops.FailWith("not_found", missing...)
+		return refusal("not_found", missing...)
 	}
 	current := s.closure(roots)
 	var refs []string
-	byRef := map[string]envelope.Item{}
+	byRef := map[string][]jsontext.Member{}
 	revised := map[string]struct{}{}
 	var total int64                       // the count of CHG-STL-8
 	byIdentity := map[identity][]string{} // the members of the current closure by kind and logical ID, read one time
@@ -83,7 +193,7 @@ func StaleInputs(c *ops.Call) envelope.Envelope {
 		}
 		total += 1 + int64(len(same))
 		if total > maxRefs { // CHG-STL-8: stop before the store copies the revisions and builds the rest of the items
-			return result(c, rc, nil, true)
+			return aboveMaxRefs()
 		}
 		revisions := append([]string(nil), same...)
 		refs = append(refs, x)
@@ -94,10 +204,9 @@ func StaleInputs(c *ops.Call) envelope.Envelope {
 				values[i] = jsontext.S(y)
 				revised[y] = struct{}{}
 			}
-			byRef[x] = item(m("ref", jsontext.S(x)), m("kind", jsontext.S(s.kind(x))), m("change", jsontext.S("revised")),
-				m("revisions", jsontext.A(values)))
+			byRef[x] = append(difference(x, s.kind(x), "revised"), m("revisions", jsontext.A(values)))
 		} else {
-			byRef[x] = item(m("ref", jsontext.S(x)), m("kind", jsontext.S(s.kind(x))), m("change", jsontext.S("removed")))
+			byRef[x] = difference(x, s.kind(x), "removed")
 		}
 	}
 	for y := range current {
@@ -106,26 +215,107 @@ func StaleInputs(c *ops.Call) envelope.Envelope {
 		_, revision := revised[y]
 		if !before && !revision {
 			if total++; total > maxRefs { // CHG-STL-8
-				return result(c, rc, nil, true)
+				return aboveMaxRefs()
 			}
 			refs = append(refs, y)
-			byRef[y] = item(m("ref", jsontext.S(y)), m("kind", jsontext.S(s.kind(y))), m("change", jsontext.S("added")))
+			byRef[y] = difference(y, s.kind(y), "added")
 		}
 	}
 	sort.Strings(refs)
-	items := make([]envelope.Item, len(refs))
+	differences := make([][]jsontext.Member, len(refs))
 	for i, ref := range refs {
-		items[i] = byRef[ref]
+		differences[i] = byRef[ref]
 	}
-	return result(c, rc, items, false)
+	return comparison{status: "ok", differences: differences, count: total}
 }
 
-// stale has the reads of one `stale_inputs` call.
+// difference returns the fields that each item of CHG-STL-6 has.
+func difference(ref, kind, change string) []jsontext.Member {
+	return []jsontext.Member{m("ref", jsontext.S(ref)), m("kind", jsontext.S(kind)), m("change", jsontext.S(change))}
+}
+
+// stale has the reads of one call. The locks of one `stale_inputs_many` call share them.
 type stale struct {
 	c       *ops.Call
 	rc      *ops.ReadContext
 	named   map[identity][]string // the members by kind and logical ID, read only when a counterpart needs them
 	removed map[string]string     // the kind of each removed object (REL-RMV-5)
+	// unreached keeps the objects with the value reachNone for the later walks of the call
+	unreached map[string]struct{}
+	// kept and same keep the `refs` and the counterparts of each object that the call read. They are nil for a call with
+	// one lock, which reads the covered closure in one read.
+	kept, same map[string][]string
+	clear      map[string]struct{} // the objects of the closures of earlier locks with no hidden object (LYR-ISO-5)
+	// size is the number of references in the four maps, limit is its limit for a call with many locks, and full tells
+	// that `kept` or `same` had no room for a list.
+	size, limit int
+	full        bool
+}
+
+// newShared returns the reads of a call with many locks. The locks share at most `limit` references.
+func newShared(c *ops.Call, rc *ops.ReadContext, limit int) *stale {
+	s := &stale{c: c, rc: rc, limit: limit}
+	s.forget()
+	return s
+}
+
+// forget drops what the earlier locks keep. The store reads it again if a later lock needs it, so no outcome changes.
+func (s *stale) forget() {
+	s.kept, s.same, s.unreached, s.clear = map[string][]string{}, map[string][]string{}, map[string]struct{}{}, nil
+	s.size, s.full = 0, false
+}
+
+// compareNext compares the next lock of a call with many locks. Before a lock, the call keeps `limit` references or
+// less. Thus the memory of a call does not grow with the sum of the closures of its locks.
+func (s *stale) compareNext(lock string, maxRefs int64) comparison {
+	if s.full || s.size > s.limit {
+		s.forget()
+	}
+	return s.compare(lock, maxRefs)
+}
+
+// keep puts a list into `kept` or `same` if the limit has room for it.
+func (s *stale) keep(memo map[string][]string, ref string, out []string) {
+	switch cost := 1 + len(out); {
+	case memo == nil:
+	case s.size+cost > s.limit:
+		s.full = true
+	default:
+		s.size += cost
+		memo[ref] = out
+	}
+}
+
+// targets returns the `refs` of an object (KND-DEP-2).
+func (s *stale) targets(ref string) []string {
+	if s.kept == nil {
+		return s.c.S.Targets(ref)
+	}
+	out, has := s.kept[ref]
+	if !has {
+		out = s.c.S.Targets(ref)
+		s.keep(s.kept, ref, out)
+	}
+	return out
+}
+
+// covered returns the covered closure of the roots of a lock (CHG-STL-3).
+func (s *stale) covered(roots []string) map[string]struct{} {
+	if s.kept == nil {
+		return s.c.References(roots...)
+	}
+	seen := map[string]struct{}{}
+	todo := append([]string(nil), roots...)
+	for len(todo) > 0 {
+		s.check()
+		ref := todo[len(todo)-1]
+		todo = todo[:len(todo)-1]
+		if _, done := seen[ref]; !done {
+			seen[ref] = struct{}{}
+			todo = append(todo, s.targets(ref)...)
+		}
+	}
+	return seen
 }
 
 // checkContext stops the call with a storage fault if its context is cancelled or past its deadline. It is for
@@ -156,6 +346,15 @@ func (s *stale) identity(ref string) (identity, bool) {
 // counterparts returns the counterparts of an object in the read context, in ascending order (CHG-STL-4).
 // The store does not select one of them (IDN-LOG-3).
 func (s *stale) counterparts(ref string) []string {
+	out, has := s.same[ref]
+	if !has {
+		out = s.findCounterparts(ref)
+		s.keep(s.same, ref, out)
+	}
+	return out
+}
+
+func (s *stale) findCounterparts(ref string) []string {
 	if s.rc.Has(ref) {
 		return []string{ref}
 	}
@@ -190,25 +389,32 @@ func (s *stale) hides(roots []string) bool {
 		return false
 	}
 	seen := map[string]struct{}{}
-	unreached := map[string]struct{}{}
 	todo := append([]string(nil), roots...)
 	for len(todo) > 0 {
 		s.check()
 		ref := todo[len(todo)-1]
 		todo = todo[:len(todo)-1]
-		if _, done := seen[ref]; done {
+		_, done := seen[ref]
+		_, shown := s.clear[ref]
+		if done || shown {
 			continue
 		}
 		seen[ref] = struct{}{}
 		if s.rc.Has(ref) {
 			continue
 		}
-		switch s.reach(ref, unreached) {
+		switch s.reach(ref) {
 		case reachHidden:
 			return true
 		case reachNone:
-			todo = append(todo, s.c.S.Targets(ref)...)
+			todo = append(todo, s.targets(ref)...)
 		}
+	}
+	s.size += len(seen)
+	if s.clear == nil {
+		s.clear = seen
+	} else {
+		maps.Copy(s.clear, seen)
 	}
 	return false
 }
@@ -223,8 +429,8 @@ const (
 )
 
 // reach walks from an object to its sources, one level at a time, so a snapshot near the object stops the walk
-// early. The set unreached keeps the objects with the value reachNone for the later walks of the call.
-func (s *stale) reach(ref string, unreached map[string]struct{}) reach {
+// early.
+func (s *stale) reach(ref string) reach {
 	other := false
 	shows := func(layer string) bool {
 		other = true
@@ -255,7 +461,7 @@ func (s *stale) reach(ref string, unreached map[string]struct{}) reach {
 			s.check()
 			for _, source := range s.c.S.Sources(target) {
 				_, done := seen[source]
-				_, none := unreached[source]
+				_, none := s.unreached[source]
 				if !done && !none {
 					seen[source] = struct{}{}
 					next = append(next, source)
@@ -267,8 +473,9 @@ func (s *stale) reach(ref string, unreached map[string]struct{}) reach {
 	if other {
 		return reachHidden
 	}
+	s.size += len(seen)
 	for r := range seen {
-		unreached[r] = struct{}{}
+		s.unreached[r] = struct{}{}
 	}
 	return reachNone
 }
@@ -292,7 +499,7 @@ func (s *stale) closure(roots []string) map[string]struct{} {
 		s.check()
 		ref := todo[len(todo)-1]
 		todo = todo[:len(todo)-1]
-		for _, target := range s.c.S.Targets(ref) {
+		for _, target := range s.targets(ref) {
 			if _, done := seen[target]; done {
 				continue
 			}

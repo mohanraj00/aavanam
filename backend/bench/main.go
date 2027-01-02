@@ -42,6 +42,7 @@ type options struct {
 	shape     synth.Shape
 	s2        synth.S2Shape
 	steps     []int
+	plans     int
 	storages  []string
 	calls     int
 	clients   int
@@ -57,7 +58,7 @@ type options struct {
 func parse(args []string) (options, error) {
 	var o options
 	flags := flag.NewFlagSet("bench", flag.ContinueOnError)
-	shape := flags.String("shape", "S0", "the store shape: S0, S1, S2 or tiny")
+	shape := flags.String("shape", "S0", "the store shape: S0, S1, S2, S3 or tiny")
 	storages := flags.String("storage", "mem", "a comma-separated list of storages: mem, pg")
 	flags.IntVar(&o.calls, "calls", 1000, "the calls of each read measure")
 	flags.IntVar(&o.clients, "clients", 0, "for S0 and S1, also run reads with this many clients if more than 1")
@@ -67,6 +68,7 @@ func parse(args []string) (options, error) {
 	flags.IntVar(&o.s2.OverlayUnits, "overlay-units", synth.S2.OverlayUnits, "the number of units of each S2 overlay")
 	flags.IntVar(&o.s2.BasePublications, "base-publications", synth.S2.BasePublications, "the number of S2 base publications")
 	flags.IntVar(&o.s2.Interval, "interval", synth.S2.Interval, "the number of base publications between S2 overlay publications")
+	flags.IntVar(&o.plans, "plans", 10000, "the number of S3 plans, with one lock each")
 	flags.IntVar(&o.publishes, "publishes", 5, "the publications of 1 000 new descriptors")
 	flags.Uint64Var(&o.seed, "seed", 1, "the seed of the synthetic store")
 	flags.StringVar(&o.out, "out", "", "the path of the JSON result file")
@@ -99,6 +101,11 @@ func parse(args []string) (options, error) {
 			o.steps = append(o.steps, clients)
 			last = clients
 		}
+	} else if strings.EqualFold(*shape, "S3") {
+		if o.check || o.plans < 1 {
+			return o, errors.New("S3 has no time targets, so -check is not permitted with S3, and -plans must be 1 or more")
+		}
+		o.shape.Name = "S3"
 	} else if o.shape, ok = synth.ShapeOf(*shape); !ok {
 		return o, fmt.Errorf("unknown shape %q", *shape)
 	}
@@ -217,6 +224,9 @@ func runOne(ctx context.Context, o options, name string, machine *measure.Machin
 	store := ops.New(ops.Writer, b.storage, conformance.Registry())
 	if o.shape.Name == "S2" {
 		return runS2(ctx, o, run, b, store)
+	}
+	if o.shape.Name == "S3" {
+		return runS3(ctx, o, run, b, store)
 	}
 	start := time.Now()
 	built, err := synth.Build(ctx, store, o.shape, o.seed)
@@ -348,6 +358,41 @@ func runS2(ctx context.Context, o options, run measure.StorageRun, b backing, st
 	}
 	run.Measures = append(run.Measures, export)
 	return run, nil
+}
+
+// runS3 measures the comparison of many locks. The time `<operation>_total` is the sum of
+// the times of the calls of one pass.
+func runS3(ctx context.Context, o options, run measure.StorageRun, b backing, store *ops.Store) (measure.StorageRun, error) {
+	start := time.Now()
+	built, err := synth.BuildS3(ctx, store, o.plans)
+	if err != nil {
+		return run, fmt.Errorf("build: %w", err)
+	}
+	run.Times["build"] = measure.Ms(time.Since(start))
+	run.Store = built.Summary()
+	if err := b.after(ctx, &run); err != nil {
+		return run, err
+	}
+	var current atomic.Pointer[ops.Store]
+	registry := conformance.Registry()
+	fresh := func() { current.Store(ops.New(ops.Writer, b.storage, registry)) }
+	fresh()
+	call, stop, err := serve(current.Load, 0)
+	if err != nil {
+		return run, err
+	}
+	defer stop()
+	var spent time.Duration
+	timed := func(operation string, request []byte) ([]byte, error) {
+		began := time.Now()
+		body, err := call(operation, request)
+		if operation != "open_context" {
+			spent += time.Since(began)
+		}
+		return body, err
+	}
+	run.Measures, err = suite.StaleLocks(timed, func() { fresh(); spent = 0 }, built, func(name string) { run.Times[name+"_total"] = measure.Ms(spent) })
+	return run, err
 }
 
 func run(args []string) error {

@@ -140,7 +140,7 @@ If no check fails, the layer item has status `ok` and the field `ref`, the `ref`
 
 If the covered closure has a hidden object, the result has status `not_found` with one reason `unknown_ref`, and no items. The `refs` of the reason name the lock, because the request names only the lock (LYR-ISO-1). Thus the result is the same as for a lock that is not in the store (CHG-STL-2). In a layered context, the result is also the same if a root of the lock has no counterpart (CHG-STL-4, LYR-ISO-2). If this clause gives an outcome, CHG-STL-4 and CHG-STL-6 give none. The store does not leave out the item of a hidden object from an `ok` result, because the list can then look like a full list (CHG-STL-7).
 
-**LYR-ISO-6.** Two layers with the same `base` and the same `scope` have the same readers (LYR-DEF-2), for example an earlier and a later layer of one scope. Thus, in a layered context, `stale_inputs` can give an item that names an object that only a different layer with the `base` and the `scope` of the layer of the context reaches. This is the only exception to LYR-ISO-1. A lock of the earlier layer then shows what the later layer changed.
+**LYR-ISO-6.** Two layers with the same `base` and the same `scope` have the same readers (LYR-DEF-2), for example an earlier and a later layer of one scope. Thus, in a layered context, `stale_inputs` can give an item that names an object that only a different layer with the `base` and the `scope` of the layer of the context reaches. This is the only exception to LYR-ISO-1. It also applies to an entry of `differences` of `stale_inputs_many` (CHG-BAT-2). A lock of the earlier layer then shows what the later layer changed.
 
 ### Locks in a layered context
 

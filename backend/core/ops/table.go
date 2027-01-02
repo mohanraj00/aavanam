@@ -32,6 +32,7 @@ var table = map[string]row{
 	"compare":           {"12", true},
 	"impact":            {"12", true},
 	"stale_inputs":      {"12", false},
+	"stale_inputs_many": {"12", true},
 	"create_snapshot":   {"13", false},
 	"create_candidate":  {"13", false},
 	"publish":           {"13", false},
@@ -57,6 +58,12 @@ var table = map[string]row{
 	"producer_logs":     {"19", false},
 }
 
+// The limits of `stale_inputs_many` (CHG-BAT-4, CHG-BAT-1). They are the same for each store.
+const (
+	StaleManyMaxLocks     = 1000
+	StaleManyMaxTotalRefs = 100000
+)
+
 // The limits of `read_many` (CRD-MANY-4). They are the same for each store.
 const (
 	ReadManyMaxRefs            = 1000
@@ -69,7 +76,7 @@ const (
 // each other store, the operation is a reserved operation (NET-SCP-2).
 var readBinding = map[string]bool{
 	"open_context": true, "close_context": true, "get": true, "query_data": true, "search": true, "context_bundle": true, "evidence": true,
-	"coverage": true, "observations": true, "render": true, "compare": true, "impact": true, "stale_inputs": true, "list_items": true,
+	"coverage": true, "observations": true, "render": true, "compare": true, "impact": true, "stale_inputs": true, "stale_inputs_many": true, "list_items": true,
 	"read": true, "read_many": true, "search_text": true, "snapshot_changes": true, "item_history": true, "publications": true, "export": true,
 	"semantic_search": true,
 }
