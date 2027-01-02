@@ -57,6 +57,19 @@ check-backend-pg:
 	$(BACKEND) AAVANAM_STORAGE=pg $(RUNNER) --expect backend/conformance/passing.txt
 	AAVANAM_USER_EXCHANGE=1 $(PYTHON) -B -m unittest discover -s tests -p test_user_exchange.py
 
+# The step from the last release to this checkout on one database (tests/upgrade/check.py, document 25). The target
+# installs aavanam-server of the release in tests/upgrade/last-release.json from its Go module tag. Set AAVANAM_PG_DSN to
+# an empty test database, and AAVANAM_PG_DUMP to the command that prints its dump. AAVANAM_UPGRADE_BETWEEN is an optional
+# command between the two servers.
+.PHONY: check-upgrade
+check-upgrade:
+	@work=$$(mktemp -d) && trap 'rm -rf "$$work"' EXIT && \
+	release=$$($(PYTHON) -B -c 'import json; print(json.load(open("tests/upgrade/last-release.json"))["release"])') && \
+	GOBIN="$$work" go install "github.com/mohanraj00/aavanam/backend/cmd/aavanam-server@v$$release" && \
+	(cd backend && go build -o "$$work/new" ./cmd/aavanam-server) && \
+	$(PYTHON) -B tests/upgrade/check.py "$$work/aavanam-server" "$$work/new" --pg-dump "$$AAVANAM_PG_DUMP" \
+		$${AAVANAM_UPGRADE_BETWEEN:+--between "$$AAVANAM_UPGRADE_BETWEEN"}
+
 # The groundgate store vectors through the Python client of the write socket (src/aavanam/client.py), and each
 # operation of the network read binding through the client of the read socket, on aavanam-server with the storage in
 # memory and on PostgreSQL. The store vectors need the packages of tests/requirements-seam.txt.

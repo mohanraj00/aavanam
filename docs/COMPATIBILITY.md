@@ -22,6 +22,10 @@ One release has three tags on the same commit:
 
 The three tags of a release have the same `X.Y.Z`. `reference/go.mod` requires the `backend` module of the same release. A tag does not move after its publication. Each tag, release and package publication needs a separate approval of the owner (constitution, "Governance").
 
+After the three tags of a release exist, change `tests/upgrade/last-release.json` in the next PR: set `release` to the new version, and make the lists `responses` and `schema` empty. The CI job `upgrade` then tests the step from the new release. It installs `aavanam-server` of that release from the tag `backend/vX.Y.Z`, so the change cannot go before the tag. The file is the one place that has the version of the last release for this job.
+
+A PR that changes a response or the schema of an existing PostgreSQL database on purpose adds an entry to one of these lists. Each entry names its clause or its changelog entry. Write the entry from the clause, and not from the output of the job.
+
 ## Contracts
 
 | Contract | Identity | Status | Vector folders |
