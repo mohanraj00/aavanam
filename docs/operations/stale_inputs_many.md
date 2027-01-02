@@ -63,7 +63,7 @@ The application decides if an object applies to a saved result.
 ## Limits
 
 - 1000 entries in `locks`.
-- `max_total_refs` for the sum of the counts of the `ok` items. The count of an item is the number of its differences plus the number of entries in each `revisions` list. A lock that occurs two times counts two times.
+- `max_total_refs` for the sum of the counts of the items. The count of an `ok` item is the number of its differences plus the number of entries in each `revisions` list. The count of an item that is not `ok` is the number of references in its reasons. A lock that occurs two times counts two times.
 
 A request above a limit gives `failed` with no items. Send two or more smaller requests. The store has no limit for the time of a direct call. The network read binding stops a call at its deadline (NET-LIM-2), and a server can declare a limit for the size of each result (NET-LIM-3).
 

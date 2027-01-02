@@ -1,13 +1,13 @@
 {
   "format": "aavanam-vector/v1",
-  "title": "An item that is not ok does not add to the total count",
+  "title": "An item that is not ok adds the references of its reasons to the total count",
   "clauses": [
     "CHG-BAT-4",
     "CHG-BAT-5"
   ],
   "provenance": {
     "type": "spec",
-    "note": "Derived from the cited clauses and the planted data. Each entry of the lock LA has the count 2. The lock LS is above max_refs."
+    "note": "Derived from the cited clauses and the planted data. Each entry of the lock LA has the count 2. The lock LM2 has two roots outside the context, so it has the count 2. The lock LS is above max_refs, and its reason has no reference. The total count is 6."
   },
   "profile": "aavanam/base/v1",
   "pair": "impact/stale-many-total-ok",
@@ -352,6 +352,69 @@
       }
     },
     {
+      "operation": "put",
+      "request": {
+        "descriptors": [
+          {
+            "as": "N0",
+            "value": {
+              "descriptor_profile": "aavanam/base/v1",
+              "kind": "artifact",
+              "artifact_type": "sample/document/v1",
+              "logical_id": "fees:rail",
+              "payload": {
+                "$payload": "map0"
+              }
+            }
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      }
+    },
+    {
+      "operation": "put",
+      "request": {
+        "descriptors": [
+          {
+            "as": "LM2",
+            "value": {
+              "descriptor_profile": "aavanam/base/v1",
+              "kind": "build-lock",
+              "inputs": [
+                {
+                  "$ref": "M0"
+                },
+                {
+                  "$ref": "N0"
+                }
+              ],
+              "consumer": "sample-plan",
+              "completeness": "aavanam/closure-only/v1"
+            }
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": []
+          }
+        ]
+      }
+    },
+    {
       "operation": "stale_inputs_many",
       "request": {
         "context": {
@@ -362,7 +425,7 @@
             "$ref": "LA"
           },
           {
-            "$ref": "LM"
+            "$ref": "LM2"
           },
           {
             "$ref": "LS"
@@ -372,7 +435,7 @@
           }
         ],
         "max_refs": 3,
-        "max_total_refs": 4
+        "max_total_refs": 6
       },
       "expect": {
         "status": "partial",
@@ -407,11 +470,12 @@
           {
             "status": "not_found",
             "reasons": [
+              "not_in_context",
               "not_in_context"
             ],
             "fields": {
               "ref": {
-                "$ref": "LM"
+                "$ref": "LM2"
               }
             },
             "reason_details": [
@@ -420,6 +484,15 @@
                 "refs": [
                   {
                     "$ref": "M0"
+                  }
+                ],
+                "capabilities": []
+              },
+              {
+                "code": "not_in_context",
+                "refs": [
+                  {
+                    "$ref": "N0"
                   }
                 ],
                 "capabilities": []

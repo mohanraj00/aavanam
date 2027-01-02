@@ -110,7 +110,7 @@ The request has no other field. If a field does not agree with this clause, or i
 **CHG-BAT-4.** `stale_inputs_many` has two limits. They are the same for each store.
 
 1. The number of entries of `locks` is 1000 or less. The store checks this limit after the checks of CHG-BAT-1 and before it reads an entry.
-2. The total count is `max_total_refs` or less. The total count is the sum of the counts of CHG-STL-8 of the `ok` items. An entry that occurs two times counts two times. The store makes the items in the order of `locks`, and it checks this limit after each item.
+2. The total count is `max_total_refs` or less. The total count is the sum of the counts of the items. The count of an `ok` item is the count of CHG-STL-8. The count of an item that is not `ok` is the number of references in its reasons. For example, a lock with two roots that have no counterpart (CHG-STL-4) has the count 2. Thus the limit also bounds a result with many refused locks. An entry that occurs two times counts two times. The store makes the items in the order of `locks`, and it checks this limit after each item.
 
 If a request is above a limit, a declared bound stopped the operation. The result has status `failed` and reason `incomplete_result`, with no items (STS-ENV-3 rule 3). The store MUST NOT give a part of the items, and it MUST NOT give `partial` for a limit.
 

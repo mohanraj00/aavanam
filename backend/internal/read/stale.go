@@ -118,12 +118,16 @@ type comparison struct {
 	status      string
 	reasons     []envelope.Reason
 	differences [][]jsontext.Member
-	count       int64 // the count of CHG-STL-8 of an `ok` outcome
+	count       int64 // the count of CHG-STL-8 of an `ok` outcome, or the references in the reasons (CHG-BAT-4)
 	above       bool  // the count is above `max_refs` (CHG-STL-8)
 }
 
 func refusal(status string, reasons ...envelope.Reason) comparison {
-	return comparison{status: status, reasons: reasons}
+	out := comparison{status: status, reasons: reasons}
+	for _, reason := range reasons {
+		out.count += int64(len(reason.Refs))
+	}
+	return out
 }
 
 // aboveMaxRefs is the outcome of CHG-STL-8.

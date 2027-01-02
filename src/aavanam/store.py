@@ -2638,7 +2638,8 @@ class Store:
             if lock not in made:
                 status, reasons, differences = self.compare_lock(lock, request.get('max_refs', STALE_MAX_REFS), members, named, unreached)
                 fields = {'closure': 'changed' if differences else 'unchanged', 'differences': differences} if status == 'ok' else {}
-                made[lock] = (item(status, reasons, ref=lock, **fields), stale_count(differences))  # CHG-BAT-2, CHG-BAT-3
+                made[lock] = (item(status, reasons, ref=lock, **fields),  # CHG-BAT-2, CHG-BAT-3
+                              stale_count(differences) + sum(len(x['refs']) for x in reasons))  # CHG-BAT-4 limit 2
             total += made[lock][1]
             if total > max_total:
                 raise fail('incomplete_result')  # CHG-BAT-4 limit 2: no part of the items

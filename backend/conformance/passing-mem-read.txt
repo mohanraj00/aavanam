@@ -247,6 +247,7 @@ impact/stale-many-removed-object-ok
 impact/stale-many-total-exceeded
 impact/stale-many-total-mixed
 impact/stale-many-total-ok
+impact/stale-many-total-reasons
 impact/stale-many-total-type
 impact/stale-many-total-zero
 impact/stale-many-two-revisions-ok
