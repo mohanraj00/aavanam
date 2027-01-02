@@ -115,14 +115,15 @@ var forms = map[string][]field{
 		req("decision", isBytes), sources,
 		list("writes", 0, false, one(req("key", isText), req("expected", atLeast(0)), req("type", isText), req("value", isBytes), sources)),
 		list("erases", 0, false, one(req("key", isText), req("expected", atLeast(0))))},
-	"user_ack":      {req("grant", isText), req("request", isText)},
-	"user_get":      {list("reads", 1, false, one(req("key", isText), opt("revision", atLeast(1))))},
-	"user_list":     {opt("prefix", isAny), opt("after", isAny), limit},
-	"user_request":  {opt("request", isText), opt("number", atLeast(1))},
-	"user_requests": {opt("states", textSet(1, oneOf(States...))), opt("after", atLeast(0)), limit},
-	"user_erases":   {opt("after", atLeast(0)), limit},
-	"user_export":   {req("key", sized(keySize)), opt("file_id", sized(fileIDSize))},
-	"user_restore":  restoreForm,
+	"user_ack":       {req("grant", isText), req("request", isText)},
+	"user_get":       {list("reads", 1, false, one(req("key", isText), opt("revision", atLeast(1))))},
+	"user_list":      {opt("prefix", isAny), opt("after", isAny), limit},
+	"user_request":   {opt("request", isText), opt("number", atLeast(1))},
+	"user_requests":  {opt("states", textSet(1, oneOf(States...))), opt("after", atLeast(0)), limit},
+	"user_erases":    {opt("after", atLeast(0)), limit},
+	"user_export":    {req("key", sized(keySize)), opt("file_id", sized(fileIDSize))},
+	"user_restore":   restoreForm,
+	"user_supersede": {req("store_id", isText), generationForm},
 }
 
 // check checks the form of one object, and then the form of each object in it. It returns the first fault, or an

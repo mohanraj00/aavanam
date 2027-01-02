@@ -89,6 +89,8 @@ CREATE TABLE aavanam_user.erases (
     generation bytea NOT NULL,
     PRIMARY KEY (store, sequence, position)
 );
+`, `
+ALTER TABLE aavanam_user.stores ADD COLUMN superseded bigint, ADD COLUMN superseded_id bytea;
 `}
 
 // migrationLock is the key of the advisory lock that one migration run has.
@@ -218,7 +220,7 @@ func (s *Store) Fingerprint() string {
 	digest := sha256.New()
 	s.View(context.Background(), func(t user.Tx) {
 		for _, query := range []string{
-			`SELECT store_id, generation, generation_id, sequence, last_number FROM aavanam_user.stores WHERE id = $1`,
+			`SELECT store_id, generation, generation_id, sequence, last_number, superseded, superseded_id FROM aavanam_user.stores WHERE id = $1`,
 			`SELECT key, revision, state, type, value, sources, request FROM aavanam_user.revisions WHERE store = $1 ORDER BY key, revision`,
 			`SELECT request, number, state, intent_type, input, affects, intent_sources, type, decision, sources, writes, erases, sequence,
 				generation FROM aavanam_user.requests WHERE store = $1 ORDER BY request`,
@@ -318,11 +320,12 @@ func (t *tx) Cleanup() string {
 
 func (t *tx) Head() user.Head {
 	var h user.Head
-	var id, generation, writer []byte
+	var id, generation, writer, newerID []byte
+	var newer *int64
 	var start *float64
 	var life *int64
-	if !t.row([]any{&id, &h.Generation.Number, &generation, &h.Sequence, &h.LastNumber, &writer, &start, &life},
-		`SELECT store_id, generation, generation_id, sequence, last_number, writer, writer_start, writer_life FROM aavanam_user.stores
+	if !t.row([]any{&id, &h.Generation.Number, &generation, &h.Sequence, &h.LastNumber, &writer, &start, &life, &newer, &newerID},
+		`SELECT store_id, generation, generation_id, sequence, last_number, writer, writer_start, writer_life, superseded, superseded_id FROM aavanam_user.stores
 		WHERE id = $1`, t.store) {
 		ops.Raise(ErrNoStore)
 	}
@@ -330,14 +333,18 @@ func (t *tx) Head() user.Head {
 	if writer != nil {
 		h.Writer, h.Start, h.Life = string(writer), *start, *life
 	}
+	if newer != nil {
+		h.Superseded = user.Generation{Number: *newer, ID: string(newerID)} // USR-WRT-7
+	}
 	return h
 }
 
 func (t *tx) SetHead(h user.Head) {
-	held := h.Writer != ""
+	held, newer := h.Writer != "", h.Superseded.Number != 0
 	t.exec(`UPDATE aavanam_user.stores SET store_id = $2, generation = $3, generation_id = $4, sequence = $5, last_number = $6, writer = $7,
-		writer_start = $8, writer_life = $9 WHERE id = $1`, t.store, []byte(h.StoreID), h.Generation.Number, []byte(h.Generation.ID),
-		h.Sequence, h.LastNumber, when(held, []byte(h.Writer)), when(held, h.Start), when(held, h.Life))
+		writer_start = $8, writer_life = $9, superseded = $10, superseded_id = $11 WHERE id = $1`, t.store, []byte(h.StoreID), h.Generation.Number, []byte(h.Generation.ID),
+		h.Sequence, h.LastNumber, when(held, []byte(h.Writer)), when(held, h.Start), when(held, h.Life),
+		when(newer, h.Superseded.Number), when(newer, []byte(h.Superseded.ID)))
 }
 
 // when returns the value, or NULL if the object does not have it.

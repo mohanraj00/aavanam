@@ -267,6 +267,42 @@ func TestABackupBetweenSealedStores(t *testing.T) {
 	}
 }
 
+// The read-only state stays after a new open, in the two forms of the content (USR-WRT-7).
+func TestAReadOnlyStoreStaysReadOnly(t *testing.T) {
+	for name, key := range map[string][]byte{"plain": nil, "sealed": testKey} {
+		t.Run(name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "user.db")
+			f, err := Create(path, Options{Key: key})
+			if err != nil {
+				t.Fatal(err)
+			}
+			s := &user.Store{Storage: f}
+			grant := acquire(t, s)
+			first := want(t, call(t, s, "user_commit", commit(grant, "r1", "none", []object{write("k", 0, value)}, nil)), "ok")
+			for _, number := range []int{7, 9} {
+				newer := object{"number": number, "id": "g"}
+				want(t, call(t, s, "user_supersede", object{"store_id": first["store_id"], "generation": newer}), "ok")
+				before := f.Fingerprint()
+				f.Close()
+				if f, err = Open(path, Options{Key: key}); err != nil {
+					t.Fatal(err)
+				}
+				s = &user.Store{Storage: f}
+				want(t, call(t, s, "user_commit", commit(grant, "r2", "none", nil, []object{erase("k", 1)})), "store_superseded")
+				want(t, call(t, s, "user_acquire", object{"life": 60}), "store_superseded")
+				got := want(t, call(t, s, "user_info", object{}), "ok")["superseded_by"].(map[string]any)
+				if got["number"] != float64(number) || f.Fingerprint() != before {
+					t.Fatalf("after the open: %v", got)
+				}
+			}
+			if one := items(want(t, call(t, s, "user_get", object{"reads": []object{{"key": "k"}}}), "ok"))[0]; one["value"] != b64(value) {
+				t.Fatalf("the value is %v", one["value"])
+			}
+			f.Close()
+		})
+	}
+}
+
 func stopped(t *testing.T, c *exec.Cmd) {
 	t.Helper()
 	out, err := c.CombinedOutput()

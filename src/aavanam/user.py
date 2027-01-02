@@ -20,7 +20,7 @@ from .statuses import BASE_OPERATIONS, REASON_STATUS, RESERVED
 from .store import first_status, reason
 
 PROFILE = 'aavanam/user-store/v1'
-FORMS_OF_FILE = {28001: 'plain', 28003: 'sealed'}  # the user_version of the file. A knowledge store refuses a file with a version (MIG-STG-7, USR-ISO-3)
+FORMS_OF_FILE = {28001: 'plain', 28003: 'sealed', 28005: 'plain', 28007: 'sealed'}  # the user_version of the file. A knowledge store refuses a file with a version (MIG-STG-7, USR-ISO-3)
 SCHEMA = """
 CREATE TABLE store (one INTEGER PRIMARY KEY CHECK (one = 1), store_id TEXT NOT NULL, generation INTEGER NOT NULL,
   generation_id TEXT NOT NULL, sequence INTEGER NOT NULL, last_number INTEGER NOT NULL, writer TEXT, writer_start REAL, writer_life INTEGER);
@@ -32,6 +32,8 @@ CREATE TABLE requests (request TEXT PRIMARY KEY, number INTEGER UNIQUE, state TE
 CREATE TABLE erases (sequence INTEGER NOT NULL, position INTEGER NOT NULL, key TEXT NOT NULL, revision INTEGER NOT NULL,
   generation TEXT NOT NULL, PRIMARY KEY (sequence, position));
 """
+
+SUPERSEDED = 4  # a read-only store adds this to its user_version and has a table more, so an earlier release does not open it (USR-WRT-7)
 
 
 class WrongStore(Exception):
@@ -147,9 +149,10 @@ FORMS = {
     'user_erases': Form({'after': at_least(0), **LIMIT}),
     'user_export': Form({'file_id': sized(16)}, key=sized(32)),
     'user_restore': Form(key=sized(32), file=data, expected_store_id=text, erase_list=Many(Form(store_id=text, **ERASE)), newest_generation=below(0)),
+    'user_supersede': Form(store_id=text, generation=GENERATION),
 }
 OF_WRITER = {'user_acquire', 'user_release', 'user_commit', 'user_ack'}  # the operations of the writer role (USR-WRT-5)
-WRITES = OF_WRITER | {'user_intent', 'user_restore'}
+WRITES = OF_WRITER | {'user_intent', 'user_restore', 'user_supersede'}
 
 
 def encoded(value: bytes) -> str:
@@ -263,6 +266,7 @@ class UserStore:
         with self.mutex:
             rows = [self.db.execute('SELECT store_id, generation, generation_id, sequence, last_number FROM store').fetchall()]
             rows += [self.db.execute(f'SELECT * FROM {t} ORDER BY 1, 2').fetchall() for t in ('revisions', 'requests', 'erases')]
+            rows.append(self.superseded_by())
         return repr(rows)
 
     # The envelope and the dispatch
@@ -312,6 +316,8 @@ class UserStore:
             if not isinstance(request, dict):
                 raise Refusal('field_type')
             FORMS[operation].check(request)
+            if operation in ('user_acquire', 'user_intent', 'user_commit', 'user_ack') and self.superseded_by():
+                raise Refusal('store_superseded')  # USR-WRT-7
             return getattr(self, operation)(request)
         except Refusal as r:
             return self.outcome(str(r))
@@ -367,13 +373,36 @@ class UserStore:
         self.db.execute('UPDATE store SET writer = NULL, writer_start = NULL, writer_life = NULL')
         return self.done([])
 
+    def superseded_by(self) -> dict | None:
+        """The newest generation that the store got, if it is newer than its own (USR-WRT-7)."""
+        if self.db.execute('PRAGMA user_version').fetchone()[0] - SUPERSEDED not in FORMS_OF_FILE:
+            return None
+        number, generation = self.db.execute('SELECT generation, generation_id FROM superseded').fetchone()
+        return {'number': number, 'id': generation}
+
+    def user_supersede(self, request: dict) -> dict:
+        facts, newest, given = self.facts(), self.superseded_by(), request['generation']
+        if request['store_id'] != facts['store_id']:
+            raise Refusal('store_mismatch')
+        known = [facts['generation'], *([newest] if newest else [])]
+        if any(k['number'] == given['number'] and k['id'] != given['id'] for k in known):
+            raise Refusal('generation_conflict')  # USR-WRT-8
+        if given['number'] > known[-1]['number']:
+            if newest is None:
+                version = self.db.execute('PRAGMA user_version').fetchone()[0]
+                self.db.execute('CREATE TABLE superseded (one INTEGER PRIMARY KEY CHECK (one = 1), generation INTEGER NOT NULL, generation_id TEXT NOT NULL)')
+                self.db.execute(f'PRAGMA user_version = {version + SUPERSEDED}')
+                self.db.execute('UPDATE store SET writer = NULL, writer_start = NULL, writer_life = NULL')
+            self.db.execute('INSERT OR REPLACE INTO superseded VALUES (1, ?, ?)', (given['number'], given['id']))
+        return self.done([], superseded_by=self.superseded_by())
+
     # Reads
 
     def last_number(self) -> int:
         return self.db.execute('SELECT last_number FROM store').fetchone()[0]
 
     def user_info(self, request: dict) -> dict:
-        return self.done([], last_number=self.last_number())
+        return self.done([], last_number=self.last_number(), superseded_by=self.superseded_by())
 
     REVISION = 'SELECT key, revision, state, type, value, sources, request FROM revisions'
 

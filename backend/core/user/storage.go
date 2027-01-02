@@ -31,6 +31,9 @@ type Head struct {
 	// Start is the start of the life of the grant, in seconds from 1970-01-01T00:00:00Z. Life is in seconds.
 	Start float64
 	Life  int64
+	// Superseded is the newest generation that the store got from the application, or the number 0. With a number, the store
+	// is read only (USR-WRT-7).
+	Superseded Generation
 }
 
 // Source names one revision, or one request if Request is not empty (USR-REC-6).

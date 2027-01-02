@@ -332,7 +332,13 @@ What the sealed form stops: a person who has only the files cannot read the type
 
 The Python reference has a small AES-256-GCM, because the Python standard library has none. It is for the conformance vectors only. Do not use it for real data: its time depends on the key and on the content.
 
-Minor version 1 adds the operations `user_export` and `user_restore` (USR-BAK-14), the sealed form and the field `cleanup`. A store at minor version 0 gives `unsupported` with `unsupported_operation` for the two operations. The Python reference, `reference/userstore`, `backend/userpg` and the storage in memory have them. The browser module does not have them and gives `unsupported_operation` (USR-BAK-1).
+Minor version 1 adds the operations `user_export` and `user_restore` (USR-BAK-14), the operation `user_supersede` (USR-WRT-7), the sealed form and the fields `cleanup` and `superseded_by`. A store at minor version 0 gives `unsupported` with `unsupported_operation` for the three operations. The Python reference, `reference/userstore`, `backend/userpg` and the storage in memory have them. The browser module does not have them and gives `unsupported_operation` (USR-BAK-1).
+
+`user_supersede` makes a store read only after a restore on a second device. These rules apply:
+
+- In a store file, this state changes the form version of the file. An earlier release does not open such a file, so it cannot write in it. The form version of all other files does not change.
+- On PostgreSQL, the package `backend/userpg` has the schema change 2, which adds two columns. `userpg.Open` applies it. After that, a program with an earlier release does not open the database. Stop these programs before the update.
+- A device that does not get the newer generation stays writable (USR-WRT-9).
 
 The cipher of the backup file (USR-BAK-12) has standard parts, but it is not a standard mode. No person with knowledge of cryptography outside this project examined the construction. A review by such a person is necessary before an application uses it for real data. The fixed files of `conformance/user-backup/files.json` come from a different tool, and the Python reference and `backend/core/user` give the same bytes. The cipher of the Python reference is for the conformance vectors only. These limits apply:
 
