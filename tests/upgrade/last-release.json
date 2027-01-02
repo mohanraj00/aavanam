@@ -1,0 +1,11 @@
+{
+  "format": "aavanam-upgrade-check/v1",
+  "release": "1.4.0",
+  "responses": [],
+  "schema": [
+    {"object": "TABLE word_tokens", "change": "added", "reason": "CRD-TXT-13, MIG-STG-4, #327: the index of the word rule aavanam/text/v2"},
+    {"object": "CONSTRAINT word_tokens word_tokens_pkey", "change": "added", "reason": "CRD-TXT-13, MIG-STG-4, #327: the key of the same table"},
+    {"object": "TABLE DATA word_tokens", "change": "added", "reason": "CRD-TXT-13, MIG-STG-4, #327: the same table with no row"},
+    {"object": "TABLE DATA schema_migrations", "change": "rows", "rows": 1, "reason": "MIG-STG-1, #327: the record of one schema change"}
+  ]
+}

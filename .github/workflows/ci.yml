@@ -269,6 +269,65 @@ jobs:
           echo "AAVANAM_CONFORM_BIN=$RUNNER_TEMP/aavanam-conform" >> "$GITHUB_ENV"
       - name: Run the listed vectors on PostgreSQL
         run: make check-backend-pg
+  # The server of the last release writes a database, then the server of this commit reads it and writes to it (#315).
+  upgrade:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    services:
+      postgres:
+        image: postgres:17@sha256:b60e90042aa6b8dbecd58e224b3e36114dbf8ad754465264c2476ad58a86e45c
+        env:
+          POSTGRES_USER: aavanam
+          # The password is for the container of this job only. It protects nothing.
+          POSTGRES_PASSWORD: ci-only
+          POSTGRES_DB: aavanam
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U aavanam -d aavanam"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      AAVANAM_PG_DSN: postgres://aavanam:ci-only@127.0.0.1:5432/aavanam?sslmode=disable
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: 3.14.6
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: 1.27.2
+          cache-dependency-path: backend/go.sum
+      - name: Open the database of the last release with the new server
+        env:
+          AAVANAM_PG_DUMP: docker exec ${{ job.services.postgres.id }} pg_dump -U aavanam aavanam
+        run: make check-upgrade
+      # A difference in one stored row between the two servers must fail the two comparisons of the reads, and no other check.
+      - name: Require a planted difference to fail
+        env:
+          POSTGRES: ${{ job.services.postgres.id }}
+          AAVANAM_PG_DSN: postgres://aavanam:ci-only@127.0.0.1:5432/planted?sslmode=disable
+          AAVANAM_PG_DUMP: docker exec ${{ job.services.postgres.id }} pg_dump -U aavanam planted
+          AAVANAM_UPGRADE_BETWEEN: >-
+            docker exec ${{ job.services.postgres.id }} psql -U aavanam -d planted -v ON_ERROR_STOP=1
+            -c "UPDATE producer_objects SET data = data || '\x21' WHERE key = 'page-1'"
+        run: |
+          docker exec "$POSTGRES" createdb -U aavanam planted
+          if make check-upgrade > "$RUNNER_TEMP/planted.txt" 2>&1; then status=0; else status=$?; fi
+          cat "$RUNNER_TEMP/planted.txt"
+          if [ "$status" -eq 0 ] || ! grep -qx '2 checks failed' "$RUNNER_TEMP/planted.txt" ||
+            [ "$(grep -c 'producer/get_page-1: the responses are different' "$RUNNER_TEMP/planted.txt")" -ne 2 ]; then
+            echo '::error::The upgrade check did not find the planted difference.'
+            exit 1
+          fi
   image:
     needs: changes
     if: needs.changes.outputs.code == 'true'
@@ -460,7 +519,7 @@ jobs:
           if grep -q skipped library.txt; then echo "::error::A test of the library example skipped."; exit 1; fi
   # The required check. Add each project job to needs. A skipped job passes. A failed or cancelled job fails.
   ci-ok:
-    needs: [changes, shared-project, shared-gates, suite, backend, backend-postgres-18, image, device, browser, package]
+    needs: [changes, shared-project, shared-gates, suite, backend, backend-postgres-18, upgrade, image, device, browser, package]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 2
