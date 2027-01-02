@@ -31,6 +31,12 @@ import (
 // (USR-ISO-3).
 const version = 28002
 
+// superseded is the `user_version` of a read-only store (USR-WRT-7). Such a file has one table more. An earlier release does
+// not open it, so that release cannot write in it.
+const superseded = 28004
+
+const supersededSchema = `CREATE TABLE superseded (one INTEGER PRIMARY KEY CHECK (one = 1), generation INTEGER NOT NULL, generation_id TEXT NOT NULL)`
+
 // plain and sealed are the markers of the form of the content. The application selects the form when it makes the store,
 // and it does not change (USR-SEA-1).
 const (
@@ -168,7 +174,7 @@ func (f *File) check(whole bool) error {
 	if err := f.db.QueryRow(`PRAGMA user_version`).Scan(&found); err != nil {
 		return err
 	}
-	if found != version {
+	if found != version && found != superseded {
 		return fmt.Errorf("%w: it has the form version %d, not %d", ErrWrongStore, found, version)
 	}
 	var content string
@@ -282,6 +288,7 @@ func (f *File) Fingerprint() string {
 			`SELECT * FROM erases ORDER BY sequence, position`} {
 			t.(*tx).dump(digest, query)
 		}
+		fmt.Fprintf(digest, "%v", t.Head().Superseded)
 	})
 	return hex.EncodeToString(digest.Sum(nil))
 }
@@ -403,13 +410,25 @@ func (t *tx) Head() user.Head {
 	var writer sql.NullString
 	var start sql.NullFloat64
 	var life sql.NullInt64
+	var form int
 	raise(t.conn.QueryRowContext(t.ctx, `SELECT store_id, generation, generation_id, sequence, last_number, writer, writer_start,
-		writer_life FROM store`).Scan(&h.StoreID, &h.Generation.Number, &h.Generation.ID, &h.Sequence, &h.LastNumber, &writer, &start, &life))
+		writer_life, user_version FROM store, pragma_user_version`).Scan(&h.StoreID, &h.Generation.Number, &h.Generation.ID, &h.Sequence,
+		&h.LastNumber, &writer, &start, &life, &form))
 	h.Writer, h.Start, h.Life = writer.String, start.Float64, life.Int64
+	if form == superseded {
+		raise(t.conn.QueryRowContext(t.ctx, `SELECT generation, generation_id FROM superseded`).Scan(&h.Superseded.Number, &h.Superseded.ID))
+	}
 	return h
 }
 
 func (t *tx) SetHead(h user.Head) {
+	if h.Superseded != t.head.Superseded {
+		if t.head.Superseded.Number == 0 {
+			t.exec(supersededSchema)
+			t.exec(fmt.Sprintf(`PRAGMA user_version = %d`, superseded))
+		}
+		t.exec(`INSERT OR REPLACE INTO superseded VALUES (1, ?, ?)`, h.Superseded.Number, h.Superseded.ID)
+	}
 	renew := t.file.key != nil && (h.StoreID != t.head.StoreID || h.Generation != t.head.Generation)
 	t.head = h
 	if renew {

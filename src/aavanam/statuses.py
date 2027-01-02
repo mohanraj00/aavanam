@@ -112,6 +112,8 @@ REASON_STATUS = {
     'backup_too_large': 'failed',
     'unknown_backup_format': 'incompatible',
     'backup_refused': 'failed',
+    'store_superseded': 'incompatible',
+    'generation_conflict': 'incompatible',
     'backup_invalid': 'failed',
 }
 

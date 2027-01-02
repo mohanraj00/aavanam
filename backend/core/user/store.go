@@ -50,8 +50,11 @@ var reads = map[string]handler{
 
 var writes = map[string]handler{
 	"user_acquire": acquire, "user_release": release, "user_intent": intent, "user_commit": commit, "user_ack": ack,
-	"user_restore": func(c *call) result { return restore(c, bodyLimit) },
+	"user_restore": func(c *call) result { return restore(c, bodyLimit) }, "user_supersede": supersede,
 }
+
+// ofWriter has the operations of the writer role. user_intent is one only if it has a grant (USR-WRT-5).
+var ofWriter = []string{"user_acquire", "user_release", "user_commit", "user_ack"}
 
 // RandomID returns 128 random bits, for a store ID, the ID of a generation and a grant (USR-ID-1, USR-ID-2, USR-WRT-1).
 func RandomID() string {
@@ -86,7 +89,7 @@ func (s *Store) Call(ctx context.Context, operation jsontext.Value, requestText 
 		}
 		run(ctx, func(tx Tx) {
 			c := &call{tx: tx, head: tx.Head(), request: value}
-			if write && (name != "user_intent" || value.Has("grant")) {
+			if slices.Contains(ofWriter, name) || name == "user_intent" && value.Has("grant") {
 				c.now = s.seconds()
 				c.endLife()
 			}
@@ -162,6 +165,9 @@ func answer(c *call, handle handler, name string, formError *jsontext.FormError)
 	}
 	if code := check(c.request, forms[name]); code != "" {
 		ops.Fail(code)
+	}
+	if c.head.Superseded.Number > 0 && slices.Contains([]string{"user_acquire", "user_intent", "user_commit", "user_ack"}, name) {
+		ops.Fail("store_superseded") // USR-WRT-7
 	}
 	return handle(c)
 }
@@ -239,10 +245,36 @@ func release(c *call) result {
 	return done(nil)
 }
 
+// supersede is `user_supersede` (USR-WRT-7, USR-WRT-8).
+func supersede(c *call) result {
+	if c.text("store_id") != c.head.StoreID {
+		ops.Fail("store_mismatch")
+	}
+	given := generationIn(c.request)
+	for _, known := range []Generation{c.head.Generation, c.head.Superseded} {
+		if known.Number == given.Number && known.ID != given.ID {
+			ops.Fail("generation_conflict")
+		}
+	}
+	if given.Number > max(c.head.Generation.Number, c.head.Superseded.Number) {
+		c.head.Superseded = given
+		c.head.Writer, c.head.Start, c.head.Life = "", 0, 0
+		c.tx.SetHead(c.head)
+	}
+	return done(nil, c.superseded())
+}
+
+func (c *call) superseded() jsontext.Member {
+	if c.head.Superseded.Number == 0 {
+		return jsontext.M("superseded_by", jsontext.Value{})
+	}
+	return jsontext.M("superseded_by", generationValue(c.head.Superseded))
+}
+
 // The reads
 
 func info(c *call) result {
-	return done(nil, jsontext.M("last_number", integer(c.head.LastNumber)))
+	return done(nil, jsontext.M("last_number", integer(c.head.LastNumber)), c.superseded())
 }
 
 func get(c *call) result {

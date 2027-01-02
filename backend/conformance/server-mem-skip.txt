@@ -145,6 +145,7 @@ user/restore-invalid-body
 user/restore-keeps-erase
 user/restore-key-size
 user/restore-later-revision
+user/restore-life
 user/restore-newest-generation
 user/restore-no-erase-list
 user/restore-not-empty
@@ -164,3 +165,19 @@ user/role-publications
 user/role-put
 user/role-reserved
 user/role-unknown
+user/supersede-ack
+user/supersede-acquire
+user/supersede-commit
+user/supersede-conflict
+user/supersede-conflict-newest
+user/supersede-form
+user/supersede-intent
+user/supersede-lower
+user/supersede-newest
+user/supersede-no-store
+user/supersede-ok
+user/supersede-other-store
+user/supersede-release
+user/supersede-restore
+user/supersede-retry
+user/supersede-same

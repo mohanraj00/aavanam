@@ -58,9 +58,11 @@ The reason table of the profile:
 | `backup_too_large` | `failed` | The body of a backup is larger than the limit (USR-BAK-4) |
 | `unknown_backup_format` | `incompatible` | The file does not start with the format identity of USR-BAK-11 (USR-BAK-7) |
 | `backup_refused` | `failed` | The check of the file failed: the key is wrong, or the file is not complete or changed (USR-BAK-7) |
+| `store_superseded` | `incompatible` | The application told the store about a newer generation, so the store is read only (USR-WRT-7) |
+| `generation_conflict` | `incompatible` | The store knows a different generation with the same number (USR-WRT-8) |
 | `backup_invalid` | `failed` | The body of a backup does not agree with its form (USR-BAK-5) |
 
-**USR-PRF-3.** A user store has the operations of the operation table of this clause. The table has the form of the operation table of document 03. A store can be without `user_export` and `user_restore` (USR-BAK-1).
+**USR-PRF-3.** A user store has the operations of the operation table of this clause. The table has the form of the operation table of document 03. A store can be without `user_export`, `user_restore` and `user_supersede` (USR-BAK-1).
 
 The operation table of the profile:
 
@@ -79,6 +81,7 @@ The operation table of the profile:
 | `user_erases` | 28 | `ok`, `partial`, `failed` |
 | `user_export` | 28 | `ok`, `failed` |
 | `user_restore` | 28 | `ok`, `incompatible`, `failed` |
+| `user_supersede` | 28 | `ok`, `incompatible`, `failed` |
 
 **USR-PRF-4.** A user store has the role `user`. The application selects the role when it creates the store. The role does not change, and a request does not name it. A user store has no device store and no local output store. The roles of BUN-IMP-5 are the roles of a store of the base profile. For an operation that is not in the table of USR-PRF-3, a user store MUST give status `unsupported` with one reason, no items and no change of the store. The first line that applies gives the reason:
 
@@ -89,9 +92,9 @@ The operation table of the profile:
 
 The store does not check the input of such a call. Thus an input that is not valid has the same result.
 
-**USR-PRF-5.** The envelope field `operation_profile` of each result of a user store is `aavanam/user-store/v1`, and `context` is null. The result of an operation of USR-PRF-3 has these additional envelope fields, also if it is not `ok`: `store_id`, `generation` and `sequence` (USR-ID-1 to USR-ID-3). They and the items are of one state of the store: the state after the change, or the state at the check for a read or a refusal. If the store cannot read them, for example with `storage_error`, they are null. A result of `user_info`, `user_acquire` and `user_release` has no items. A result of `user_intent`, `user_commit`, `user_ack`, `user_export` or `user_restore` that is not `ok` has an empty item list.
+**USR-PRF-5.** The envelope field `operation_profile` of each result of a user store is `aavanam/user-store/v1`, and `context` is null. The result of an operation of USR-PRF-3 has these additional envelope fields, also if it is not `ok`: `store_id`, `generation` and `sequence` (USR-ID-1 to USR-ID-3). They and the items are of one state of the store: the state after the change, or the state at the check for a read or a refusal. If the store cannot read them, for example with `storage_error`, they are null. A result of `user_info`, `user_acquire`, `user_release` and `user_supersede` has no items. A result of `user_intent`, `user_commit`, `user_ack`, `user_export` or `user_restore` that is not `ok` has an empty item list.
 
-**USR-PRF-6.** The profile has a minor version, as the base profile has (SPEC.md, "Profiles and versions"). The profile is at minor version 1. Version 0 is the first version. Version 1 adds the operations `user_export` and `user_restore`, the sealed form, and the envelope field `cleanup`.
+**USR-PRF-6.** The profile has a minor version, as the base profile has (SPEC.md, "Profiles and versions"). The profile is at minor version 1. Version 0 is the first version. Version 1 adds the operations `user_export`, `user_restore` and `user_supersede`, the sealed form, and the envelope fields `cleanup` and `superseded_by`.
 
 **USR-PRF-7.** Each request is a JSON object. The store checks its form before all other checks of the operation. For one object, the order is: a field that its clause does not give (`unknown_field`), a required field that is absent (`field_count`), and a value with a different form (`field_type`). The store checks the request first, with each list that must have objects as entries. Then it checks each of these objects in the same way, in the order of the fields in this document and then in the order of the list. The first fault gives the one reason. These forms apply to each value:
 
@@ -116,9 +119,9 @@ The store does not check the input of such a call. Thus an input that is not val
 
 **USR-ID-2.** `generation` is an object with the fields `number` and `id`. A new store has the number 1 and a random `id`. Only a restore changes the generation: it makes a new one (USR-BAK-8).
 
-**USR-ID-3.** `sequence` is an integer. A new store has the sequence 0. Each `user_intent`, `user_commit` and `user_ack` that changes the store increases it by 1. A refusal, a read, an identical retry, `user_acquire` and `user_release` do not change it. A `user_restore` sets it (USR-BAK-8).
+**USR-ID-3.** `sequence` is an integer. A new store has the sequence 0. Each `user_intent`, `user_commit` and `user_ack` that changes the store increases it by 1. A refusal, a read, an identical retry, `user_acquire`, `user_release` and `user_supersede` do not change it. A `user_restore` sets it (USR-BAK-8).
 
-**USR-ID-4.** The request of `user_info` has no fields. The result has no items, the envelope fields of USR-PRF-5, the envelope field `cleanup` (USR-SEA-7) and the envelope field `last_number`: the number of the last intent (USR-REQ-4), or 0 if the store has none. An erase does not change `last_number`. The operation needs no writer role, and it changes nothing. The values are for information only: a different process can change the store after the call. The result of `user_acquire` has the values after the caller has the writer role (USR-WRT-2).
+**USR-ID-4.** The request of `user_info` has no fields. The result has no items, the envelope fields of USR-PRF-5, the envelope field `cleanup` (USR-SEA-7) and the envelope field `last_number`: the number of the last intent (USR-REQ-4), or 0 if the store has none. A store that has `user_supersede` also gives the envelope field `superseded_by` (USR-WRT-7). An erase does not change `last_number`. The operation needs no writer role, and it changes nothing. The values are for information only: a different process can change the store after the call. The result of `user_acquire` has the values after the caller has the writer role (USR-WRT-2).
 
 ### Records
 
@@ -318,15 +321,29 @@ Thus an intent for an erase does not have the key in `affects`, and its input co
 
 - `user_release` with this grant. The request has only the field `grant`. The result has no items. If the grant does not have the role, the reason is `writer_lost`.
 - The end of its life: an operation of the writer role finds the store clock at the start of the life plus `life` seconds, or later. The operations of the writer role are `user_acquire`, `user_release`, `user_commit`, `user_ack` and `user_intent` with a `grant`.
+- A `user_supersede` that makes the store read only (USR-WRT-7).
 - The end of its holder, if the store can know it. For example, a store in a file can hold a lock of the operating system for the process that got the grant. An implementation states if it has this rule.
 
 A new `user_acquire` with no grant does not take the role from a grant. After the event, the grant does not get the role again. An operation that finds the end of a life records it, also if the operation gives `writer_lost`. Thus a clock that goes back does not give the role back. If an operation of the writer role finds that the store clock is before the start of a life, the life starts again at the present time. Thus a clock that goes back makes a life longer by one `life` at most from this operation.
 
-**USR-WRT-6.** The operations with no grant are `user_info`, `user_intent` without the field `grant`, `user_get`, `user_list`, `user_request`, `user_requests`, `user_erases`, `user_export` and `user_restore`. Each of them uses one state of the store, or one transaction for `user_intent` and `user_restore`. A holder of the role does not stop them, except for `user_restore` (USR-BAK-7).
+**USR-WRT-6.** The operations with no grant are `user_info`, `user_intent` without the field `grant`, `user_get`, `user_list`, `user_request`, `user_requests`, `user_erases`, `user_export`, `user_restore` and `user_supersede`. Each of them uses one state of the store, or one transaction for `user_intent`, `user_restore` and `user_supersede`. A holder of the role does not stop them, except for `user_restore` (USR-BAK-7).
+
+**USR-WRT-7.** A restore on a second device gives a second store with the same `store_id` and a newer generation (USR-BAK-8). The two stores do not know each other. An application that moves the writer role to the second store tells the first one: it sends `user_supersede` with the generation of the second store. The request has the required fields `store_id`, a string, and `generation`, in the form of USR-BAK-6. If `store_id` is not the ID of the store, the reason is `store_mismatch`.
+
+If the number of `generation` is above the number of the store, the store becomes read only, and the grant that has the writer role loses it. The store keeps the newest generation that it got. This state stays after each new open, and no operation ends it. In this state, `user_acquire`, `user_intent`, `user_commit` and `user_ack` give `store_superseded`. This check is after the check of the form (USR-PRF-7) and before all other checks. Thus an identical retry also gives `store_superseded`. The reads and `user_export` work as before.
+
+The results of `user_supersede` and `user_info` have the envelope field `superseded_by`: the newest generation that the store got and that is newer than its own, or null. `user_supersede` has this field only if the result is `ok`.
+
+**USR-WRT-8.** The number gives the order of two generations. In `user_supersede`, the store compares `generation` with its own generation and with `superseded_by`:
+
+- If one of the two has the same number and a different `id`, the reason is `generation_conflict`, and nothing changes. Two restores of one backup can give this. They have no order, so the application selects one of the two stores. It makes a new backup of this store and restores it with a `newest_generation` that is the number of the two or more (USR-BAK-6).
+- If the number is not above each of the two, the result is `ok`, and nothing changes.
+
+**USR-WRT-9.** A store that does not get the newer generation stays writable. Thus a device with no connection can make changes after the move. These changes stay on that device, and the profile does not merge them into the second store. A change in the first store after the export is also not in the second store. An application that must prevent this stops its writes before the export, or it asks its own service before each write. A read-only store makes no erase. Thus an application that must remove a value also from the first device deletes that store. `user_supersede` is not an access control: a person who can write to the files can remove the state.
 
 ### The backup and the restore
 
-**USR-BAK-1.** A backup is one encrypted file with the state of one user store. `user_export` makes it, and `user_restore` writes it into a new user store. An implementation has the two operations or none of them. A store of an implementation that has none gives `unsupported_operation` for the two (USR-PRF-4), and its documentation MUST say this. An implementation MUST NOT give the body of a backup in plain form to an application, to a file or to a log.
+**USR-BAK-1.** A backup is one encrypted file with the state of one user store. `user_export` makes it, and `user_restore` writes it into a new user store. An implementation has these two operations and `user_supersede` (USR-WRT-7), or none of the three. A store of an implementation that has none gives `unsupported_operation` for the three (USR-PRF-4), and its documentation MUST say this. An implementation MUST NOT give the body of a backup in plain form to an application, to a file or to a log.
 
 **USR-BAK-2.** The body of a backup is the state of one user store. It has no grant, no time and no key. The body is a list of lines in this order:
 
@@ -372,7 +389,7 @@ An empty `erase_list` is the statement of the application that no erase occurred
 **USR-BAK-7.** A restore makes these checks in this order, and the first fault gives the one reason. Nothing changes after a fault.
 
 1. The form of the request (USR-PRF-7).
-2. The store is new: its sequence is 0 and no grant has the writer role. If not: `store_not_empty`.
+2. The store is new: its sequence is 0, no grant has the writer role, and it is not read only (USR-WRT-7). If not: `store_not_empty`.
 3. The file starts with the format identity of USR-BAK-11. If not: `unknown_backup_format`.
 4. The size of the file shows a body of 268435456 bytes at most. If not: `backup_too_large`.
 5. The file has 86 bytes or more, and the two checks of USR-BAK-12 pass. If not: `backup_refused`. The result does not tell which check failed, and it has no byte of the body.

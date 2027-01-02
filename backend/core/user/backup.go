@@ -365,7 +365,7 @@ func checked(data []byte) state {
 // restore writes a body into a new store and applies the erase list (USR-BAK-7, USR-BAK-8). The request of the call has the
 // inputs of USR-BAK-6. The caller runs it in one transaction, and a failure ends that transaction with no change.
 func restore(c *call, most int) result {
-	if c.head.Sequence != 0 || c.head.Writer != "" {
+	if c.head.Sequence != 0 || c.head.Writer != "" || c.head.Superseded.Number != 0 {
 		ops.Fail("store_not_empty")
 	}
 	s := checked(openFile(c.bytes("key"), c.bytes("file"), most))

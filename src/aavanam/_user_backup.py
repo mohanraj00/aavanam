@@ -172,7 +172,7 @@ def checked(body: bytes) -> tuple[dict, list[dict], list[dict], list[dict]]:
 
 def restore(store: UserStore, request: dict) -> None:
     """Write a backup into a new store and apply the erase list. The call has a transaction and a check of the form."""
-    if store.facts()['sequence'] or store.writer() is not None:
+    if store.facts()['sequence'] or store.writer() is not None or store.superseded_by():
         raise Refusal('store_not_empty')
     head, revisions, requests, erases = checked(opened(*(base64.b64decode(request[f]) for f in ('key', 'file'))))
     listed = request['erase_list']

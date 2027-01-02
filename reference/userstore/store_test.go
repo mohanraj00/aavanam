@@ -297,6 +297,29 @@ func TestTheClock(t *testing.T) { // USR-WRT-5
 	want(t, call(t, s, "user_commit", none(grant, "r2")), "writer_lost")
 }
 
+// An operation that is not of the writer role records no end of a life and starts no life again.
+func TestAnOtherOperationDoesNotChangeALife(t *testing.T) { // USR-WRT-5, USR-WRT-8, USR-BAK-7
+	_, _, s := create(t)
+	base := time.Now()
+	now := time.Duration(0)
+	s.Clock = func() time.Time { return base.Add(now) }
+	first := want(t, call(t, s, "user_acquire", object{"life": 60}), "ok")
+	others := func() {
+		want(t, call(t, s, "user_supersede", object{"store_id": first["store_id"], "generation": first["generation"]}), "ok")
+		restore := object{"key": b64(strings.Repeat("k", 32)), "file": "", "expected_store_id": "s", "erase_list": []object{}, "newest_generation": 0}
+		want(t, call(t, s, "user_restore", restore), "store_not_empty")
+	}
+	renew := object{"grant": first["grant"], "life": 60}
+	now = 100 * time.Second
+	others()
+	now = 59 * time.Second
+	want(t, call(t, s, "user_acquire", renew), "ok") // the life starts at 59
+	now = -100 * time.Second
+	others()
+	now = 118 * time.Second
+	want(t, call(t, s, "user_acquire", renew), "ok")
+}
+
 func TestAStorageErrorHasNoValues(t *testing.T) { // USR-PRF-5, STS-MAL-1
 	path, _, s := create(t)
 	other, err := sql.Open("sqlite", (&url.URL{Scheme: "file", Path: path}).String())

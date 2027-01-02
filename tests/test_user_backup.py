@@ -207,6 +207,34 @@ class UserBackupTest(unittest.TestCase):
             read = second.call('user_get', {'reads': [{'key': key, 'revision': 1}]})
             self.assertEqual(read['items'][0]['reasons'][0]['code'], 'record_erased')
 
+    def test_the_writer_moves_to_a_second_store(self):  # USR-WRT-7, USR-WRT-9
+        for key in (None, b'k' * 32):
+            with self.subTest(sealed=key is not None), tempfile.TemporaryDirectory() as folder:
+                path = os.path.join(folder, 'user.db')
+                first = UserStore(path, key=key)
+                grant = first.call('user_acquire', {'life': 600})['grant']
+                commit = {'grant': grant, 'intent': 'none', 'type': 'sample/decision/v1', 'decision': '', 'sources': [], 'writes': [], 'erases': []}
+                write = {'key': 'note', 'expected': 0, 'type': 'sample/text/v1', 'value': 'bm9ydGg=', 'sources': []}
+                last = first.call('user_commit', {**commit, 'request': 'last', 'writes': [write]})
+                self.assertEqual(last['status'], 'ok')
+                second = self.store()
+                moved = self.restored(second, self.exported(first), {**inputs({}), 'expected_store_id': last['store_id'], 'newest_generation': 1})
+                self.assertEqual(second.call('user_request', {'request': 'last'})['status'], 'ok')  # the change before the export is there
+                self.assertEqual(second.call('user_info', {})['superseded_by'], None)
+                told = first.call('user_supersede', {'store_id': last['store_id'], 'generation': moved['generation']})
+                self.assertEqual((told['status'], told['superseded_by'], told['generation']), ('ok', moved['generation'], last['generation']))
+                for again in (False, True):
+                    if again:
+                        first.close()
+                        first = UserStore(path, key=key)
+                    before = first.fingerprint()
+                    for operation, request in (('user_acquire', {'life': 1}), ('user_commit', {**commit, 'request': 'late'})):
+                        self.assertEqual(first.call(operation, request)['reasons'][0]['code'], 'store_superseded')
+                    self.assertEqual((first.fingerprint(), first.call('user_info', {})['superseded_by']), (before, moved['generation']))
+                    self.assertEqual(first.call('user_get', {'reads': [{'key': 'note'}]})['items'][0]['value'], 'bm9ydGg=')
+                first.close()
+                self.assertEqual(second.call('user_acquire', {'life': 1})['status'], 'ok')
+
     def test_the_files_of_a_store_have_no_key_and_no_plain_content_of_a_backup(self):  # USR-BAK-1, USR-BAK-13
         with tempfile.TemporaryDirectory() as folder:
             path = os.path.join(folder, 'user.db')

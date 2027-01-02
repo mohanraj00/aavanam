@@ -67,7 +67,7 @@ func (s *User) Fingerprint() string {
 	digest := sha256.New()
 	s.View(context.Background(), func(tx user.Tx) {
 		h := tx.Head()
-		fmt.Fprintf(digest, "%q %v %d %d\n", h.StoreID, h.Generation, h.Sequence, h.LastNumber)
+		fmt.Fprintf(digest, "%q %v %d %d %v\n", h.StoreID, h.Generation, h.Sequence, h.LastNumber, h.Superseded)
 		for _, key := range slices.Sorted(maps.Keys(s.revisions)) {
 			fmt.Fprintf(digest, "%q\n", fmt.Sprintf("%#v", s.revisions[key]))
 		}

@@ -135,7 +135,7 @@ After a restore of a database that has user stores, do these steps before an app
 2. Do each erase again that occurred after the backup. The restored database does not have it. Thus keep the erase entries outside the database: read them with `user_erases` after each erase, or at a fixed interval.
 3. Make each cache of the applications empty. A restore of the database does not change the `generation` of a store, so an application cannot find the restore from `generation`, and `sequence` goes back.
 
-`user_export` gives an encrypted backup file of one user store, and `user_restore` writes it into a new store with a new generation and an erase list (USR-BAK-14). Each of the two keeps the full content of the store in the memory of the process. Read the limits and the warning in [COMPATIBILITY.md](../COMPATIBILITY.md) before you use them. `aavanam-check` does not read user stores.
+`user_export` gives an encrypted backup file of one user store, and `user_restore` writes it into a new store with a new generation and an erase list (USR-BAK-14). If the earlier store still exists, send `user_supersede` to it with the new generation, and it becomes read only (USR-WRT-7). An export and a restore keep the full content of the store in the memory of the process. Read the limits and the warning in [COMPATIBILITY.md](../COMPATIBILITY.md) before you use them. `aavanam-check` does not read user stores.
 
 ## Limits
 
