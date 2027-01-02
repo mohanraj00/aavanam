@@ -50,10 +50,12 @@ check-server-mem:
 	for id in $$(cat "$$work/skip"); do if grep -qxF "UNLISTED $$id" "$$work/out"; then \
 		echo "$(SERVER_SKIP): $$id passes. Remove it from the list."; exit 1; fi; done
 
-# The listed vectors on PostgreSQL. Set AAVANAM_PG_DSN to a PostgreSQL 17 database, for example a local container.
+# The listed vectors on PostgreSQL, and the exchange of a backup file of a user store with the device driver. Set
+# AAVANAM_PG_DSN to a PostgreSQL 17 database, for example a local container.
 .PHONY: check-backend-pg
 check-backend-pg:
 	$(BACKEND) AAVANAM_STORAGE=pg $(RUNNER) --expect backend/conformance/passing.txt
+	AAVANAM_USER_EXCHANGE=1 $(PYTHON) -B -m unittest discover -s tests -p test_user_exchange.py
 
 # The groundgate store vectors through the Python client of the write socket (src/aavanam/client.py), and each
 # operation of the network read binding through the client of the read socket, on aavanam-server with the storage in

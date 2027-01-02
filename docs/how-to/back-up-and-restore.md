@@ -126,6 +126,7 @@ An erase removes the content of a key from the live rows (USR-ERS-3). It does no
 
 - **Each earlier backup, each archive of the write-ahead log and each replica that is late.** They keep the content for as long as they exist. Set a maximum age that agrees with the deletion policy of the application.
 - **Storage that PostgreSQL did not use again.** An erase makes new row versions. The old versions stay in the files of the tables until a vacuum removes them, and their bytes can stay until PostgreSQL uses the space again. `VACUUM FULL` writes the tables again with no old version, and it stops each access to them while it runs. The deleted files can still be on the disk. Encryption of the disk is the protection for these bytes.
+- **The log of the PostgreSQL server.** With settings such as `log_statement` and `log_min_duration_statement`, the log can contain the parameters of a statement, and thus the values of a user. Set `log_parameter_max_length` to 0, or give the log the same maximum age.
 
 The store cannot see when these bytes are gone, so it leaves this cleanup to the operator (USR-SEA-10). Thus the field `cleanup` of `user_info`, `user_commit` and `user_restore` is `pending` after the first erase of a store, and it stays `pending`, also after a vacuum. Keep your own record of each cleanup. `VACUUM FULL` does not reach the write-ahead log, its archives, the replicas that are late and the backups. The maximum age that you set for them is the limit there.
 
