@@ -122,13 +122,69 @@ The test also compares the full content of the restored store with the store of 
 
 An application can keep user stores (document 28, #322) in a PostgreSQL database with the Go package `backend/userpg`. Their tables are in the schema `aavanam_user`: `stores`, `revisions`, `requests`, `erases` and `schema_migrations`. A dump of the full database contains them. They can also have a database of their own. Then a knowledge store and the user stores can have different backups.
 
+### Encryption
+
+The PostgreSQL form of a user store is not encrypted. The package has no sealed form, and its API takes no key for the store. Only the file of `user_export` is encrypted. Encryption in each other place is a duty of the operator:
+
+| Place | Encrypted by Aavanam | Duty of the operator | Owner of the key |
+|---|---|---|---|
+| The rows, the large values and the indexes | No | Encrypt the disk or the volume. PostgreSQL 17 and 18 do not encrypt their data files | The operator |
+| The write-ahead log and its archives | No. They contain each new value | Encrypt the disk, and encrypt the storage of the archives | The operator |
+| The temporary files of the server | No. A large query can write rows to them | Encrypt the disk that has them, also if `temp_tablespaces` names a different disk | The operator |
+| The log of the PostgreSQL server | No. Some settings write values to it | Set `log_parameter_max_length` to 0, and encrypt the storage of the log | The operator |
+| A replica | No. It has the same content as the first server | Do the same as for the first server, and use TLS for the replication | The operator |
+| A dump of `pg_dump` | No | Encrypt the file before it goes to a different place | The operator |
+| The connection to the server | Only if the DSN and the server use TLS | Use `sslmode=verify-full` in the DSN. The default, `prefer`, can continue with no TLS, and it does not check the certificate | The operator |
+| The file of `user_export` | Yes (USR-BAK-12). Its format and its size are visible (USR-BAK-11) | Keep the file as the application says | The application. The store does not keep the key. If the key is lost, no person can read the file |
+
+Encryption of a disk protects a disk or a file copy that a person takes. It does not protect the values from a person who can connect to the database, or from an administrator of the server. The access control is a duty of the application and of the operator.
+
+The name of a store, the keys of its records, the links and the times are not content. An erase does not remove them, so they must not have a personal value.
+
+Example: a library desk service keeps the stores of 3 synthetic readers. The operator puts the data directory and the log on an encrypted volume, and writes the archive of the write-ahead log to encrypted storage. The DSN has `sslmode=verify-full`. The service makes a key of 32 bytes for the exports of each reader, and keeps it in the secret store of the service, not in the database.
+
+### The cleanup after an erase
+
 An erase removes the content of a key from the live rows (USR-ERS-3). It does not reach these copies (USR-ERS-9), and the operator has the duty to limit their age:
 
 - **Each earlier backup, each archive of the write-ahead log and each replica that is late.** They keep the content for as long as they exist. Set a maximum age that agrees with the deletion policy of the application.
-- **Storage that PostgreSQL did not use again.** An erase makes new row versions. The old versions stay in the files of the tables until a vacuum removes them, and their bytes can stay until PostgreSQL uses the space again. `VACUUM FULL` writes the tables again with no old version, and it stops each access to them while it runs. The deleted files can still be on the disk. Encryption of the disk is the protection for these bytes.
+- **Storage that PostgreSQL did not use again.** An erase makes new row versions. The old versions stay in the files of the tables until a vacuum removes them, and their bytes can stay until PostgreSQL uses the space again. The command below writes the tables again with no old version. The deleted files can still be on the disk. Encryption of the disk is the protection for these bytes.
 - **The log of the PostgreSQL server.** With settings such as `log_statement` and `log_min_duration_statement`, the log can contain the parameters of a statement, and thus the values of a user. Set `log_parameter_max_length` to 0, or give the log the same maximum age.
 
-The store cannot see when these bytes are gone, so it leaves this cleanup to the operator (USR-SEA-10). Thus the field `cleanup` of `user_info`, `user_commit` and `user_restore` is `pending` after the first erase of a store, and it stays `pending`, also after a vacuum. Keep your own record of each cleanup. `VACUUM FULL` does not reach the write-ahead log, its archives, the replicas that are late and the backups. The maximum age that you set for them is the limit there.
+The store cannot see when these bytes are gone, so it leaves this cleanup to the operator (USR-SEA-10). Thus the field `cleanup` of `user_info`, `user_commit` and `user_restore` is `pending` after the first erase of a store, and it stays `pending`, also after a vacuum. Keep the report of the command as your record of each cleanup. The command does not reach the write-ahead log, its archives, the replicas that are late and the backups. The maximum age that you set for them is the limit there.
+
+Run the command `aavanam-user-cleanup` at an interval that agrees with the deletion policy. Build it in the folder `backend`:
+
+```sh
+go build -o aavanam-user-cleanup ./cmd/aavanam-user-cleanup
+AAVANAM_PG_DSN='postgres://...' ./aavanam-user-cleanup --rewrite-tables
+```
+
+CAUTION: The command stops each access to a table while it writes the table. Run it at a time with low use. The disk needs free space for a second copy of the largest table with its indexes.
+
+The command does `VACUUM FULL` on each table of the schema `aavanam_user` but `schema_migrations`. It does not do this to a knowledge store in the same database. The role must be the owner of the tables. `--lock-wait` is the maximum wait for the lock of one table, and the default is `10s`. Other calls wait behind the command during this time. The report looks like this:
+
+```json
+{
+  "format": "aavanam/user-cleanup/v1",
+  "complete": true,
+  "started": "2027-01-02T02:00:00.1Z",
+  "ended": "2027-01-02T02:00:04.9Z",
+  "tables": [
+    {"name": "revisions", "old_row_versions": 0},
+    {"name": "requests", "old_row_versions": 0},
+    {"name": "erases", "old_row_versions": 0},
+    {"name": "stores", "old_row_versions": 0}
+  ],
+  "not_reached": ["the write-ahead log and its archives", "..."]
+}
+```
+
+- `complete` is `true` if the files of the tables have no old row version of an erase from before `started`. The exit status is then 0. An erase after `started` needs the next run.
+- If `complete` is `false`, the exit status is 1. An old transaction, a prepared transaction or a replication slot can keep old row versions, and `old_row_versions` gives their number. A stop or a lock that is not free also gives this result, with the tables that are done. The stores stay correct. End the cause, then run the command again.
+- If the command did not start, the exit status is 2, and there is no report.
+
+### After a restore of user stores
 
 After a restore of a database that has user stores, do these steps before an application uses it:
 
