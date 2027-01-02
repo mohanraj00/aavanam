@@ -98,6 +98,27 @@ class Form:
                     raise Refusal('field_type')
 
 
+def below(least: int):
+    return lambda value: at_least(least)(value) and value <= 2 ** 53 - 2  # a restore adds 1 (USR-BAK-6)
+
+
+def nested(form: Form, null: bool = False):
+    """The check of a value that is an object of a form, or null."""
+    def check(value) -> bool:
+        if value is None or not isinstance(value, dict):
+            return null and value is None
+        try:
+            form.check(value)
+        except Refusal:
+            return False
+        return True
+    return check
+
+
+def sized(count: int):
+    return lambda value: data(value) and len(base64.b64decode(value)) == count
+
+
 def texts(least: int = 0, values=None):
     def check(value) -> bool:
         return (isinstance(value, list) and len(value) >= least and all(text(x) and (values is None or x in values) for x in value)
@@ -106,6 +127,8 @@ def texts(least: int = 0, values=None):
 
 
 SOURCES = Many(Form(key=text, revision=at_least(1)), Form(request=text), once=True)
+GENERATION = nested(Form(number=below(1), id=text))
+ERASE = {'key': text, 'revision': at_least(1), 'sequence': below(1), 'generation': GENERATION}
 LIMIT = {'limit': at_least(1)}
 STATES = ('open', 'committed', 'acknowledged', 'erased')
 FORMS = {
@@ -122,9 +145,11 @@ FORMS = {
     'user_request': Form({'request': text, 'number': at_least(1)}),
     'user_requests': Form({'states': texts(1, STATES), 'after': at_least(0), **LIMIT}),
     'user_erases': Form({'after': at_least(0), **LIMIT}),
+    'user_export': Form({'file_id': sized(16)}, key=sized(32)),
+    'user_restore': Form(key=sized(32), file=data, expected_store_id=text, erase_list=Many(Form(store_id=text, **ERASE)), newest_generation=below(0)),
 }
 OF_WRITER = {'user_acquire', 'user_release', 'user_commit', 'user_ack'}  # the operations of the writer role (USR-WRT-5)
-WRITES = OF_WRITER | {'user_intent'}
+WRITES = OF_WRITER | {'user_intent', 'user_restore'}
 
 
 def encoded(value: bytes) -> str:
@@ -256,13 +281,13 @@ class UserStore:
                     'operation_profile': PROFILE, 'context': None, 'items': []}
         with self.mutex:
             facts = {'store_id': None, 'generation': None, 'sequence': None}
-            if operation in ('user_info', 'user_commit'):
+            if operation in ('user_info', 'user_commit', 'user_restore'):
                 facts['cleanup'] = None
             try:
                 self.db.execute('BEGIN IMMEDIATE' if operation in WRITES else 'BEGIN')
                 try:
                     self.content.sync()
-                    if operation in OF_WRITER or operation == 'user_intent' and isinstance(request, dict) and 'grant' in request:
+                    if operation in OF_WRITER or operation == 'user_restore' or operation == 'user_intent' and isinstance(request, dict) and 'grant' in request:
                         self.end_life()
                     self.db.execute('SAVEPOINT change')
                     out = self.answer(operation, request)
@@ -438,6 +463,18 @@ class UserStore:
         while 0 < limit < len(items) and items[limit]['sequence'] == items[limit - 1]['sequence']:
             limit += 1  # the full last sequence (USR-ERS-8)
         return self.done(items[:limit], bounded=len(items) > limit)
+
+    # The backup
+
+    def user_export(self, request: dict) -> dict:
+        from . import _user_backup  # it uses the forms of this module
+        return self.done([_user_backup.export(self, request)])
+
+    def user_restore(self, request: dict) -> dict:
+        from . import _user_backup
+        _user_backup.restore(self, request)
+        return self.done([{'request': r, 'number': n} for r, n in
+                          self.db.execute("SELECT request, number FROM requests WHERE state = 'open' ORDER BY number")])
 
     # Writes
 

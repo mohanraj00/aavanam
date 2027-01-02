@@ -1,0 +1,82 @@
+{
+  "format": "aavanam-vector/v1",
+  "title": "An export needs no writer role and gives the values of a restored store",
+  "clauses": [
+    "USR-BAK-14",
+    "USR-PRF-5"
+  ],
+  "provenance": {
+    "type": "spec",
+    "note": "Derived from the cited clauses. The Python package cryptography made the file from a fixed body (conformance/README.md)."
+  },
+  "profile": "aavanam/user-store/v1",
+  "steps": [
+    {
+      "operation": "user_restore",
+      "request": {
+        "key": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+        "file": "YWF2YW5hbS11c2VyLWJhY2t1cC92MaChoqOkpaanqKmqq6ytrq9vaHCYV4Si4k+uasdBoH9vLDLLT69ei2ytEV8zV8//GSHmxbhnsabJWPwQEzJgERyoCRuh8rFLLMuEpmXKPOy8mdn5qm2vCzvi9/wBUDhf+aXnXurkjIxQ5ZRfZ6vbCdrlx5XXaNqw1Hevl1mwcd6lDCWe4MReoBGFshU6R4k6HfDRSvLpR4IiAjr/CuyInPTH2o/9i/7tue1fp+ndTZZYhA+v8uiAerhl1tL9+oTMXA3i827KAas4hq0i5fG6dtwQ4+beq/k5LxEPIju2QaB3Z5uwYkK5eOaZomN9/tLkVp8+Sp+NL+j6im0uXFM4PhGh1qFRYvFpp74ZtmJ7oc73YsvxackBIuuT5gFOk9iIoRa0A4ms4TTo8ZR+xMH0GfxDi6majG2z/fJasJhPvnrPfufx+cMO0V2SxYTQ0Uweggvy79HJrx08vq0yRBiPeZLfUElBNdPyNtSG2/1/+72j80j0ALT8gIikEzDbjm2aUn/vxTxwBzcXA1FFeC3ZdVmKKRDNk+433MYozuaIrCyMymlY8YK3fvR7roiBOkCqwBy+lZzSQ5hH05kBiXajtPcChqgb+k+hMPAFeHUVIarZh6ZtRB35QAr5/hBakrRByc2nTTpTqd3EEzUfO0Cry/68CVwPZGB9Qal0Ee/8vay4+2vFmGY2zjzkvTAeF3K9mBo547XB0zHvsd8dpcBcT9Ertu8pz8MUd8Tv3FOKp5bOzynM0QxpC8dHlE+RtaABI3tXII+eD3Ams3VC9gtMOs+W01rrogQs+/sWKBxPeMEyo2VZxNas+8FfEIgdsGH6juFPTadvIEzu/wDTCpHyqlDhWOuHFcVIUgXzR+VOpp3i459AtTSWHSwZcdzlk0wOKYiWKqdlpYKwuus5XmTnMRILiSUU7cYAWsrtQb/y8HrEkopCzUkxFgC1eAIaxySLW2eWuO+1KyQl/3/ReB0LSVLmgls2+YHPI2EBUnc1oC6exk90qJ7XZRLv+a+8xRXDr1mq5NV54lFP7uR7mJMOlsnlEOyYhICEo+MCQdiD3WfdXY3narH2m5ayLgzyv9A+YbpLnoZJS4yYXvTUfkz8s/3JWlmiknyyuQslmweC3BdUXG5L/8uLM0eQraZtCJQTIjUtqR4zZOe7gneED++ffNCVp1TPf26kotXT4WX9tQtKOsi3MU0DQD1BZqitdIHxic40gnrAhHK/vDQW9Z6cmiyc2Du8yjHdVubYPx/pdEHsTGUBi8Rp6sQ+K81P12vEIoCCUaYS/Ohh7E1Ymk4F+GUHtktWNNE601Y40LlCIEMAjzXwzSUIhmsLb6Up75JdhbmxZJO+BD+ZLhOvOUAIDI3uHwEeiHhZgbuuCJVcVLkpOJsUxAfpC6H+ExFfDnA2aK+J8WyebLRvEhpOiEqDd49Ws3znvJMZ71R89W4/Z8CVF2ny6peTXHsFl6cUq0OhnKbXRFv0SxMfeP505wMOTAsHQNGNl2KRSSC+7gkUNVuEX+oRAwiDh11IFPv80ABsOPQcrFlOFODJeQxGQsRDdTDY3wnGm7IUOCaTfXt8JoynbdLa+uoXVE1VSQYdJHp2NrB5Tu4XzmZyp115xt/jMj50+Hgz6vk2mowJAOJOlb24t0/ovBaQq3kfCQEXjR+PP0mKPHydEG1JQSV+Bk+kVPWVbG1pVVSUGq+O",
+        "expected_store_id": "store-a",
+        "erase_list": [],
+        "newest_generation": 0
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "request": "req-4",
+              "number": 2
+            }
+          }
+        ],
+        "fields": {
+          "store_id": "store-a",
+          "generation": {
+            "number": 2,
+            "id": {
+              "$user": "generation_id"
+            }
+          },
+          "sequence": 6
+        }
+      },
+      "store": "user"
+    },
+    {
+      "operation": "user_export",
+      "request": {
+        "key": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+        "file_id": "sLGys7S1tre4ubq7vL2+vw=="
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "file_id": "sLGys7S1tre4ubq7vL2+vw=="
+            }
+          }
+        ],
+        "fields": {
+          "store_id": "store-a",
+          "sequence": 6,
+          "generation": {
+            "number": 2,
+            "id": {
+              "$user": "generation_id"
+            }
+          }
+        },
+        "store_unchanged": true
+      },
+      "store": "user"
+    }
+  ]
+}

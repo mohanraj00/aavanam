@@ -313,7 +313,7 @@ Deprecation: as for the base profile, in the clauses of the profile document.
 
 ## The user store profile
 
-Status: experimental. Identity: `aavanam/user-store/v1` (document 28), at minor version 0.
+Status: experimental. Identity: `aavanam/user-store/v1` (document 28), at minor version 1.
 
 A store declares the profile in place of the base profile, so it changes no store of the base profile (USR-PRF-1). A 1.x release can change each part of the profile, also in a way that is not compatible. The CHANGELOG then names the change. The stored forms of `aavanam.user.UserStore`, of `reference/userstore`, of the browser module and of `backend/userpg` have no migration rule: a later release can refuse a file or a database of an earlier release. An application must not keep the only copy of its data in such a store.
 
@@ -328,11 +328,17 @@ What the sealed form stops: a person who has only the files cannot read the type
 - A person who can write to the files can remove a link. An erase then does not select the content behind this link.
 - A person who has the key, or who can read the memory of the process, can read the content.
 - If an application uses one key for two stores, a person who can write to the files can put the file of one store in the place of the other. The store then opens and gives the content of the wrong store. Use a different key for each store (USR-SEA-3): the open then gives `KeyRefused`.
-- After a change of the key, a person who has the earlier key and an earlier copy can open the content, also content that the store seals later. In that case, restore the content into a new store. This version has no public restore (#321).
+- After a change of the key, a person who has the earlier key and an earlier copy can open the content, also content that the store seals later. In that case, restore a backup into a new store with a new key (USR-BAK-14).
 
 The Python reference has a small AES-256-GCM, because the Python standard library has none. It is for the conformance vectors only. Do not use it for real data: its time depends on the key and on the content.
 
-A user store has no backup in this version. Document 28 gives the body of a backup and the rules of a restore (USR-BAK-1), and the Python reference and `backend/core/user` have them as internal functions. The fixed bodies of `conformance/user-backup/` check the two. The operations need the cipher of the backup file (#321). The limit of 256 MiB for a body (USR-BAK-4) has no measurement yet.
+Minor version 1 adds the operations `user_export` and `user_restore` (USR-BAK-14), the sealed form and the field `cleanup`. A store at minor version 0 gives `unsupported` with `unsupported_operation` for the two operations. The Python reference, `reference/userstore`, `backend/userpg` and the storage in memory have them. The browser module does not have them and gives `unsupported_operation` (USR-BAK-1).
+
+The cipher of the backup file (USR-BAK-12) has standard parts, but it is not a standard mode. No person with knowledge of cryptography outside this project examined the construction. A review by such a person is necessary before an application uses it for real data. The fixed files of `conformance/user-backup/files.json` come from a different tool, and the Python reference and `backend/core/user` give the same bytes. The cipher of the Python reference is for the conformance vectors only. These limits apply:
+
+- An export and a restore keep the full body in memory. In one test of the Go device module, with a body of 255 MB, an export had a peak of 1.5 GB of memory and a restore had a peak of 2.6 GB. Thus the limit of USR-BAK-4 is not a size that each device can use. An application for a telephone keeps its store much smaller and does its own test. [The design note](design/user-store-encryption.md#measurements) gives the numbers.
+- A person with no key can see the format and the size of a file (USR-BAK-11).
+- A backup does not show that it is the newest one (USR-BAK-15).
 
 ## The Go module APIs, the server flags and the environment variables
 

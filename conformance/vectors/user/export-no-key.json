@@ -1,0 +1,29 @@
+{
+  "format": "aavanam-vector/v1",
+  "title": "An export with no key gives a refusal",
+  "clauses": [
+    "USR-BAK-14",
+    "USR-PRF-7"
+  ],
+  "provenance": {
+    "type": "spec",
+    "note": "Derived from the cited clauses."
+  },
+  "profile": "aavanam/user-store/v1",
+  "steps": [
+    {
+      "operation": "user_export",
+      "request": {},
+      "expect": {
+        "status": "failed",
+        "reasons": [
+          "field_count"
+        ],
+        "items": [],
+        "store_unchanged": true
+      },
+      "store": "user"
+    }
+  ],
+  "pair": "user/export-ok"
+}

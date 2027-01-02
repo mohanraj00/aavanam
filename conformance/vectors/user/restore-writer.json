@@ -1,0 +1,50 @@
+{
+  "format": "aavanam-vector/v1",
+  "title": "A restore into a store with a writer gives a refusal before the check of the file",
+  "clauses": [
+    "USR-BAK-7"
+  ],
+  "provenance": {
+    "type": "spec",
+    "note": "Derived from the cited clauses."
+  },
+  "profile": "aavanam/user-store/v1",
+  "steps": [
+    {
+      "operation": "user_acquire",
+      "request": {
+        "life": 60
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [],
+        "fields": {
+          "sequence": 0
+        }
+      },
+      "store": "user",
+      "as_grant": "g"
+    },
+    {
+      "operation": "user_restore",
+      "request": {
+        "key": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+        "file": "",
+        "expected_store_id": "store-a",
+        "erase_list": [],
+        "newest_generation": 0
+      },
+      "expect": {
+        "status": "incompatible",
+        "reasons": [
+          "store_not_empty"
+        ],
+        "items": [],
+        "store_unchanged": true
+      },
+      "store": "user"
+    }
+  ],
+  "pair": "user/restore-ok"
+}

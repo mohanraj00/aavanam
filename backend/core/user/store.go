@@ -45,11 +45,12 @@ type handler func(c *call) result
 
 var reads = map[string]handler{
 	"user_info": info, "user_get": get, "user_list": listKeys, "user_request": request, "user_requests": requests,
-	"user_erases": erases,
+	"user_erases": erases, "user_export": func(c *call) result { return export(c, bodyLimit) },
 }
 
 var writes = map[string]handler{
 	"user_acquire": acquire, "user_release": release, "user_intent": intent, "user_commit": commit, "user_ack": ack,
+	"user_restore": func(c *call) result { return restore(c, bodyLimit) },
 }
 
 // RandomID returns 128 random bits, for a store ID, the ID of a generation and a grant (USR-ID-1, USR-ID-2, USR-WRT-1).
@@ -118,7 +119,9 @@ func (s *Store) Call(ctx context.Context, operation jsontext.Value, requestText 
 }
 
 // cleans tells if the result of an operation has the field `cleanup` (USR-SEA-7).
-func cleans(name string) bool { return name == "user_info" || name == "user_commit" }
+func cleans(name string) bool {
+	return name == "user_info" || name == "user_commit" || name == "user_restore"
+}
 
 // guard runs f and returns the failure of a storage fault or of a defect (STS-MAL-1).
 func (s *Store) guard(f func()) (failure *envelope.Failure) {

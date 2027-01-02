@@ -1,0 +1,151 @@
+{
+  "format": "aavanam-vector/v1",
+  "title": "Two states with one key and one file ID give two files, and each one restores its state",
+  "clauses": [
+    "USR-BAK-12"
+  ],
+  "provenance": {
+    "type": "spec",
+    "note": "Derived from the cited clauses. The Python package cryptography made the file from a fixed body (conformance/README.md)."
+  },
+  "profile": "aavanam/user-store/v1",
+  "steps": [
+    {
+      "operation": "user_restore",
+      "request": {
+        "key": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+        "file": "YWF2YW5hbS11c2VyLWJhY2t1cC92MaChoqOkpaanqKmqq6ytrq9vaHCYV4Si4k+uasdBoH9vLDLLT69ei2ytEV8zV8//GSHmxbhnsabJWPwQEzJgERyoCRuh8rFLLMuEpmXKPOy8mdn5qm2vCzvi9/wBUDhf+aXnXurkjIxQ5ZRfZ6vbCdrlx5XXaNqw1Hevl1mwcd6lDCWe4MReoBGFshU6R4k6HfDRSvLpR4IiAjr/CuyInPTH2o/9i/7tue1fp+ndTZZYhA+v8uiAerhl1tL9+oTMXA3i827KAas4hq0i5fG6dtwQ4+beq/k5LxEPIju2QaB3Z5uwYkK5eOaZomN9/tLkVp8+Sp+NL+j6im0uXFM4PhGh1qFRYvFpp74ZtmJ7oc73YsvxackBIuuT5gFOk9iIoRa0A4ms4TTo8ZR+xMH0GfxDi6majG2z/fJasJhPvnrPfufx+cMO0V2SxYTQ0Uweggvy79HJrx08vq0yRBiPeZLfUElBNdPyNtSG2/1/+72j80j0ALT8gIikEzDbjm2aUn/vxTxwBzcXA1FFeC3ZdVmKKRDNk+433MYozuaIrCyMymlY8YK3fvR7roiBOkCqwBy+lZzSQ5hH05kBiXajtPcChqgb+k+hMPAFeHUVIarZh6ZtRB35QAr5/hBakrRByc2nTTpTqd3EEzUfO0Cry/68CVwPZGB9Qal0Ee/8vay4+2vFmGY2zjzkvTAeF3K9mBo547XB0zHvsd8dpcBcT9Ertu8pz8MUd8Tv3FOKp5bOzynM0QxpC8dHlE+RtaABI3tXII+eD3Ams3VC9gtMOs+W01rrogQs+/sWKBxPeMEyo2VZxNas+8FfEIgdsGH6juFPTadvIEzu/wDTCpHyqlDhWOuHFcVIUgXzR+VOpp3i459AtTSWHSwZcdzlk0wOKYiWKqdlpYKwuus5XmTnMRILiSUU7cYAWsrtQb/y8HrEkopCzUkxFgC1eAIaxySLW2eWuO+1KyQl/3/ReB0LSVLmgls2+YHPI2EBUnc1oC6exk90qJ7XZRLv+a+8xRXDr1mq5NV54lFP7uR7mJMOlsnlEOyYhICEo+MCQdiD3WfdXY3narH2m5ayLgzyv9A+YbpLnoZJS4yYXvTUfkz8s/3JWlmiknyyuQslmweC3BdUXG5L/8uLM0eQraZtCJQTIjUtqR4zZOe7gneED++ffNCVp1TPf26kotXT4WX9tQtKOsi3MU0DQD1BZqitdIHxic40gnrAhHK/vDQW9Z6cmiyc2Du8yjHdVubYPx/pdEHsTGUBi8Rp6sQ+K81P12vEIoCCUaYS/Ohh7E1Ymk4F+GUHtktWNNE601Y40LlCIEMAjzXwzSUIhmsLb6Up75JdhbmxZJO+BD+ZLhOvOUAIDI3uHwEeiHhZgbuuCJVcVLkpOJsUxAfpC6H+ExFfDnA2aK+J8WyebLRvEhpOiEqDd49Ws3znvJMZ71R89W4/Z8CVF2ny6peTXHsFl6cUq0OhnKbXRFv0SxMfeP505wMOTAsHQNGNl2KRSSC+7gkUNVuEX+oRAwiDh11IFPv80ABsOPQcrFlOFODJeQxGQsRDdTDY3wnGm7IUOCaTfXt8JoynbdLa+uoXVE1VSQYdJHp2NrB5Tu4XzmZyp115xt/jMj50+Hgz6vk2mowJAOJOlb24t0/ovBaQq3kfCQEXjR+PP0mKPHydEG1JQSV+Bk+kVPWVbG1pVVSUGq+O",
+        "expected_store_id": "store-a",
+        "erase_list": [],
+        "newest_generation": 0
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "request": "req-4",
+              "number": 2
+            }
+          }
+        ],
+        "fields": {
+          "store_id": "store-a",
+          "generation": {
+            "number": 2,
+            "id": {
+              "$user": "generation_id"
+            }
+          },
+          "sequence": 6
+        }
+      },
+      "store": "user"
+    },
+    {
+      "operation": "user_get",
+      "request": {
+        "reads": [
+          {
+            "key": "home-branch"
+          },
+          {
+            "key": "summary"
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "key": "home-branch",
+              "revision": 1,
+              "state": "live",
+              "value": {
+                "$text": "north"
+              }
+            }
+          },
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "key": "summary",
+              "revision": 1,
+              "state": "live",
+              "value": {
+                "$text": "collect at north"
+              }
+            }
+          }
+        ],
+        "store_unchanged": true
+      },
+      "store": "user"
+    },
+    {
+      "operation": "user_restore",
+      "request": {
+        "key": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+        "file": "YWF2YW5hbS11c2VyLWJhY2t1cC92MaChoqOkpaanqKmqq6ytrq/lSfDifT9r/QYMvjTWE+stiGA7phrKitDL+xMf2+8Tyq+DsO3B4Z+OC+cofDd86AHIvAc4/mBAHBM28iVxh4oAEsnnXyD7SZkZuvzJhIrbTdVafhJqJXIbmtvnqmcAAl37fJ/CBCbpyU1BO753XVtC5aPLIy3EdudHwJ8HegyFYbZq/G4hXtheoLljFHWD7os/+O9U6wcSFoJq5g8dpV0/Jgw1W6MGR7Lg54ZfE37EgpbRxZxUr/BDSkBe08OLc5zxM+g1KxbRuvZjBIxDF0fQA07ADwDKCSsl5yY4jHqJKoyNhjoAZU/FQrpIrmUV+j8Nre0xpoW3CK4/MgrpUleBLW2FyODXteYdXe5orN5v65lUiei6PaG68CQrPRslxFT2YHEkPNJ1gDGdnNUWOScvdMzJ9HX+abbu7uF6IBd9W0nsQc2HqnDAYTDGeDntuQr3t3B9s534q3n/nP725N3HfAo3lnFPD/SzBuRM1KmQFuvsDGS5uDg2iwkB4peGQiFSjYw99wQNFc+RBn8Mikgpfa3rASbnRWDinLGlKPjTiVR/jTO2o3j8u4ycuK1n0aGSjv504NSMHKK1pARKqsP8nDPzKvIhgeG8M6mFvgQf8i+3g504jHIaPlICu6Worbh2/hVKw8l6E4bEwflcn1lX/iq0Dr3H3Evz5cWKX+hsTl5Y9jB7h9cXJUpOzvd1VdsRTrA3i3/QeOGArBXWpTzBupg6rx2XzmaFUUYUx9QUOF5SAHhvTUN2bquHVPmYZnOGjMia1dRmQMiNHn00DX6kB7birQLpHGQGNVen112slL9j6fgyzjOGxyG5yU2UZmlVlQA5/CGLmBY8wn+A25M5hgzGigD3Cx3II0nY8KZYNAGeh9RBTodandYF1Kq/crczYmxeRpHoKpcTipKaaruv8q3JYg4dY5rYxggvtdHC+g4OHkzWmnrEGx8bT0kxdMbg5z82up576+QNJ5Vw29+v0+64HeONvjfL5B/es2jE2tg3HPjC5KGDMnNcT9KXNFaMLFXMh3ElSglpdvcUMuiH4loAkVuaNm96XgbD/F0IabSqLWO9/oezm8wNzoFA5J6X6+qqfe//KYq4RnESDRJUMqnirBz4vjJBPsqprx8zKacLadPYPAfRNOsS+fdXD4B2DDz5LCkBY6EbzlPUPcGY1qrdXgYO0UL+eseMBDxhaCv8zOBsjmE2eE/1Fh7ssAKMG56i0vphhuwW90wRMBtFR3jeVHv9B0hJAhf9kJbfNLJ7KH7A7x35JpZ7K+8KxQhDuEAbHNx1hPVPmGA3zY95+qv6vaEitbvKntww2l0l2gP8WzrQ7glOritmeHf0IyPGJvT7j5Tm0ecDcTyPKby4/n/IKe/AtQ535ncRYXZ/5n24OIREx5EDHoevtn1TfbRKQwAOnUANL02nFBKC7aksjm2UH13GbkPOvr1JZ8WLIl/RAInCz+M3mVHHG6QwFX9K3aAGRm/S8dShCwIEWpuUZ3IJ8l5jlXnSHggixPqGVIdWs4W349Ye5tMfdap3rO0KEPkJb1m1SZ2w1W7pRq+Zp3cJ62ZfyVGg5/h5GaQu9b7JFxtfVLfQ3KGZxMsEiCkOr0knzWYyBHCzM1nzol4ma4kGrsYEf1o+QKEAiJn1F3LwIWtxQiu7BtBM4s1nxgOkDG5to6ir4V0oO90lGcIiKkKP3j3fjLXNeLiJzXxUXufBKjWYeLE6vJykJiMZNNabBvcm48DOkdqogc22xU6gbWYH5RDItYbn5eMPiYRyBETG7mscF2K3KAAyzy5h6Fl8UW6EObVTn3oiv88sKYMmmcgCJzSuoGpGCJj+NKB3O6plVFUqtRCo0FZXAvGIh6LMDOtRZOZ/tmedFHokpj4kVIUaealEVoWTdFwQlWPDn//2",
+        "expected_store_id": "store-a",
+        "erase_list": [],
+        "newest_generation": 0
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [],
+        "fields": {
+          "store_id": "store-a",
+          "generation": {
+            "number": 2,
+            "id": {
+              "$user": "generation_id"
+            }
+          },
+          "sequence": 6
+        }
+      },
+      "store": "user",
+      "fresh_store": true
+    },
+    {
+      "operation": "user_get",
+      "request": {
+        "reads": [
+          {
+            "key": "note"
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "key": "note",
+              "revision": 3,
+              "state": "live",
+              "value": {
+                "$text": "c"
+              }
+            }
+          }
+        ],
+        "store_unchanged": true
+      },
+      "store": "user"
+    }
+  ]
+}

@@ -1,0 +1,110 @@
+{
+  "format": "aavanam-vector/v1",
+  "title": "A later revision of an erased key stays, and the earlier revision is erased",
+  "clauses": [
+    "USR-BAK-8"
+  ],
+  "provenance": {
+    "type": "spec",
+    "note": "Derived from the cited clauses. The Python package cryptography made the file from a fixed body (conformance/README.md)."
+  },
+  "profile": "aavanam/user-store/v1",
+  "steps": [
+    {
+      "operation": "user_restore",
+      "request": {
+        "key": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+        "file": "YWF2YW5hbS11c2VyLWJhY2t1cC92MaChoqOkpaanqKmqq6ytrq/lSfDifT9r/QYMvjTWE+stiGA7phrKitDL+xMf2+8Tyq+DsO3B4Z+OC+cofDd86AHIvAc4/mBAHBM28iVxh4oAEsnnXyD7SZkZuvzJhIrbTdVafhJqJXIbmtvnqmcAAl37fJ/CBCbpyU1BO753XVtC5aPLIy3EdudHwJ8HegyFYbZq/G4hXtheoLljFHWD7os/+O9U6wcSFoJq5g8dpV0/Jgw1W6MGR7Lg54ZfE37EgpbRxZxUr/BDSkBe08OLc5zxM+g1KxbRuvZjBIxDF0fQA07ADwDKCSsl5yY4jHqJKoyNhjoAZU/FQrpIrmUV+j8Nre0xpoW3CK4/MgrpUleBLW2FyODXteYdXe5orN5v65lUiei6PaG68CQrPRslxFT2YHEkPNJ1gDGdnNUWOScvdMzJ9HX+abbu7uF6IBd9W0nsQc2HqnDAYTDGeDntuQr3t3B9s534q3n/nP725N3HfAo3lnFPD/SzBuRM1KmQFuvsDGS5uDg2iwkB4peGQiFSjYw99wQNFc+RBn8Mikgpfa3rASbnRWDinLGlKPjTiVR/jTO2o3j8u4ycuK1n0aGSjv504NSMHKK1pARKqsP8nDPzKvIhgeG8M6mFvgQf8i+3g504jHIaPlICu6Worbh2/hVKw8l6E4bEwflcn1lX/iq0Dr3H3Evz5cWKX+hsTl5Y9jB7h9cXJUpOzvd1VdsRTrA3i3/QeOGArBXWpTzBupg6rx2XzmaFUUYUx9QUOF5SAHhvTUN2bquHVPmYZnOGjMia1dRmQMiNHn00DX6kB7birQLpHGQGNVen112slL9j6fgyzjOGxyG5yU2UZmlVlQA5/CGLmBY8wn+A25M5hgzGigD3Cx3II0nY8KZYNAGeh9RBTodandYF1Kq/crczYmxeRpHoKpcTipKaaruv8q3JYg4dY5rYxggvtdHC+g4OHkzWmnrEGx8bT0kxdMbg5z82up576+QNJ5Vw29+v0+64HeONvjfL5B/es2jE2tg3HPjC5KGDMnNcT9KXNFaMLFXMh3ElSglpdvcUMuiH4loAkVuaNm96XgbD/F0IabSqLWO9/oezm8wNzoFA5J6X6+qqfe//KYq4RnESDRJUMqnirBz4vjJBPsqprx8zKacLadPYPAfRNOsS+fdXD4B2DDz5LCkBY6EbzlPUPcGY1qrdXgYO0UL+eseMBDxhaCv8zOBsjmE2eE/1Fh7ssAKMG56i0vphhuwW90wRMBtFR3jeVHv9B0hJAhf9kJbfNLJ7KH7A7x35JpZ7K+8KxQhDuEAbHNx1hPVPmGA3zY95+qv6vaEitbvKntww2l0l2gP8WzrQ7glOritmeHf0IyPGJvT7j5Tm0ecDcTyPKby4/n/IKe/AtQ535ncRYXZ/5n24OIREx5EDHoevtn1TfbRKQwAOnUANL02nFBKC7aksjm2UH13GbkPOvr1JZ8WLIl/RAInCz+M3mVHHG6QwFX9K3aAGRm/S8dShCwIEWpuUZ3IJ8l5jlXnSHggixPqGVIdWs4W349Ye5tMfdap3rO0KEPkJb1m1SZ2w1W7pRq+Zp3cJ62ZfyVGg5/h5GaQu9b7JFxtfVLfQ3KGZxMsEiCkOr0knzWYyBHCzM1nzol4ma4kGrsYEf1o+QKEAiJn1F3LwIWtxQiu7BtBM4s1nxgOkDG5to6ir4V0oO90lGcIiKkKP3j3fjLXNeLiJzXxUXufBKjWYeLE6vJykJiMZNNabBvcm48DOkdqogc22xU6gbWYH5RDItYbn5eMPiYRyBETG7mscF2K3KAAyzy5h6Fl8UW6EObVTn3oiv88sKYMmmcgCJzSuoGpGCJj+NKB3O6plVFUqtRCo0FZXAvGIh6LMDOtRZOZ/tmedFHokpj4kVIUaealEVoWTdFwQlWPDn//2",
+        "expected_store_id": "store-a",
+        "erase_list": [
+          {
+            "store_id": "store-a",
+            "key": "note",
+            "revision": 1,
+            "sequence": 9,
+            "generation": {
+              "number": 1,
+              "id": "g1"
+            }
+          }
+        ],
+        "newest_generation": 7
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [],
+        "fields": {
+          "store_id": "store-a",
+          "generation": {
+            "number": 8,
+            "id": {
+              "$user": "generation_id"
+            }
+          },
+          "sequence": 10
+        }
+      },
+      "store": "user"
+    },
+    {
+      "operation": "user_get",
+      "request": {
+        "reads": [
+          {
+            "key": "note",
+            "revision": 2
+          }
+        ]
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "key": "note",
+              "revision": 2,
+              "state": "live",
+              "value": {
+                "$text": "b"
+              }
+            }
+          }
+        ],
+        "store_unchanged": true
+      },
+      "store": "user"
+    },
+    {
+      "operation": "user_get",
+      "request": {
+        "reads": [
+          {
+            "key": "note",
+            "revision": 1
+          }
+        ]
+      },
+      "expect": {
+        "status": "not_found",
+        "reasons": [
+          "record_erased"
+        ],
+        "items": [
+          {
+            "status": "not_found",
+            "reasons": [
+              "record_erased"
+            ]
+          }
+        ],
+        "store_unchanged": true
+      },
+      "store": "user"
+    }
+  ],
+  "pair": "user/restore-ok"
+}

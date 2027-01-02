@@ -340,7 +340,7 @@ func TestARequestThatIsNotJSON(t *testing.T) { // STS-MAL-1, USR-PRF-5
 func TestEachOperationOfTheBaseProfileIsRefused(t *testing.T) { // USR-PRF-4
 	_, f, s := create(t)
 	before := f.Fingerprint()
-	for _, operation := range append(ops.Operations(), "no_such_operation", "user_restore") {
+	for _, operation := range append(ops.Operations(), "no_such_operation") {
 		expected := "unsupported_role"
 		switch {
 		case ops.Reserved[operation] != "":

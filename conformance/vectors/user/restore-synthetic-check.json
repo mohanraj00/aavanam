@@ -1,0 +1,35 @@
+{
+  "format": "aavanam-vector/v1",
+  "title": "A file with a correct tag and a wrong value of S gives a refusal",
+  "clauses": [
+    "USR-BAK-7",
+    "USR-BAK-12"
+  ],
+  "provenance": {
+    "type": "spec",
+    "note": "Derived from the cited clauses. The Python package cryptography made the file from a fixed body (conformance/README.md)."
+  },
+  "profile": "aavanam/user-store/v1",
+  "steps": [
+    {
+      "operation": "user_restore",
+      "request": {
+        "key": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+        "file": "YWF2YW5hbS11c2VyLWJhY2t1cC92MaChoqOkpaanqKmqq6ytrq8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAJiQNeGeqOCImF+lTphYB3GegAZQH/s4F1PgWyWMglhziUApc+oeZXA4fifU/11dHfZll5oudzYA3QjH9bDBILa6EAWx4vuyt325UJbUGIzCHg2/k3vFRbLNJgB6M+HCrdUYofuEzIWTHYU56nm0CgXtVWsg73xB+v/WitARpJaCpPWmEVyTql81UYVYUANSxtwCPdiKSCQD8aEhIwWHls8n9frb3+hXjEvIWs0N4uNvZvSuT+E/qQQyXNfOYFBOTCyz/24sd6uqRreqq3rITFCiqNagyt+s5WguD+CrRLd0D0070xSxx4Ow5yqS6C5DMP5zuH99MPbR0aBwvXE6SbVsU3DswHbNmCgsAFriBjBhPlMUw40KvlipWa31gGhJAuEB7SuRD/ihel1YUO0aPKVBABZuyAe1gDa8flZVLbDANIfwUvWITEraWiKqs4WRJHjZ2NnSBNwvuwa3EQxkL2gcqDQXcQqZk9hDFmRKxrPQF2w9LQS2sTFNF8FrDieJkMRMD2HtuFWlrxLSORK8P+uNHGx5Yzost9kK/x4vENH8QnEWagFQbTsZXOMhJWxn1qInwHl+rAvI86UgVWtJcwgSHVUI+NCO7E9LC3FZRcJElsIX7KRerfGLvCiBRZtRMTk6dADZUb4DRB5zEibvUNpKjQWyuQgsZ4kfBG+XkqexN1ZpXx1UG9rkR/565wtLyDLkBM6N8atcqHY2R3CapVO04X8N9tkh3ofea0s2qzp2mD8AhDLNoHGeUmQHkgNr7lc25VdY92jn4nL+Qd34asf6NGZ3BmsaZDaQz89Ys6miXTIytQARh6+/TvDisubXlg+l3rWTcZDEtosEt53HLEfOXrLyGeQbfOYPb4fpwb3MOVm1YxMYH/OvR5IegVu69m472Ayat6KnjuieNSfbxb1kMW9m10rQS7n7h2fEEI0tActnhXO08HJph5+0A5vnFeS4f+86HvxORuhyTlsz2RQHW7/NMFm0MoCzhsnG8dD04zS/7Plz5D6afLrjtrdV4kNkuMl670T69qU1QVp7CgTD2RmYK5LJLCmAcLVffO4zzkIA5J230y8EXcmBRZ2O5j90cX1I+8oFLPscfDtvuCLHK9lvShQvcMKF/ze4bo6Aamnl+sqBIhPfBCCgHt58Rcv6PYzZVKkRYM04V6Xqr5pc56mEQ19IpRjQoEd4gy8Pi9XyhSj8aGX/D8JiB5xf8GVnxLzVZuPJ8Y349f381lQ2QxLqrEY4oU3/xpHUYONzjN4H3elQYDZ6/mVs9SCm9k20TfcZdPGIfPkvf65YMs6qrNGCRMSNY5QhFVdIaMQ+Lud8raNkGGo6m+hD3IEIPL5yDMttmwb25hq8jiyJtCgLVVFKRgJo7xetLLpRZtY9OOysGyagAKilXk4mBamQtzW61gyG675gh9uVameXurl4nf8jFBSRjTpB9xKbDIBfj5rlXCg5JaMnGDB44vsatzy2XovK8p/mKvxhWQE2gXF6O5ZtzIPXqT+k1TWtO6TUQOv1DZXGDLdMvWsvnurUycO+6mtoHvaw3f3gO8kFhZ3aczZXDwd45u7b9SULdWRP13gMMVFNt9jrMHzA9MnZ1oT5f2Vit8ykduGCSfVVUc7uSumy06n8mWLN",
+        "expected_store_id": "store-a",
+        "erase_list": [],
+        "newest_generation": 0
+      },
+      "expect": {
+        "status": "failed",
+        "reasons": [
+          "backup_refused"
+        ],
+        "items": [],
+        "store_unchanged": true
+      },
+      "store": "user"
+    }
+  ],
+  "pair": "user/restore-ok"
+}

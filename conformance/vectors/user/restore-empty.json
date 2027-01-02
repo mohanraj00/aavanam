@@ -1,0 +1,41 @@
+{
+  "format": "aavanam-vector/v1",
+  "title": "A restore of the backup of a new store gives no items",
+  "clauses": [
+    "USR-BAK-8",
+    "USR-BAK-14"
+  ],
+  "provenance": {
+    "type": "spec",
+    "note": "Derived from the cited clauses. The Python package cryptography made the file from a fixed body (conformance/README.md)."
+  },
+  "profile": "aavanam/user-store/v1",
+  "steps": [
+    {
+      "operation": "user_restore",
+      "request": {
+        "key": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+        "file": "YWF2YW5hbS11c2VyLWJhY2t1cC92MaChoqOkpaanqKmqq6ytrq++SigGVEUjkmB9f551wF1dJO8Q7uXPdX3tprY7tUDQLNmuO9FtZupW9JpUR6A9R+BLQjSBTYIuxVDuP9ETg/1NrBvPc0LFhpQzWYlqcvX8Yh0LqThhb0m78uWifbsGUUSQGv4lmln6nwD3BiOES0XPZ4JvihIxS3YrHQXaVu2DQ56L4PEhtZ7FLm1zX3TyrczB99wJ8x1T4LK0pSq7TVxD+Zwx5U06tDlPY/x9t+ujl4KW7J1UUmsuXgdits74DldNvIuMpC/UOWaXJNucjASjYpx2odo=",
+        "expected_store_id": "store-a",
+        "erase_list": [],
+        "newest_generation": 0
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [],
+        "fields": {
+          "store_id": "store-a",
+          "generation": {
+            "number": 2,
+            "id": {
+              "$user": "generation_id"
+            }
+          },
+          "sequence": 1
+        }
+      },
+      "store": "user"
+    }
+  ]
+}
