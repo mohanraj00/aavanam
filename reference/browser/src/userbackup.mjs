@@ -1,7 +1,7 @@
 // The backup file of a user store, the erase list and the restore (document 28, USR-BAK-1 to USR-BAK-15), with the HMAC,
 // the HKDF and the AES-256-GCM of Web Crypto. The body is in plain form, so this module gives it only to a test.
 
-import { canonical, decode, FormError, parse } from './jsontext.mjs';
+import { canonical, decode, FormError, isObject, parse } from './jsontext.mjs';
 import { Failure, fromB64, toB64 } from './common.mjs';
 import { cpCompare, has } from './descriptors.mjs';
 import { inOrder, joined, random, u32 } from './userseal.mjs';
@@ -140,6 +140,7 @@ function records(body) {
     demand(end >= 0);
     const bytes = body.subarray(at, end + 1);
     const record = parse(decode(bytes.subarray(0, -1)));
+    demand(isObject(record));
     check(record, form(record));
     const same = line(record);
     demand(same.length === bytes.length && same.every((b, n) => b === bytes[n]));
@@ -156,7 +157,7 @@ function records(body) {
       }
       return out;
     };
-    const either = (live, erased) => (r) => r && r.state === 'erased' ? erased : live;
+    const either = (live, erased) => (r) => r.state === 'erased' ? erased : live;
     const revisions = group(head.revisions, either(LIVE, ERASED));
     const requests = group(head.requests, either(REQUEST, ERASED_REQUEST));
     const erases = group(head.erases, () => [ERASE]);

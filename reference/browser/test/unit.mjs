@@ -1071,6 +1071,17 @@ for (const [title, body] of [['bytes that are not UTF-8', new Uint8Array([255, 1
   const store = await memoryStore();
   check(`a body with a fault: ${title}`, await refusedCode(store, restoreBody(store, body)) === 'backup_invalid');
 }
+{ // Each line is one object (USR-BAK-2)
+  const lines = fixedBody('before.jsonl').split(/(?<=\n)/);
+  for (let n = 0; n < lines.length; n += 1) {
+    const codes = [];
+    for (const value of ['null', 'true', '1', '"a"', '[]', '[null]']) {
+      const store = await memoryStore();
+      codes.push(await refusedCode(store, restoreBody(store, lines.with(n, `${value}\n`).join(''))));
+    }
+    check(`line ${n + 1} of a body is not an object`, codes.every((code) => code === 'backup_invalid'), codes.join());
+  }
+}
 for (const c of refusedInputs) {
   const store = await memoryStore();
   check(`inputs with a fault: ${c.title}`, await refusedCode(store, restoreBody(store, fixedBody('before.jsonl'), c.inputs)) === c.reason);
