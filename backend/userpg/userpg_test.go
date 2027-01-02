@@ -244,9 +244,16 @@ func TestAnEraseLeavesNoContentInARow(t *testing.T) { // USR-ERS-3
 	if count() != 0 {
 		t.Fatalf("%d rows have the value after the erase", count())
 	}
-	// PostgreSQL can keep the earlier row versions and its write-ahead log, so the store does not say `complete` (USR-SEA-7).
+	// PostgreSQL can keep the earlier row versions and its write-ahead log, so the store does not say `complete` (USR-SEA-10).
 	if got := call(t, s, "user_info", object{}); erased["cleanup"] != "pending" || got["cleanup"] != "pending" {
 		t.Fatalf("cleanup %v and %v after an erase", erased["cleanup"], got["cleanup"])
+	}
+	// A cleanup of the operator does not change the value.
+	if _, err := d.pool.Exec(ctx, `VACUUM aavanam_user.revisions, aavanam_user.requests`); err != nil {
+		t.Fatal(err)
+	}
+	if got := call(t, s, "user_info", object{}); got["cleanup"] != "pending" {
+		t.Fatalf("cleanup %v after a vacuum", got["cleanup"])
 	}
 }
 

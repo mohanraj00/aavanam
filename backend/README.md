@@ -126,7 +126,7 @@ result := store.Call(ctx, jsontext.S("user_info"), []byte(`{}`))
 - Each write transaction locks its store first. Thus one store has one serial order and one writer, also from different server processes. Two stores do not wait for each other.
 - A connection or a process that ends does not end a grant (USR-WRT-5). The role is free at `user_release` or at the end of its life. The life uses the clock of the process that makes the call, so keep the clocks of the servers in agreement.
 - After `storage_error` of a commit, the application does not know if the commit is in the database. Send the same commit again. If it is there, the result has `repeated` equal to `true` (USR-CMT-4).
-- After the first erase of a store, the field `cleanup` is `pending` and stays `pending`, because the files of PostgreSQL can keep the erased bytes (USR-SEA-7). The package does no vacuum. The content is not encrypted: the package has no sealed form.
+- After the first erase of a store, the field `cleanup` is `pending` and stays `pending`, because the files of PostgreSQL can keep the erased bytes. The package does no vacuum: the cleanup is a duty of the operator (USR-SEA-10). The content is not encrypted: the package has no sealed form.
 
 [The backup guide](../docs/how-to/back-up-and-restore.md#user-stores) gives the duties of the operator after an erase. `memstore.NewUser` gives a user store in memory for a test.
 
