@@ -813,9 +813,13 @@ def echo(vector: dict) -> list[dict]:
         if step.get('store') == runner.check_spec.USER_STORE:
             result.update(operation_profile=runner.check_spec.USER_PROFILE, context=None)
             if not runner.check_spec.user_refusal(op):
-                expander.user = {**expander.user, 'sequence': result.get('sequence', expander.user['sequence'])}
+                if op == 'user_restore' and e['status'] == 'ok':  # USR-BAK-8
+                    fields = e['fields']
+                    expander.user = {'store_id': fields['store_id'], 'generation': {'number': fields['generation']['number'], 'id': f'g-{n}'}}
+                    result = {k: v for k, v in result.items() if k != 'generation'} | {'sequence': fields['sequence']}
+                expander.user = {**expander.user, 'sequence': result.get('sequence', expander.user.get('sequence'))}
                 result.update(expander.user)
-                if op in ('user_info', 'user_commit'):
+                if op in ('user_info', 'user_commit', 'user_restore'):
                     result.setdefault('cleanup', 'complete')  # USR-SEA-7
             if 'as_grant' in step:
                 result['grant'] = expander.grants[step['as_grant']] = f'grant-{n}'
@@ -1914,6 +1918,18 @@ class UserStoreTest(unittest.TestCase):
                                ({'operation': 'user_commit', 'cleanup': 'done'}, 'USR-SEA-7')):
             found = runner.user_problems({**good, **change}, before)
             self.assertTrue(len(found) == 1 and clause in found[0], (change, found))
+
+    def test_a_restore_changes_the_store_and_its_generation(self):  # USR-BAK-8
+        before = {k: self.GOOD[k] for k in ('store_id', 'generation', 'sequence')}
+        good = {**self.GOOD, 'operation': 'user_restore', 'store_id': 'other', 'generation': {'number': 4, 'id': 'h'}, 'sequence': 9}
+        for last in (before, {}):
+            self.assertEqual(runner.user_problems(good, last), [])
+        for change, clause in (({'generation': {'number': 4, 'id': 'g'}}, 'USR-BAK-8'), ({'generation': {'number': 1, 'id': 'h'}}, 'USR-ID-2'),
+                               ({'store_id': ''}, 'USR-ID-1'), ({'sequence': None}, 'USR-ID-3'), ({'cleanup': None}, 'USR-SEA-7')):
+            found = runner.user_problems({**good, **change}, before)
+            self.assertTrue(len(found) == 1 and clause in found[0], (change, found))
+        self.assertTrue(runner.user_problems({**good, 'status': 'failed'}, before))  # a refusal changes nothing
+        self.assertTrue(runner.user_problems({**self.GOOD, 'generation': {'number': 2, 'id': 'g'}}, {}))  # a new store has the number 1
 
     def test_wrong_user_vectors_are_a_problem(self):
         ok = {'status': 'ok', 'reasons': []}

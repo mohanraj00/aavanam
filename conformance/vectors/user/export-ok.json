@@ -1,0 +1,40 @@
+{
+  "format": "aavanam-vector/v1",
+  "title": "An export with a file ID gives the file and changes nothing",
+  "clauses": [
+    "USR-BAK-1",
+    "USR-BAK-14"
+  ],
+  "provenance": {
+    "type": "spec",
+    "note": "Derived from the cited clauses."
+  },
+  "profile": "aavanam/user-store/v1",
+  "steps": [
+    {
+      "operation": "user_export",
+      "request": {
+        "key": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+        "file_id": "oKGio6SlpqeoqaqrrK2urw=="
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "file_id": "oKGio6SlpqeoqaqrrK2urw=="
+            }
+          }
+        ],
+        "fields": {
+          "sequence": 0
+        },
+        "store_unchanged": true
+      },
+      "store": "user"
+    }
+  ]
+}

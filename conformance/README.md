@@ -135,7 +135,7 @@ A reference is the digest of the canonical form of a descriptor (IDN-CAN-2). It 
 | `{"$repeat": v, "count": n}` | A list with the value `v`, `n` times. `v` can be a handle |
 | `{"$grant": "g"}` | The grant that the envelope of an `ok` `user_acquire` with `"as_grant": "g"` returned (USR-WRT-1) |
 | `{"$text": "s"}` | The base64 text of the UTF-8 bytes of the string `s` (USR-PRF-7) |
-| `{"$user": "generation"}` | The value of the envelope field with this name in the result of the user store. A vector cannot know a value that the store makes at random (USR-ID-2) |
+| `{"$user": "generation"}` | The value of the envelope field with this name in the result of the user store. The name `generation_id` gives only the ID of the generation, because a restore gives the number (USR-BAK-8). A vector cannot know a value that the store makes at random (USR-ID-2) |
 | `{"$bundle": "x", "fault": "withheld_size"}` | That bundle with the size of its root payload plus 1; the payload is withheld |
 | `{"$bundle": "x", "fault": "withheld_excerpt_range"}` | That bundle with the end of the last range of its root excerpt plus 1; the excerpt payload is withheld |
 | `{"$bundle": "x", "fault": "format"}` | That bundle with a different `format` |
@@ -287,12 +287,19 @@ Each vector has an `id`, `clauses`, `provenance`, `fact_index`, `fact`, `citatio
 
 ## The fixed bodies of a user store backup
 
-`user-backup/` has the bodies of a backup of a user store, one file for each state, and `cases.json` (USR-BAK-1 to USR-BAK-10). A person can read each body, and its bytes were written from the clauses and not from a run. The runner does not use this folder, because no operation gives or takes a body. `tests/test_user_backup.py` and the Go tests of `backend/core/user` read the files, so the two implementations agree on the bytes. In a body, `g1` and `store-a` are in the place of the random IDs of a new store, and `new` is in the place of the ID of the new generation. `cases.json` has four groups:
+`user-backup/` has the bodies of a backup of a user store, one file for each state, and `cases.json` (USR-BAK-2 to USR-BAK-10). A person can read each body, and its bytes were written from the clauses and not from a run. The runner does not use this folder, because no operation gives or takes a body in plain form. `tests/test_user_backup.py` and the Go tests of `backend/core/user` read the files, so the two implementations agree on the bytes. In a body, `g1` and `store-a` are in the place of the random IDs of a new store, and `new` is in the place of the ID of the new generation. `cases.json` has four groups:
 
 - `exports`: the operations that make a state, and the body of this state. `$grant` is the grant of the writer role.
 - `restores`: a body, the inputs of the restore, and the body of the result. An absent `erase_list` is an empty list here, and an absent `newest_generation` is 0.
 - `invalid`: a valid body with one fault. `edit` has pairs of an old and a new text, `cut` removes lines at the end, and `swap` changes the place of two lines. The result is `backup_invalid`.
 - `refused`: inputs with a fault for `before.jsonl`, and the reason.
+
+`user-backup/files.json` has the encrypted files of these bodies (USR-BAK-11, USR-BAK-12). The Python package `cryptography` made the bytes from the text of the clauses, and no implementation of this project made a value. The keys and the file IDs are fixed values for these cases only. All byte sequences are in Base64:
+
+- `files`: the key, the file ID, the values of each step of USR-BAK-12 and the file of a body.
+- `refused`: a file with one fault, the key and the reason. One file has a correct tag and a wrong value of `S`, and one file has an empty body.
+
+The vectors `user/restore-*` use files of this group. A vector cannot give the bytes of an export, because the IDs of a new store are random. The tests of the two implementations compare the bytes.
 
 `user-seal/cases.json` has the bytes of the sealed form of a user store (USR-SEA-3, USR-SEA-4). The Python package `cryptography` made the encrypted bytes, and each text of the links was written by hand from `docs/design/user-store-encryption.md`. No implementation of this project made a value. The keys and the nonces are fixed values for these cases only. The runner does not use this file. `tests/test_user_seal.py`, the Go tests of `reference/userstore` and the unit tests of `reference/browser` read it. All byte sequences are in hexadecimal:
 

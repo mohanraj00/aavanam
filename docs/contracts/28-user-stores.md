@@ -6,7 +6,7 @@ State: normative. Prefix: `USR`. Profile: `aavanam/user-store/v1`.
 
 This document defines the user store profile `aavanam/user-store/v1`. A user store keeps the changed records of one user of an application, for example a preference or a task. It is not a knowledge store (constitution, "The user store"). It has typed records with revisions, requests with an intent and a receipt, one writer at a time, and an erase of one key.
 
-The application owns the meaning of a type, the decision of a change, the access control and the deletion policy. The topic `BAK` gives the canonical body of a backup and the rules of a restore. The topic `SEA` gives the sealed form, which encrypts the content at rest. The Python reference and the Go device module have the sealed form. The browser module does not have it yet. The backup file, its cipher and the form for a server database are outside this version of the document.
+The application owns the meaning of a type, the decision of a change, the access control and the deletion policy. The topic `BAK` gives the encrypted backup file, its export and its restore. The topic `SEA` gives the sealed form, which encrypts the content at rest. The Python reference, the Go device module and the browser module have the sealed form. The form for a server database is outside this version of the document.
 
 The profile is experimental ([COMPATIBILITY.md](../COMPATIBILITY.md)).
 
@@ -22,7 +22,7 @@ The profile is experimental ([COMPATIBILITY.md](../COMPATIBILITY.md)).
 | `CMT` | The commit of a decision |
 | `ERS` | The erase |
 | `WRT` | The writer role |
-| `BAK` | The body of a backup, the erase list and the restore |
+| `BAK` | The backup file: its body, its encryption, the export, the erase list and the restore |
 | `SEA` | The sealed form: the encryption of the content at rest |
 
 ## Clauses
@@ -56,9 +56,11 @@ The reason table of the profile:
 | `store_not_empty` | `incompatible` | The store of a restore is not a new store (USR-BAK-7) |
 | `store_mismatch` | `incompatible` | The body or an erase entry has the ID of a different store (USR-BAK-7) |
 | `backup_too_large` | `failed` | The body of a backup is larger than the limit (USR-BAK-4) |
+| `unknown_backup_format` | `incompatible` | The file does not start with the format identity of USR-BAK-11 (USR-BAK-7) |
+| `backup_refused` | `failed` | The check of the file failed: the key is wrong, or the file is not complete or changed (USR-BAK-7) |
 | `backup_invalid` | `failed` | The body of a backup does not agree with its form (USR-BAK-5) |
 
-**USR-PRF-3.** A user store has the operations of the operation table of this clause. The table has the form of the operation table of document 03.
+**USR-PRF-3.** A user store has the operations of the operation table of this clause. The table has the form of the operation table of document 03. A store can be without `user_export` and `user_restore` (USR-BAK-1).
 
 The operation table of the profile:
 
@@ -75,6 +77,8 @@ The operation table of the profile:
 | `user_request` | 28 | `ok`, `not_found`, `failed` |
 | `user_requests` | 28 | `ok`, `partial`, `failed` |
 | `user_erases` | 28 | `ok`, `partial`, `failed` |
+| `user_export` | 28 | `ok`, `failed` |
+| `user_restore` | 28 | `ok`, `incompatible`, `failed` |
 
 **USR-PRF-4.** A user store has the role `user`. The application selects the role when it creates the store. The role does not change, and a request does not name it. A user store has no device store and no local output store. The roles of BUN-IMP-5 are the roles of a store of the base profile. For an operation that is not in the table of USR-PRF-3, a user store MUST give status `unsupported` with one reason, no items and no change of the store. The first line that applies gives the reason:
 
@@ -85,9 +89,9 @@ The operation table of the profile:
 
 The store does not check the input of such a call. Thus an input that is not valid has the same result.
 
-**USR-PRF-5.** The envelope field `operation_profile` of each result of a user store is `aavanam/user-store/v1`, and `context` is null. The result of an operation of USR-PRF-3 has these additional envelope fields, also if it is not `ok`: `store_id`, `generation` and `sequence` (USR-ID-1 to USR-ID-3). They and the items are of one state of the store: the state after the change, or the state at the check for a read or a refusal. If the store cannot read them, for example with `storage_error`, they are null. A result of `user_info`, `user_acquire` and `user_release` has no items. A result of `user_intent`, `user_commit` or `user_ack` that is not `ok` has an empty item list.
+**USR-PRF-5.** The envelope field `operation_profile` of each result of a user store is `aavanam/user-store/v1`, and `context` is null. The result of an operation of USR-PRF-3 has these additional envelope fields, also if it is not `ok`: `store_id`, `generation` and `sequence` (USR-ID-1 to USR-ID-3). They and the items are of one state of the store: the state after the change, or the state at the check for a read or a refusal. If the store cannot read them, for example with `storage_error`, they are null. A result of `user_info`, `user_acquire` and `user_release` has no items. A result of `user_intent`, `user_commit`, `user_ack`, `user_export` or `user_restore` that is not `ok` has an empty item list.
 
-**USR-PRF-6.** The profile has a minor version, as the base profile has (SPEC.md, "Profiles and versions"). The profile is at minor version 0, the first version.
+**USR-PRF-6.** The profile has a minor version, as the base profile has (SPEC.md, "Profiles and versions"). The profile is at minor version 1. Version 0 is the first version. Version 1 adds the operations `user_export` and `user_restore`, the sealed form, and the envelope field `cleanup`.
 
 **USR-PRF-7.** Each request is a JSON object. The store checks its form before all other checks of the operation. For one object, the order is: a field that its clause does not give (`unknown_field`), a required field that is absent (`field_count`), and a value with a different form (`field_type`). The store checks the request first, with each list that must have objects as entries. Then it checks each of these objects in the same way, in the order of the fields in this document and then in the order of the list. The first fault gives the one reason. These forms apply to each value:
 
@@ -110,9 +114,9 @@ The store does not check the input of such a call. Thus an input that is not val
 
 **USR-ID-1.** `store_id` is a string that the store makes at random when the application creates it. Two stores do not have the same `store_id`, except a store and its restored copies. Only a restore changes it: the store gets the ID of the backup (USR-BAK-8).
 
-**USR-ID-2.** `generation` is an object with the fields `number` and `id`. A new store has the number 1 and a random `id`. No operation of this version changes the generation. A restore of a backup makes a new generation (USR-BAK-8).
+**USR-ID-2.** `generation` is an object with the fields `number` and `id`. A new store has the number 1 and a random `id`. Only a restore changes the generation: it makes a new one (USR-BAK-8).
 
-**USR-ID-3.** `sequence` is an integer. A new store has the sequence 0. Each `user_intent`, `user_commit` and `user_ack` that changes the store increases it by 1. A refusal, a read, an identical retry, `user_acquire` and `user_release` do not change it.
+**USR-ID-3.** `sequence` is an integer. A new store has the sequence 0. Each `user_intent`, `user_commit` and `user_ack` that changes the store increases it by 1. A refusal, a read, an identical retry, `user_acquire` and `user_release` do not change it. A `user_restore` sets it (USR-BAK-8).
 
 **USR-ID-4.** The request of `user_info` has no fields. The result has no items, the envelope fields of USR-PRF-5, the envelope field `cleanup` (USR-SEA-7) and the envelope field `last_number`: the number of the last intent (USR-REQ-4), or 0 if the store has none. An erase does not change `last_number`. The operation needs no writer role, and it changes nothing. The values are for information only: a different process can change the store after the call. The result of `user_acquire` has the values after the caller has the writer role (USR-WRT-2).
 
@@ -318,11 +322,11 @@ Thus an intent for an erase does not have the key in `affects`, and its input co
 
 A new `user_acquire` with no grant does not take the role from a grant. After the event, the grant does not get the role again. An operation that finds the end of a life records it, also if the operation gives `writer_lost`. Thus a clock that goes back does not give the role back. If an operation of the writer role finds that the store clock is before the start of a life, the life starts again at the present time. Thus a clock that goes back makes a life longer by one `life` at most from this operation.
 
-**USR-WRT-6.** The operations with no grant are `user_info`, `user_intent` without the field `grant`, `user_get`, `user_list`, `user_request`, `user_requests` and `user_erases`. Each of them uses one state of the store, or one transaction for `user_intent`. A holder of the role does not stop them.
+**USR-WRT-6.** The operations with no grant are `user_info`, `user_intent` without the field `grant`, `user_get`, `user_list`, `user_request`, `user_requests`, `user_erases`, `user_export` and `user_restore`. Each of them uses one state of the store, or one transaction for `user_intent` and `user_restore`. A holder of the role does not stop them, except for `user_restore` (USR-BAK-7).
 
 ### The backup and the restore
 
-**USR-BAK-1.** The names `user_export` and `user_restore` are reserved for the export and the restore of an encrypted backup file. This version does not have these operations: a user store gives `unsupported_operation` for them (USR-PRF-4). The clauses of this topic give the body of the file, the input of a restore and its effect, so that each implementation has the same rules. An implementation can have them as internal functions. It MUST NOT give a body in plain form to an application, to a file or to a log.
+**USR-BAK-1.** A backup is one encrypted file with the state of one user store. `user_export` makes it, and `user_restore` writes it into a new user store. An implementation has the two operations or none of them. A store of an implementation that has none gives `unsupported_operation` for the two (USR-PRF-4), and its documentation MUST say this. An implementation MUST NOT give the body of a backup in plain form to an application, to a file or to a log.
 
 **USR-BAK-2.** The body of a backup is the state of one user store. It has no grant, no time and no key. The body is a list of lines in this order:
 
@@ -355,7 +359,7 @@ The head line has these fields:
 7. Each source of a live revision and of a request is in the body and is not erased.
 8. For each key with an erase entry, the body has the revision of the highest entry, and the key has no live revision up to this number. A lower entry can name a number that the key does not have, because a restore can add more than one entry of a key. The sequence of each entry and the number of its generation are not above the values of the head line.
 
-**USR-BAK-6.** A restore has these inputs next to the body. Each one is required. The form of USR-PRF-7 applies, and an absent field gives `field_count`.
+**USR-BAK-6.** A restore has these inputs next to the key and the file (USR-BAK-14). Each one is required. The form of USR-PRF-7 applies, and an absent field gives `field_count`.
 
 | Field | Value |
 |---|---|
@@ -367,11 +371,13 @@ An empty `erase_list` is the statement of the application that no erase occurred
 
 **USR-BAK-7.** A restore makes these checks in this order, and the first fault gives the one reason. Nothing changes after a fault.
 
-1. The form of the inputs (USR-PRF-7).
+1. The form of the request (USR-PRF-7).
 2. The store is new: its sequence is 0 and no grant has the writer role. If not: `store_not_empty`.
-3. The size of the body: `backup_too_large`.
-4. The body: `backup_invalid` (USR-BAK-5).
-5. The `store_id` of the body is `expected_store_id`, and each entry of `erase_list` has the same `store_id`. If not: `store_mismatch`.
+3. The file starts with the format identity of USR-BAK-11. If not: `unknown_backup_format`.
+4. The size of the file shows a body of 268435456 bytes at most. If not: `backup_too_large`.
+5. The file has 86 bytes or more, and the two checks of USR-BAK-12 pass. If not: `backup_refused`. The result does not tell which check failed, and it has no byte of the body.
+6. The body: `backup_invalid` (USR-BAK-5).
+7. The `store_id` of the body is `expected_store_id`, and each entry of `erase_list` has the same `store_id`. If not: `store_mismatch`.
 
 **USR-BAK-8.** The restore then does these steps in one transaction. The order of `erase_list` and a repeated entry change nothing in the result.
 
@@ -391,6 +397,37 @@ A later revision of an erased key stays, if step 4 does not select it through it
 
 **USR-BAK-10.** The application keeps the erase entries outside the store. It reads them with `user_erases`, and it keeps the last sequence together with the entries. After a stop between an erase and the save, `user_erases` with this sequence as `after` gives the entry again. If the device is lost before the save, a restore of an older backup can give the erased value back, and no rule of the store can prevent it. An application can thus tell the user that a deletion is complete only after the save.
 
+**USR-BAK-11.** A backup file has these parts, in this order and with nothing between them:
+
+| Part | Bytes | Value |
+|---|---|---|
+| Format | 22 | The ASCII text `aavanam-user-backup/v1` |
+| `file_id` | 16 | The ID of the file |
+| `S` | 32 | The synthetic value of USR-BAK-12 |
+| Ciphertext | The size of the body | The encrypted body of USR-BAK-2 |
+| Tag | 16 | The tag of AES-GCM |
+
+The first two parts are the header. A file is thus 86 bytes larger than its body. The header has no `store_id`, no generation and no sequence, so a person with no key cannot find from the header which files are of one user. This person can see the size of the file and the format.
+
+**USR-BAK-12.** The cipher uses HMAC-SHA-256, HKDF-SHA-256 (RFC 5869) and AES-256-GCM with a tag of 128 bits. `u32(n)` is the integer n in 4 bytes, with the most significant byte first. `||` puts byte strings together. `K` is the key of the backup (USR-BAK-13). An export makes the file in these steps:
+
+1. `mac_key` is HKDF-SHA-256 of `K` with an empty salt, the info `aavanam-user-backup/v1 mac` and 32 bytes of output.
+2. `S` is HMAC-SHA-256 with the key `mac_key` over `u32(38) || header || u32(size of the body) || body`.
+3. `file_key` is HKDF-SHA-256 of `K` with the salt `S`, the info `aavanam-user-backup/v1 file` and 32 bytes of output.
+4. The ciphertext and the tag are AES-256-GCM of the body with the key `file_key`, a nonce of 12 zero bytes and the authenticated data `header || S`.
+
+A restore calculates `file_key` from the `S` of the file, and it checks the tag. Then it calculates `S` from the header and the decrypted body, and it compares the two values in constant time. The restore MUST NOT use a byte of the body before the two checks pass.
+
+Two different states, or two different values of `file_id`, give different values of `S` and thus different file keys, except for a collision of HMAC-SHA-256. Thus the file stays safe if one `file_id` is used for two states. Two exports of one state with one key and one `file_id` give the same bytes, and a person with no key can see that these two files are equal. The construction has standard parts, but it is not a standard mode of a cipher.
+
+**USR-BAK-13.** The key of a backup has 32 bytes. The application MUST make it with a secure random source, or derive it from a strong secret with a function for the derivation of keys. It MUST NOT be the key of a sealed store (USR-SEA-3). The store cannot check these rules. The store MUST NOT write the key to a file, a log or an error, and no result has it. A person who has the key can read each backup that was made with it, also a backup from before an erase. This person can also make a file that passes each check.
+
+**USR-BAK-14.** The request of `user_export` has the required field `key`, and it can have the field `file_id`. `key` is 32 bytes and `file_id` is 16 bytes, in the form of USR-PRF-7. A different size gives `field_type`. If `file_id` is absent, the store makes a random one. The operation needs no writer role. It reads one state of the store and changes nothing. The result has one item with the fields `file_id` and `file`. `file` has the bytes of the backup file. The envelope gives the `store_id`, the generation and the sequence of the state in the file (USR-PRF-5). Thus an application can keep these values next to the file, for example to find its newest backup.
+
+The request of `user_restore` has the required fields `key`, `file`, `expected_store_id`, `erase_list` and `newest_generation`. `key` is 32 bytes, and `file` is bytes of each size. The other fields are in USR-BAK-6. The operation needs no writer role. The result has one item for each request with the state `open`, in the ascending order of `number`, with the fields `request` and `number`. Thus the application can close each of these intents. The result has the envelope field `cleanup` in the form of USR-SEA-7. A restore into a sealed store seals each content with the new data key of that store.
+
+**USR-BAK-15.** A backup file does not show that it is the newest one. An application that must find this keeps its own record of the generation and the sequence of each export, next to the `file_id` (USR-BAK-14). The result of a restore has a new generation and a new sequence (USR-BAK-8), so it does not show the age of the file. A restore of an older file is not a fault, and the erase list stays necessary (USR-BAK-10). An erase does not change an earlier backup file. An application deletes the files that it does not need, and it keeps the key in a safe place: with no key, no person can restore a file.
+
 ### The sealed form
 
 The [design note](../design/user-store-encryption.md) gives the exact bytes, the threats and the reasons.
@@ -407,7 +444,7 @@ The [design note](../design/user-store-encryption.md) gives the exact bytes, the
 
 **USR-SEA-6.** If the check of a sealed content fails, the operation gives `storage_error` and no byte of the content.
 
-**USR-SEA-7.** This clause applies to each store, other than a store with the exception of USR-SEA-10. After an erase, the store MUST remove the erased bytes, sealed or plain, from its database file and its log files before it reports the erase as complete. The results of `user_commit` and `user_info` have the envelope field `cleanup`. Its value is `pending` if bytes of a committed erase or of a changed key can still be in these files, and `complete` in all other cases. The two results have this field also if they are not `ok`. If the store cannot read it, for example with `storage_error`, it is null. The result of a `user_commit` has the value after the store tried the cleanup. A cleanup that is not complete does not change the status of the commit. While the value is `pending`, the store MUST try the cleanup again at each open for writes and in each later `user_commit` with status `ok`, also in an identical retry. A cleanup changes no record and does not increase `sequence`. An implementation with SQLite MUST set `secure_delete` to on in each connection that writes, and it MUST NOT use the journal mode `PERSIST`. If the application changes its key, the store MUST remove the earlier wrapped form of the data key from these files in the same way.
+**USR-SEA-7.** This clause applies to each store, other than a store with the exception of USR-SEA-10. After an erase, the store MUST remove the erased bytes, sealed or plain, from its database file and its log files before it reports the erase as complete. The results of `user_commit`, `user_restore` and `user_info` have the envelope field `cleanup`. Its value is `pending` if bytes of a committed erase or of a changed key can still be in these files, and `complete` in all other cases. These results have this field also if they are not `ok`. If the store cannot read it, for example with `storage_error`, it is null. The result of a `user_commit` has the value after the store tried the cleanup. A cleanup that is not complete does not change the status of the commit. While the value is `pending`, the store MUST try the cleanup again at each open for writes and in each later `user_commit` with status `ok`, also in an identical retry. A cleanup changes no record and does not increase `sequence`. An implementation with SQLite MUST set `secure_delete` to on in each connection that writes, and it MUST NOT use the journal mode `PERSIST`. If the application changes its key, the store MUST remove the earlier wrapped form of the data key from these files in the same way.
 
 **USR-SEA-8.** The sealed form does not show that a store is the newest copy. It does not find a deleted row, a changed state or a changed counter. If two copies of one store continue separately, a content of one copy can pass the check in the other copy, for the same row with the same links. A person who can write to the files can change or remove a link. An erase then does not select the content behind this link, and its result is still `ok`. This person can also remove the record of a cleanup that is not complete. The store cannot find that an application uses one key for two stores (USR-SEA-3). An implementation MUST state these limits in its documentation.
 

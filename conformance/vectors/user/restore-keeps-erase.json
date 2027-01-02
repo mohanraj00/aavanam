@@ -1,0 +1,112 @@
+{
+  "format": "aavanam-vector/v1",
+  "title": "A restore keeps the erase entries and the marks of the backup",
+  "clauses": [
+    "USR-BAK-8",
+    "USR-BAK-14",
+    "USR-ERS-7"
+  ],
+  "provenance": {
+    "type": "spec",
+    "note": "Derived from the cited clauses. The Python package cryptography made the file from a fixed body (conformance/README.md)."
+  },
+  "profile": "aavanam/user-store/v1",
+  "steps": [
+    {
+      "operation": "user_restore",
+      "request": {
+        "key": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+        "file": "YWF2YW5hbS11c2VyLWJhY2t1cC92MaChoqOkpaanqKmqq6ytrq+UUbHxwdb1IedxvGYLXs1dTlBtyKj7ThaSUtwxqyPzOr2tV4Sn9K1ADDmAS5dadB39fLL+xr0bpVsPd0JJ+B7nEEL4zhuoXWNi6mQY0mHS+T15IIjmampHABYf+yOtY7WEJlPNbd7tRhe+HpKd3bJSUcadnogo9EujXcTantC+QeDwx8XaK56LIX3cEH9qfK+rlFncy3c3bsZ3C1aH6Tnu4Q8t+T8HplX8vRLt6VjF4qYBynLN6bievIwR0AqJ1NtuUaqm3mowDWXcpJg8lDNX4SyhpT14y2sAbKl+/J8h4DSpTljzYmZpnR3O3ufZSyDEvP5qBpQTSQRyK4pEqhcJxR/YCdH2cGZ3FlfMmXlJ8OycolEpuVHR4sE/5HvbNXJrhWNqF4ngXRIWq88DpehW1WKfU2VOl8QWZZw/cUx27nYYhOwBCMUZ3omU7uV2CX15+tV4BZTe58onsJwQnDUrPZxriBc/EKy146l9inEBToButGjKB3m9QcQTeSBcafx1/bZCmNmdZwmWtx3CrsXSr5/VirkWA/ADyaxTxuFnZBzquM+d7O9atIy0Lxi5d0wDe5lFjrrGjZpD/BJhuwXLSVDjnNoRzXboodTDzEY8wreCvg6eXdS7UMV6A6mcRqZu1IN93Uu/EwQa0POHk6nLkHKnjIyCr22z8lv0gii42JEvxl1akG1q8vuVE1yl7OMj+EYKizGpi4t2PRdb32vV0fzzeRXpYOx9qpGKRSGFiOD5On2U656kMOHvGipRrk9sjpVNv7C3HEK59LYrvH9ak8GtjQpbeBpHao0wa6flaDlsGW5QjZssxurVtPU8fD8xR6FlzA5CXgp6OkrijJ0WUU/7Y7quo746f/QL8JPddbnTe3NoMKlEtkljReZmXZFIcwYMzIcjpkJ4cqqJLyHjgbHEzFmrb5vh3ozbar+97ZP4ZAUe8Wer72+8m2oSz2m38F8nobcR1ppTq/kQL0XqTDD3qrLWWjgx9rTgLNn6MRSKsp5kxHxRlHy9dDCtkJyWU59k6rjVa39ywHIjAUvvuPrJG0cTLr+0VyBnmZYwaEuXgCTeVVLmq+81MiErWRmTp7V4ZUgGI46JXsakspFf1hO8MxwT0Cx7+ZDyWNh4FpunnzSKiLbAI1UAkA51yhtibd9l5MtpOZAnlsX4bZ8yrnFgHl6lmwLWvDW329dDNr5RO/jeAeY7U/EzOUxtxt+3YEWO+7bSKvn78kaE7b3oh9G+Dc7pSkCgfZV2K0jK6JJ6uZvrZrvAiQ4v5pBTBhP2OWMNnbHij9JbyaupvASoNbVvbFpW/qTT1NHlc18muAxxICnfQwUr/cpj3oc17SzACKMBBJmo+KKD5SGt547P6FzEq+jdlOCGLCCM3L3dLVORab9ZT14OA/EFQspytSZB9QvXWxAzwtgkMD1l0jUPk4DXDOEkFfwEGv1hA/Vw/LrkLHsujrVJQlnwqyFrSFYfExaAeGEbHrvamVwfxoiLYNumM2HszgWT5UpHPiGh3m4h6z3FaedxR4T+K6gUf6WBR/wULA==",
+        "expected_store_id": "store-a",
+        "erase_list": [],
+        "newest_generation": 0
+      },
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "request": "req-4",
+              "number": 2
+            }
+          },
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "request": "req-5",
+              "number": 3
+            }
+          }
+        ],
+        "fields": {
+          "store_id": "store-a",
+          "generation": {
+            "number": 2,
+            "id": {
+              "$user": "generation_id"
+            }
+          },
+          "sequence": 8
+        }
+      },
+      "store": "user"
+    },
+    {
+      "operation": "user_erases",
+      "request": {},
+      "expect": {
+        "status": "ok",
+        "reasons": [],
+        "items": [
+          {
+            "status": "ok",
+            "reasons": [],
+            "fields": {
+              "key": "home-branch",
+              "revision": 2,
+              "sequence": 6,
+              "generation": {
+                "number": 1,
+                "id": "g1"
+              }
+            }
+          }
+        ],
+        "store_unchanged": true
+      },
+      "store": "user"
+    },
+    {
+      "operation": "user_get",
+      "request": {
+        "reads": [
+          {
+            "key": "home-branch",
+            "revision": 1
+          }
+        ]
+      },
+      "expect": {
+        "status": "not_found",
+        "reasons": [
+          "record_erased"
+        ],
+        "items": [
+          {
+            "status": "not_found",
+            "reasons": [
+              "record_erased"
+            ]
+          }
+        ],
+        "store_unchanged": true
+      },
+      "store": "user"
+    }
+  ],
+  "pair": "user/restore-ok"
+}

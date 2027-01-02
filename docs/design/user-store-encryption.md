@@ -1,8 +1,8 @@
 # Design note: the sealed form of a user store
 
-Issues: #366 (Go device module), #367 (browser module) and #321 (the backup file). The normative text is the topic `SEA` of [document 28](../contracts/28-user-stores.md). This note gives the exact bytes, the decisions and their reasons. It is not normative.
+Issues: #366 (Go device module), #367 (browser module) and #321 (the backup file). The normative text is the topics `SEA` and `BAK` of [document 28](../contracts/28-user-stores.md). This note gives the exact bytes, the decisions and their reasons. It is not normative.
 
-State: reviewed. The Python reference, the Go device module (#366) and the browser module (#367) have the sealed form. The cipher of the backup file is a proposal (#321).
+State: reviewed. The Python reference, the Go device module (#366) and the browser module (#367) have the sealed form. The Python reference, the Go device module and the backend have the backup file (#321). **Warning:** No person with knowledge of cryptography outside this project examined the construction. A review by such a person is necessary before an application uses it for real data.
 
 ## Scope
 
@@ -126,16 +126,18 @@ After the release, the key and the open content are in the memory of the process
 
 A backup has its own key, `BK`, with 32 bytes. It is not `AK` and not `DK`. Thus a leak of the store key does not open a backup, and a user can keep `BK` outside the device. The body of a backup has the plain content in the canonical form of #321, so the sealed form does not change the backup format.
 
-#321 needs a construction that stays safe if one file ID is used for two states, and it needs equal bytes for equal inputs. The proposal:
+The construction must stay safe if one file ID is used for two states, and it must give equal bytes for equal inputs. USR-BAK-11 and USR-BAK-12 give the normative form:
 
 1. `mac_key = HKDF-SHA-256(BK, salt = empty, info = "aavanam-user-backup/v1 mac", 32 bytes)`
 2. `S = HMAC-SHA-256(mac_key, fields(header, body))`
 3. `file_key = HKDF-SHA-256(BK, salt = S, info = "aavanam-user-backup/v1 file", 32 bytes)`
 4. `file = header || S || AES-256-GCM(file_key, 12 zero bytes, body, header || S)`
 
+`header` is the format `aavanam-user-backup/v1` and the random file ID. The `store_id`, the generation and the sequence are only in the encrypted body. Thus the header does not show which files are of one user. `user_export` gives these values in its envelope, so the application can keep them next to the file.
+
 Two different inputs give different values of `S`, and thus different file keys. So the constant nonce is used one time for each file key. After the decryption, the restore calculates `S` again and compares it in constant time. Two equal states with one file ID and one key give equal files, and this shows that they are equal. #321 accepts this.
 
-This is a composition of standard parts and not a standard mode. It needs the same review as the sealed form. It replaces the HMAC key stream of the earlier analysis in #321.
+This is a composition of standard parts and not a standard mode. It replaces the HMAC key stream of the earlier analysis in #321.
 
 ## The Python reference
 
@@ -152,12 +154,22 @@ One container with Linux, 4 cores and a Xeon processor at 2.30 GHz, Go 1.27.5 an
 
 The difference between the commits is noise. One seal of 1 KiB with Web Crypto took 6.8 µs in Chromium 159 in the same container.
 
+The backup file, on one container with Linux, 4 cores and Go 1.27.5, from a sealed device store to a different one. There is one run for each row. The memory is the peak of the process, with the request and the result in it.
+
+| Body | Records | Export | Peak of the export | Restore | Peak of the restore |
+|---|---|---|---|---|---|
+| 25 MB | 16 502, of 1 KiB | 0.5 s | 0.16 GB | 1.3 s | 0.27 GB |
+| 255 MB | 168 317, of 1 KiB | 4.6 s | 1.3 GB | 13.4 s | 2.6 GB |
+| 255 MB | 2 914, of 64 KiB | 3.0 s | 1.5 GB | 6.9 s | 2.1 GB |
+
+Thus a backup at the limit of USR-BAK-4 is possible on a computer, and a telephone can have too little memory for it.
+
 ## Order of the work
 
 1. This review.
 2. The plain form of document 28 in the Go module and the browser module (#318), with one place for all reads and writes of content and with a parameter for the key. A key gives `KeyRefused` until the sealed form exists.
 3. Vectors and fixed test bytes, then the Python reference, the Go module (#366) and the browser module (#367).
-4. The cipher of #321. Its canonical body, erase list and restore rules do not wait for this review.
+4. The backup file of #321 in the Python reference, the Go device module and the backend. The browser module gets it later.
 
 No application should keep real data of a user in a user store before step 3 is complete.
 
@@ -200,3 +212,9 @@ The owner accepted these points on 2027-01-01. Points 1 and 2 were the open ques
 5. The key of the application is random or comes from a strong secret.
 6. USR-SEA-8 states that a person who can write to the files can stop the erase of a linked content.
 7. `secure_delete` is on, and the journal mode `PERSIST` is not permitted.
+
+The owner accepted these points for the backup file on 2027-01-02:
+
+1. The cipher is the construction of this note.
+2. The header has only the format and the file ID. This replaces the longer header in the text of #321.
+3. The change can merge before a person with knowledge of cryptography confirms the construction. The profile stays experimental, and the documents have the warning at the start of this note.

@@ -3,6 +3,7 @@ package user
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"maps"
 	"os"
@@ -74,8 +75,12 @@ func (m *memory) Request(key string) (Request, bool) {
 }
 
 func (m *memory) RequestNumber(int64) (Request, bool) { panic("these tests do not read by number") }
-func (m *memory) Requests([]string, int64, int64) []Request {
-	panic("these tests do not list requests")
+func (m *memory) Requests(states []string, after, _ int64) []Request {
+	out := slices.DeleteFunc(slices.Collect(maps.Values(m.requests)), func(r Request) bool {
+		return !slices.Contains(states, r.State) || r.Number <= after
+	})
+	slices.SortFunc(out, func(a, b Request) int { return int(a.Number - b.Number) })
+	return out
 }
 
 func (m *memory) Erases(after int64) []Erase {
@@ -135,6 +140,17 @@ type backupCase struct {
 	Reason           string
 }
 
+// The key and the file ID of the first file of files.json.
+var fixedKey, fixedID = sequence(0, 32), sequence(160, 16)
+
+func sequence(first, count int) []byte {
+	out := make([]byte, count)
+	for i := range out {
+		out[i] = byte(first + i)
+	}
+	return out
+}
+
 const folder = "../../../conformance/user-backup"
 
 func fixed(t *testing.T, name string) []byte {
@@ -159,14 +175,14 @@ func cases(t *testing.T, group string) []backupCase {
 	return out
 }
 
-// inputs returns the inputs of a restore (USR-BAK-6).
+// inputs returns the request of a restore (USR-BAK-14). `restored` puts the file in it.
 func (c backupCase) inputs() string {
 	list := "[]"
 	if c.EraseList != nil {
 		list = string(c.EraseList)
 	}
 	newest, _ := json.Marshal(c.NewestGeneration)
-	return `{"expected_store_id":"store-a","erase_list":` + list + `,"newest_generation":` + string(newest) + `}`
+	return `{"key":"` + base64.StdEncoding.EncodeToString(fixedKey) + `","file":"$file","expected_store_id":"store-a","erase_list":` + list + `,"newest_generation":` + string(newest) + `}`
 }
 
 // changed returns the body of a case with its one fault.
@@ -206,12 +222,18 @@ func attempt(f func()) (code string) {
 
 func restored(t *testing.T, m *memory, data []byte, inputs string, most int) string {
 	t.Helper()
-	request, formError := jsontext.Parse([]byte(inputs), jsontext.Strict)
+	file := base64.StdEncoding.EncodeToString(sealFile(fixedKey, fixedID, data))
+	request, formError := jsontext.Parse([]byte(strings.Replace(inputs, "$file", file, 1)), jsontext.Strict)
 	if formError != nil {
 		t.Fatal(formError)
 	}
 	return attempt(func() {
-		m.Update(context.Background(), func(tx Tx) { restore(&call{tx: tx, request: request}, data, most) })
+		m.Update(context.Background(), func(tx Tx) {
+			out := answer(&call{tx: tx, head: tx.Head(), request: request}, func(c *call) result { return restore(c, most) }, "user_restore", nil)
+			if out.status != "ok" {
+				panic(&envelope.Failure{Status: out.status, Reasons: out.reasons})
+			}
+		})
 	})
 }
 
@@ -293,7 +315,11 @@ func TestBodyWithAFaultIsRefused(t *testing.T) { // USR-BAK-5
 
 func TestInputsWithAFaultAreRefused(t *testing.T) { // USR-BAK-6, USR-BAK-7
 	for _, c := range cases(t, "refused") {
-		refused(t, c.Title, newMemory(), fixed(t, "before.jsonl"), string(c.Inputs), bodyLimit, c.Reason)
+		both := strings.Replace(backupCase{}.inputs(), `"expected_store_id":"store-a","erase_list":[],"newest_generation":0}`, string(c.Inputs)[1:], 1)
+		if string(c.Inputs) == "{}" {
+			both = `{}`
+		}
+		refused(t, c.Title, newMemory(), fixed(t, "before.jsonl"), both, bodyLimit, c.Reason)
 	}
 }
 
@@ -318,5 +344,106 @@ func TestOrderOfTheChecksAndTheLimit(t *testing.T) { // USR-BAK-4, USR-BAK-7
 	}
 	if code := attempt(func() { body(used, size-1) }); code != "backup_too_large" {
 		t.Error(code)
+	}
+}
+
+type backupFile struct {
+	Title, Body, Reason                   string
+	Key, MacKey, S, FileKey, FileID, File []byte
+}
+
+func files(t *testing.T, group string) (out []backupFile) {
+	t.Helper()
+	var all map[string]json.RawMessage
+	if err := json.Unmarshal(fixed(t, "files.json"), &all); err != nil {
+		t.Fatal(err)
+	}
+	var list []map[string]any
+	if err := json.Unmarshal(all[group], &list); err != nil || len(list) == 0 {
+		t.Fatal(group, err)
+	}
+	for _, c := range list {
+		data := func(name string) []byte {
+			text, _ := c[name].(string)
+			b, err := base64.StdEncoding.DecodeString(text)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return b
+		}
+		f := backupFile{Key: data("key"), MacKey: data("mac_key"), S: data("s"), FileKey: data("file_key"), FileID: data("file_id"), File: data("file")}
+		f.Title, _ = c["title"].(string)
+		f.Body, _ = c["body"].(string)
+		f.Reason, _ = c["reason"].(string)
+		out = append(out, f)
+	}
+	return out
+}
+
+func TestTheFixedFiles(t *testing.T) { // USR-BAK-11, USR-BAK-12
+	for _, c := range files(t, "files") {
+		data := fixed(t, c.Body)
+		for name, pair := range map[string][2][]byte{
+			"mac_key": {derive(c.Key, nil, " mac"), c.MacKey}, "s": {synthetic(c.Key, c.File[:headerSize], data), c.S},
+			"file_key": {derive(c.Key, c.S, " file"), c.FileKey}, "file": {sealFile(c.Key, c.FileID, data), c.File},
+			"body": {openFile(c.Key, c.File, bodyLimit), data},
+		} {
+			if !bytes.Equal(pair[0], pair[1]) {
+				t.Errorf("%s: %s", c.Title, name)
+			}
+		}
+	}
+}
+
+func TestAFileWithAFaultIsRefused(t *testing.T) { // USR-BAK-7
+	for _, c := range files(t, "refused") {
+		code := attempt(func() { checked(openFile(c.Key, c.File, bodyLimit)) })
+		if code != c.Reason {
+			t.Errorf("%s: %q in place of %q", c.Title, code, c.Reason)
+		}
+	}
+	file := files(t, "files")[1].File
+	for n := range file {
+		changed := bytes.Clone(file)
+		changed[n] ^= 128
+		want := "backup_refused"
+		if n < len(fileFormat) {
+			want = "unknown_backup_format"
+		}
+		if code := attempt(func() { openFile(fixedKey, changed, bodyLimit) }); code != want {
+			t.Errorf("byte %d: %q", n, code)
+		}
+	}
+}
+
+func TestExportMakesARandomFileID(t *testing.T) { // USR-BAK-14
+	m := newMemory()
+	s := &Store{Storage: m, Debug: true}
+	before := string(body(m, bodyLimit))
+	run := func(more string) [2]string {
+		out := s.Call(context.Background(), jsontext.S("user_export"), []byte(`{"key":"`+base64.StdEncoding.EncodeToString(fixedKey)+`"`+more+`}`))
+		if out.Status != "ok" || len(out.Items) != 1 {
+			t.Fatalf("%s", out.JSON())
+		}
+		var got struct {
+			Items []struct {
+				FileID string `json:"file_id"`
+				File   string
+			}
+		}
+		if err := json.Unmarshal(out.JSON(), &got); err != nil {
+			t.Fatal(err)
+		}
+		return [2]string{got.Items[0].FileID, got.Items[0].File}
+	}
+	one, two := run(""), run("")
+	if one[0] == two[0] || one[1] == two[1] {
+		t.Error("two exports have one file ID")
+	}
+	if again := run(`,"file_id":"` + one[0] + `"`); again != one {
+		t.Error("equal inputs gave different files")
+	}
+	if string(body(m, bodyLimit)) != before {
+		t.Error("an export changed the store")
 	}
 }

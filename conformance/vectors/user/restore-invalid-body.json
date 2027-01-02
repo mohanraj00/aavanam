@@ -1,0 +1,35 @@
+{
+  "format": "aavanam-vector/v1",
+  "title": "A file that passes the checks with a body that has no form gives a refusal",
+  "clauses": [
+    "USR-BAK-5",
+    "USR-BAK-7"
+  ],
+  "provenance": {
+    "type": "spec",
+    "note": "Derived from the cited clauses. The Python package cryptography made the file from a fixed body (conformance/README.md)."
+  },
+  "profile": "aavanam/user-store/v1",
+  "steps": [
+    {
+      "operation": "user_restore",
+      "request": {
+        "key": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+        "file": "YWF2YW5hbS11c2VyLWJhY2t1cC92MaChoqOkpaanqKmqq6ytrq+5PqHx2S66qfaCFUnx6rgu718pqaqczdNUY9wJNC8bjqPXIwJgn1nmbwIJ1eY++R0=",
+        "expected_store_id": "store-a",
+        "erase_list": [],
+        "newest_generation": 0
+      },
+      "expect": {
+        "status": "failed",
+        "reasons": [
+          "backup_invalid"
+        ],
+        "items": [],
+        "store_unchanged": true
+      },
+      "store": "user"
+    }
+  ],
+  "pair": "user/restore-ok"
+}

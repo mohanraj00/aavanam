@@ -222,6 +222,51 @@ func TestAStopLeavesNoPlainContent(t *testing.T) { // USR-SEA-1: the journal of 
 	}
 }
 
+// A backup goes from one sealed store to a different one. The files of the two stores have no plain content and no backup
+// key (USR-BAK-1, USR-BAK-13), and the second store opens only with its own key (USR-BAK-14).
+func TestABackupBetweenSealedStores(t *testing.T) {
+	path, f, s := createSealed(t)
+	grant := acquire(t, s)
+	want(t, call(t, s, "user_intent", intent("r0", "secret-input", "k")), "ok")
+	want(t, call(t, s, "user_commit", commit(grant, "r1", "none", []object{write("k", 0, value)}, nil)), "ok")
+	backupKey := strings.Repeat("B", 32)
+	info := want(t, call(t, s, "user_export", object{"key": b64(backupKey)}), "ok")
+	file := items(info)[0]["file"]
+	f.Close()
+
+	to := filepath.Join(t.TempDir(), "second.db")
+	second, err := Create(to, Options{Key: otherKey})
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := object{"key": b64(strings.Repeat("C", 32)), "file": file, "expected_store_id": info["store_id"],
+		"erase_list": []object{}, "newest_generation": 1}
+	before, store := second.Fingerprint(), &user.Store{Storage: second}
+	want(t, call(t, store, "user_restore", request), "backup_refused")
+	if second.Fingerprint() != before {
+		t.Fatal("a refusal changed the store")
+	}
+	request["key"] = b64(backupKey)
+	got := want(t, call(t, store, "user_restore", request), "ok")
+	open := items(got)
+	if got["cleanup"] != "complete" || got["store_id"] != info["store_id"] || len(open) != 1 || open[0]["request"] != "r0" {
+		t.Fatalf("the restore gives %v", got)
+	}
+	second.Close()
+	for _, p := range []string{path, to} {
+		absent(t, p, []byte(value), []byte("secret-input"), []byte("sample/"), []byte(backupKey))
+	}
+	if _, err := Open(to, Options{Key: testKey}); !errors.Is(err, ErrKey) {
+		t.Fatalf("the key of the first store gives %v", err)
+	}
+	again, s := openSealed(t, to, otherKey)
+	defer again.Close()
+	read := items(want(t, call(t, s, "user_get", object{"reads": []object{{"key": "k"}}}), "ok"))
+	if read[0]["value"] != b64(value) {
+		t.Fatalf("the value is %v", read[0]["value"])
+	}
+}
+
 func stopped(t *testing.T, c *exec.Cmd) {
 	t.Helper()
 	out, err := c.CombinedOutput()

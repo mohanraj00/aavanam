@@ -1,0 +1,32 @@
+{
+  "format": "aavanam-vector/v1",
+  "title": "An export with a file ID of 15 bytes gives a refusal",
+  "clauses": [
+    "USR-BAK-14",
+    "USR-PRF-7"
+  ],
+  "provenance": {
+    "type": "spec",
+    "note": "Derived from the cited clauses."
+  },
+  "profile": "aavanam/user-store/v1",
+  "steps": [
+    {
+      "operation": "user_export",
+      "request": {
+        "key": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+        "file_id": "oKGio6SlpqeoqaqrrK2u"
+      },
+      "expect": {
+        "status": "failed",
+        "reasons": [
+          "field_type"
+        ],
+        "items": [],
+        "store_unchanged": true
+      },
+      "store": "user"
+    }
+  ],
+  "pair": "user/export-ok"
+}

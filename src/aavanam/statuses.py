@@ -110,6 +110,8 @@ REASON_STATUS = {
     'store_not_empty': 'incompatible',
     'store_mismatch': 'incompatible',
     'backup_too_large': 'failed',
+    'unknown_backup_format': 'incompatible',
+    'backup_refused': 'failed',
     'backup_invalid': 'failed',
 }
 

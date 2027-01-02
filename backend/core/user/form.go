@@ -2,6 +2,7 @@ package user
 
 import (
 	"encoding/base64"
+	"strings"
 
 	"github.com/mohanraj00/aavanam/backend/core/canon"
 	"github.com/mohanraj00/aavanam/backend/core/jsontext"
@@ -49,6 +50,13 @@ func isBytes(v jsontext.Value) bool {
 	// The decoder ignores a line break and, if it is not strict, the bits after the last byte.
 	data, err := base64.StdEncoding.DecodeString(v.Str)
 	return err == nil && base64.StdEncoding.EncodeToString(data) == v.Str
+}
+
+// sized tests for an exact number of bytes.
+func sized(size int) test {
+	return func(v jsontext.Value) bool {
+		return isBytes(v) && base64.StdEncoding.DecodedLen(len(v.Str))-strings.Count(v.Str, "=") == size
+	}
 }
 
 func atLeast(least int64) test {
@@ -113,6 +121,8 @@ var forms = map[string][]field{
 	"user_request":  {opt("request", isText), opt("number", atLeast(1))},
 	"user_requests": {opt("states", textSet(1, oneOf(States...))), opt("after", atLeast(0)), limit},
 	"user_erases":   {opt("after", atLeast(0)), limit},
+	"user_export":   {req("key", sized(keySize)), opt("file_id", sized(fileIDSize))},
+	"user_restore":  restoreForm,
 }
 
 // check checks the form of one object, and then the form of each object in it. It returns the first fault, or an

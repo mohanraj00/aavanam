@@ -14,7 +14,7 @@ sys.path[:0] = [str(ROOT / 'src'), str(ROOT / 'tests')]
 
 from aavanam import _user_backup as backup  # noqa: E402
 from aavanam import _user_seal as seal  # noqa: E402
-from aavanam.user import KeyRefused, UserStore  # noqa: E402
+from aavanam.user import KeyRefused, UserStore, encoded  # noqa: E402
 from test_user_backup import CASES as BACKUP, fixed, inputs  # noqa: E402
 from test_user_store import VALUE, codes, commit, data, intent  # noqa: E402
 
@@ -184,13 +184,18 @@ class SealedStoreTest(unittest.TestCase):
         with mock.patch.object(seal.secrets, 'token_bytes', side_effect=lambda n, real=seal.secrets.token_bytes: keys.append(real(n)) or keys[-1]):
             for n, case in enumerate(BACKUP['restores']):
                 with self.subTest(case['title']):
+                    def restore(store):
+                        key = b'b' * 32
+                        file = backup.sealed(key, b'f' * 16, fixed(case['body']))
+                        result = store.call('user_restore', {'key': encoded(key), 'file': encoded(file), **inputs(case)})
+                        self.assertEqual(result['status'], 'ok')
                     store = self.open(f'{self.path}-{n}', debug=True)
                     first = [k for k in keys if len(k) == 32][-1]
-                    backup._restore(store, fixed(case['body']), inputs(case))
+                    restore(store)
                     self.assertNotEqual([k for k in keys if len(k) == 32][-1], first)
                     plain = self.open(':memory:', None)
-                    backup._restore(plain, fixed(case['body']), inputs(case))
-                    self.assertEqual(backup._body(store).split(b'\n')[1:], backup._body(plain).split(b'\n')[1:])
+                    restore(plain)
+                    self.assertEqual(backup.state(store).split(b'\n')[1:], backup.state(plain).split(b'\n')[1:])
                     store.close()
                     self.assertEqual(self.open(f'{self.path}-{n}').call('user_list', {})['status'], 'ok')
 

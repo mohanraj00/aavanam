@@ -3,21 +3,39 @@ package user
 import (
 	"bytes"
 	"cmp"
+	"crypto/aes"
+	"crypto/cipher"
+	"crypto/hkdf"
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/binary"
 	"slices"
 	"strings"
 
 	"github.com/mohanraj00/aavanam/backend/core/canon"
+	"github.com/mohanraj00/aavanam/backend/core/envelope"
 	"github.com/mohanraj00/aavanam/backend/core/jsontext"
 	"github.com/mohanraj00/aavanam/backend/core/ops"
 )
 
-// The body of a backup, the erase list and the restore (USR-BAK-1 to USR-BAK-10). These functions are internal. The body
-// is in plain form, so no operation and no exported function gives it (USR-BAK-1).
+// The backup file, the erase list and the restore (USR-BAK-1 to USR-BAK-15). The body is in plain form, so no operation and
+// no exported function gives it (USR-BAK-1).
 
 const bodyFormat = "aavanam-user-backup-body/v1"
 
 // bodyLimit is the largest body in bytes (USR-BAK-4).
 const bodyLimit = 256 << 20
+
+// The parts of a file (USR-BAK-11).
+const (
+	fileFormat = "aavanam-user-backup/v1"
+	keySize    = 32
+	fileIDSize = 16
+	headerSize = len(fileFormat) + fileIDSize
+	tagSize    = 16
+	overhead   = headerSize + sha256.Size + tagSize
+)
 
 // A restore adds 1 to a sequence and to the number of a generation (USR-BAK-6).
 func below(least int64) test {
@@ -51,7 +69,7 @@ var (
 			list("erases", 0, false, changeForm), req("sequence", atLeast(1)), generationForm)))}
 	erasedRequestForm = []field{req("request", isText), req("number", orNull(atLeast(1))), req("state", oneOf(Erased))}
 
-	restoreForm = []field{req("expected_store_id", isText),
+	restoreForm = []field{req("key", sized(keySize)), req("file", isBytes), req("expected_store_id", isText),
 		list("erase_list", 0, false, one(append([]field{req("store_id", isText)}, eraseForm...)...)), req("newest_generation", below(0))}
 )
 
@@ -61,6 +79,81 @@ type state struct {
 	revisions []Revision
 	requests  []Request
 	erases    []Erase
+}
+
+// The file (USR-BAK-11, USR-BAK-12)
+
+func derive(key, salt []byte, use string) []byte {
+	out, err := hkdf.Key(sha256.New, key, salt, fileFormat+use, keySize)
+	if err != nil {
+		panic(err) // the sizes are constant
+	}
+	return out
+}
+
+// synthetic returns `S` of a header and a body.
+func synthetic(key, header, data []byte) []byte {
+	h := hmac.New(sha256.New, derive(key, nil, " mac"))
+	for _, part := range [][]byte{header, data} {
+		_, _ = h.Write(binary.BigEndian.AppendUint32(nil, uint32(len(part)))) // a body has bodyLimit bytes at most
+		_, _ = h.Write(part)
+	}
+	return h.Sum(nil)
+}
+
+func fileCipher(key, s []byte) cipher.AEAD {
+	block, err := aes.NewCipher(derive(key, s, " file"))
+	if err != nil {
+		panic(err)
+	}
+	gcm, err := cipher.NewGCM(block)
+	if err != nil {
+		panic(err)
+	}
+	return gcm
+}
+
+// The nonce is constant, because each file has a different key.
+var fileNonce = make([]byte, 12)
+
+func sealFile(key, fileID, data []byte) []byte {
+	out := append(make([]byte, 0, overhead+len(data)), fileFormat...)
+	out = append(out, fileID...)
+	s := synthetic(key, out, data)
+	out = append(out, s...)
+	return fileCipher(key, s).Seal(out, fileNonce, data, out)
+}
+
+// openFile returns the body of a file after the checks of USR-BAK-7, steps 3 to 5.
+func openFile(key, file []byte, most int) []byte {
+	if !bytes.HasPrefix(file, []byte(fileFormat)) {
+		ops.Fail("unknown_backup_format")
+	}
+	if len(file)-overhead > most {
+		ops.Fail("backup_too_large")
+	}
+	if len(file) < overhead {
+		ops.Fail("backup_refused")
+	}
+	header, front := file[:headerSize], file[:headerSize+sha256.Size]
+	s := front[headerSize:]
+	data, err := fileCipher(key, s).Open(nil, fileNonce, file[len(front):], front)
+	if err != nil || !hmac.Equal(s, synthetic(key, header, data)) {
+		ops.Fail("backup_refused")
+	}
+	return data
+}
+
+// export is `user_export` (USR-BAK-14).
+func export(c *call, most int) result {
+	fileID := make([]byte, fileIDSize)
+	if c.request.Has("file_id") {
+		fileID = c.bytes("file_id")
+	} else {
+		_, _ = rand.Read(fileID) // it never gives an error
+	}
+	file := sealFile(c.bytes("key"), fileID, body(c.tx, most))
+	return done([]envelope.Item{envelope.OK(jsontext.M("file_id", encoded(fileID)), jsontext.M("file", encoded(file)))})
 }
 
 // The lines. The entries of a set are in the order of their encoding (USR-BAK-3).
@@ -271,21 +364,11 @@ func checked(data []byte) state {
 
 // restore writes a body into a new store and applies the erase list (USR-BAK-7, USR-BAK-8). The request of the call has the
 // inputs of USR-BAK-6. The caller runs it in one transaction, and a failure ends that transaction with no change.
-func restore(c *call, data []byte, most int) {
-	if c.request.Kind != jsontext.Object {
-		ops.Fail("field_type")
-	}
-	if code := check(c.request, restoreForm); code != "" {
-		ops.Fail(code)
-	}
-	c.head = c.tx.Head()
+func restore(c *call, most int) result {
 	if c.head.Sequence != 0 || c.head.Writer != "" {
 		ops.Fail("store_not_empty")
 	}
-	if len(data) > most {
-		ops.Fail("backup_too_large")
-	}
-	s := checked(data)
+	s := checked(openFile(c.bytes("key"), c.bytes("file"), most))
 	same := c.text("expected_store_id") == s.head.StoreID
 	var listed []Erase
 	for _, v := range c.list("erase_list") {
@@ -312,6 +395,11 @@ func restore(c *call, data []byte, most int) {
 	}
 	c.eraseListed(s.erases, listed)
 	c.addErases(s.erases, listed)
+	var items []envelope.Item
+	for _, r := range c.tx.Requests([]string{Open}, 0, -1) {
+		items = append(items, envelope.OK(jsontext.M("request", jsontext.S(r.Key)), jsontext.M("number", integer(r.Number))))
+	}
+	return done(items)
 }
 
 func highestOf(list []Erase) map[string]int64 {

@@ -336,6 +336,8 @@ class Expander:
         if '$text' in v:  # the base64 text of the UTF-8 bytes (USR-PRF-7)
             return base64.b64encode(v['$text'].encode()).decode()
         if '$user' in v:  # a value of the store that the vector cannot know, for example the generation (USR-ID-2)
+            if v['$user'] == 'generation_id':  # a restore gives the number, and the ID is random (USR-BAK-8)
+                return (self.user.get('generation') or {}).get('id')
             return self.user.get(v['$user'])
         if '$bundle' in v:
             return self.bundle(v['$bundle'], v.get('fault'), v.get('form'), v.get('encoder'), v.get('statement'), v.get('with'),
@@ -875,23 +877,29 @@ VALUE_FIELDS = {'query_data': ('rows', 'next', 'metadata')}
 
 
 def user_problems(actual: dict, before: dict) -> list[str]:
-    """The envelope of a user store (USR-PRF-5). `before` is its last envelope. The store and its generation stay."""
+    """The envelope of a user store (USR-PRF-5). `before` is its last envelope. Only a restore changes the store ID and the generation."""
     problems = []
     if actual.get('operation_profile') != check_spec.USER_PROFILE or actual.get('context') is not None:
         problems.append(f'the operation_profile is not {check_spec.USER_PROFILE}, or the context is not null (USR-PRF-5)')
     if check_spec.user_refusal(str(actual.get('operation'))):
         return problems  # USR-PRF-4: the fields of USR-PRF-5 are for the operations of the profile
     store_id, generation, sequence = (actual.get(f) for f in ('store_id', 'generation', 'sequence'))
+    restored = (actual.get('operation'), actual.get('status')) == ('user_restore', 'ok')
+    if restored:  # USR-BAK-8: a new generation, and a new sequence
+        if isinstance(generation, dict) and generation.get('id') == (before.get('generation') or {}).get('id'):
+            problems.append('a restore did not make a new generation (USR-BAK-8)')
+        before = {}
     if not isinstance(store_id, str) or not store_id or before.get('store_id', store_id) != store_id:
         problems.append('the envelope does not have the store_id of the store (USR-ID-1)')
-    if (not isinstance(generation, dict) or set(generation) != {'number', 'id'} or same(generation['number']) != same(1)
+    if (not isinstance(generation, dict) or set(generation) != {'number', 'id'} or not isinstance(generation['number'], int) or isinstance(generation['number'], bool)
+            or generation['number'] < 1 + restored or not (restored or before) and generation['number'] != 1
             or not isinstance(generation['id'], str) or not generation['id'] or before.get('generation', generation) != generation):
         problems.append('the envelope does not have the generation of the store (USR-ID-2)')
     if not isinstance(sequence, int) or isinstance(sequence, bool) or sequence - before.get('sequence', sequence) not in (0, 1):
         problems.append('the envelope does not have the sequence of the store (USR-ID-3)')
     if actual.get('status') not in ('ok', 'partial') and sequence != before.get('sequence', sequence):
         problems.append('a refusal changed the sequence (USR-ID-3)')
-    if actual.get('operation') in ('user_info', 'user_commit') and actual.get('cleanup') not in ('complete', 'pending'):
+    if actual.get('operation') in ('user_info', 'user_commit', 'user_restore') and actual.get('cleanup') not in ('complete', 'pending'):
         problems.append('the envelope does not have the field cleanup (USR-SEA-7)')
     return problems
 
